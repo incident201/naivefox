@@ -13,9 +13,11 @@
     "preprocessor",
     "process_install_manifest",
     "run_cargo",
+    "rust_artifact_hashes",
     "symbols_archive",
     "test_archive",
-    "webidl"
+    "webidl",
+    "xpidl-process"
   ],
   "build_python_site_manifest": "python/sites/build.txt",
   "build_python_site_roots": [
@@ -100,7 +102,7 @@
       "target_entry_points": [
         "third_party/rust/aho-corasick/src/lib.rs"
       ],
-      "version": "1.1.0"
+      "version": "1.1.5"
     },
     {
       "manifest_path": "third_party/rust/allocator-api2/Cargo.toml",
@@ -273,15 +275,6 @@
         "third_party/rust/bincode/src/lib.rs"
       ],
       "version": "1.3.3"
-    },
-    {
-      "manifest_path": "build/rust/bindgen/Cargo.toml",
-      "name": "bindgen",
-      "source": null,
-      "target_entry_points": [
-        "build/rust/bindgen/lib.rs"
-      ],
-      "version": "0.72.999"
     },
     {
       "manifest_path": "third_party/rust/bindgen/Cargo.toml",
@@ -524,7 +517,7 @@
     {
       "manifest_path": "third_party/rust/cssparser/Cargo.toml",
       "name": "cssparser",
-      "source": "git+https://github.com/servo/rust-cssparser?rev=2436e4330d8fa0c5208c12c6d2306f5e2a43c71f#2436e4330d8fa0c5208c12c6d2306f5e2a43c71f",
+      "source": "git+https://github.com/servo/rust-cssparser?rev=f918ac231a8da7ff8c8e7d98a1b9488fa2bdac20#f918ac231a8da7ff8c8e7d98a1b9488fa2bdac20",
       "target_entry_points": [
         "third_party/rust/cssparser/src/lib.rs"
       ],
@@ -533,7 +526,7 @@
     {
       "manifest_path": "third_party/rust/cssparser-macros/Cargo.toml",
       "name": "cssparser-macros",
-      "source": "git+https://github.com/servo/rust-cssparser?rev=2436e4330d8fa0c5208c12c6d2306f5e2a43c71f#2436e4330d8fa0c5208c12c6d2306f5e2a43c71f",
+      "source": "git+https://github.com/servo/rust-cssparser?rev=f918ac231a8da7ff8c8e7d98a1b9488fa2bdac20#f918ac231a8da7ff8c8e7d98a1b9488fa2bdac20",
       "target_entry_points": [
         "third_party/rust/cssparser-macros/lib.rs"
       ],
@@ -772,7 +765,6 @@
       "name": "error-support",
       "source": null,
       "target_entry_points": [
-        "third_party/application-services/components/support/error/build.rs",
         "third_party/application-services/components/support/error/src/lib.rs"
       ],
       "version": "0.1.0"
@@ -874,7 +866,7 @@
       "target_entry_points": [
         "third_party/rust/form_urlencoded/src/lib.rs"
       ],
-      "version": "1.2.2"
+      "version": "1.2.3"
     },
     {
       "manifest_path": "third_party/rust/fs-err/Cargo.toml",
@@ -975,7 +967,7 @@
       "target_entry_points": [
         "third_party/rust/glean/src/lib.rs"
       ],
-      "version": "71.1.0"
+      "version": "71.2.0"
     },
     {
       "manifest_path": "third_party/rust/glean-build/Cargo.toml",
@@ -994,7 +986,16 @@
         "third_party/rust/glean-core/build.rs",
         "third_party/rust/glean-core/src/lib.rs"
       ],
-      "version": "71.1.0"
+      "version": "71.2.0"
+    },
+    {
+      "manifest_path": "third_party/rust/glean-sym/Cargo.toml",
+      "name": "glean-sym",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "target_entry_points": [
+        "third_party/rust/glean-sym/src/lib.rs"
+      ],
+      "version": "71.0.0"
     },
     {
       "manifest_path": "third_party/rust/glob/Cargo.toml",
@@ -1006,6 +1007,15 @@
       "version": "0.3.3"
     },
     {
+      "manifest_path": "third_party/rust/goblin/Cargo.toml",
+      "name": "goblin",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "target_entry_points": [
+        "third_party/rust/goblin/src/lib.rs"
+      ],
+      "version": "0.10.7"
+    },
+    {
       "manifest_path": "build/rust/goblin/Cargo.toml",
       "name": "goblin",
       "source": null,
@@ -1013,15 +1023,6 @@
         "build/rust/goblin/lib.rs"
       ],
       "version": "0.8.999"
-    },
-    {
-      "manifest_path": "third_party/rust/goblin/Cargo.toml",
-      "name": "goblin",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "target_entry_points": [
-        "third_party/rust/goblin/src/lib.rs"
-      ],
-      "version": "0.9.2"
     },
     {
       "manifest_path": "third_party/rust/happy-eyeballs/Cargo.toml",
@@ -1520,6 +1521,16 @@
       "version": "2.7.4"
     },
     {
+      "manifest_path": "third_party/application-services/components/support/metrics/Cargo.toml",
+      "name": "metrics-support",
+      "source": null,
+      "target_entry_points": [
+        "third_party/application-services/components/support/metrics/build.rs",
+        "third_party/application-services/components/support/metrics/src/lib.rs"
+      ],
+      "version": "0.1.0"
+    },
+    {
       "manifest_path": "third_party/rust/minimal-lexical/Cargo.toml",
       "name": "minimal-lexical",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1578,13 +1589,13 @@
     {
       "manifest_path": "third_party/rust/mtu/Cargo.toml",
       "name": "mtu",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
       "target_entry_points": [
         "third_party/rust/mtu/build.rs",
         "third_party/rust/mtu/src/bin/mtu-lookup.rs",
         "third_party/rust/mtu/src/lib.rs"
       ],
-      "version": "0.4.1"
+      "version": "0.5.0"
     },
     {
       "manifest_path": "third_party/rust/multiversion_no_op/Cargo.toml",
@@ -1598,49 +1609,49 @@
     {
       "manifest_path": "third_party/rust/neqo-common/Cargo.toml",
       "name": "neqo-common",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
       "target_entry_points": [
         "third_party/rust/neqo-common/build.rs",
         "third_party/rust/neqo-common/src/lib.rs"
       ],
-      "version": "0.36.0"
+      "version": "0.37.0"
     },
     {
       "manifest_path": "third_party/rust/neqo-http3/Cargo.toml",
       "name": "neqo-http3",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
       "target_entry_points": [
         "third_party/rust/neqo-http3/src/lib.rs"
       ],
-      "version": "0.36.0"
+      "version": "0.37.0"
     },
     {
       "manifest_path": "third_party/rust/neqo-qpack/Cargo.toml",
       "name": "neqo-qpack",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
       "target_entry_points": [
         "third_party/rust/neqo-qpack/src/lib.rs"
       ],
-      "version": "0.36.0"
+      "version": "0.37.0"
     },
     {
       "manifest_path": "third_party/rust/neqo-transport/Cargo.toml",
       "name": "neqo-transport",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
       "target_entry_points": [
         "third_party/rust/neqo-transport/src/lib.rs"
       ],
-      "version": "0.36.0"
+      "version": "0.37.0"
     },
     {
       "manifest_path": "third_party/rust/neqo-udp/Cargo.toml",
       "name": "neqo-udp",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
       "target_entry_points": [
         "third_party/rust/neqo-udp/build.rs",
         "third_party/rust/neqo-udp/src/lib.rs"
       ],
-      "version": "0.36.0"
+      "version": "0.37.0"
     },
     {
       "manifest_path": "netwerk/socket/neqo_glue/Cargo.toml",
@@ -1690,12 +1701,12 @@
     {
       "manifest_path": "third_party/rust/nss-rs/Cargo.toml",
       "name": "nss-rs",
-      "source": "git+https://github.com/mozilla/nss-rs#bb8ed19e82679e613a636f530d15ddc823f1b040",
+      "source": "git+https://github.com/mozilla/nss-rs#13b5a97c7c4a37761104d0bf26b12fc6e164b80f",
       "target_entry_points": [
         "third_party/rust/nss-rs/build.rs",
         "third_party/rust/nss-rs/src/lib.rs"
       ],
-      "version": "0.16.2"
+      "version": "0.16.4"
     },
     {
       "manifest_path": "xpcom/rust/nsstring/Cargo.toml",
@@ -2066,7 +2077,7 @@
       "target_entry_points": [
         "third_party/rust/scroll/src/lib.rs"
       ],
-      "version": "0.12.0"
+      "version": "0.13.0"
     },
     {
       "manifest_path": "third_party/rust/scroll_derive/Cargo.toml",
@@ -2075,7 +2086,7 @@
       "target_entry_points": [
         "third_party/rust/scroll_derive/src/lib.rs"
       ],
-      "version": "0.12.0"
+      "version": "0.13.1"
     },
     {
       "manifest_path": "servo/components/selectors/Cargo.toml",
@@ -2132,7 +2143,7 @@
         "third_party/rust/serde_json/build.rs",
         "third_party/rust/serde_json/src/lib.rs"
       ],
-      "version": "1.0.149"
+      "version": "1.0.157"
     },
     {
       "manifest_path": "third_party/rust/serde_spanned/Cargo.toml",
@@ -2469,15 +2480,6 @@
       "version": "0.8.1"
     },
     {
-      "manifest_path": "build/rust/toml/Cargo.toml",
-      "name": "toml",
-      "source": null,
-      "target_entry_points": [
-        "build/rust/toml/lib.rs"
-      ],
-      "version": "0.9.999"
-    },
-    {
       "manifest_path": "third_party/rust/toml/Cargo.toml",
       "name": "toml",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -2684,7 +2686,7 @@
     {
       "manifest_path": "third_party/rust/uniffi_internal_macros/Cargo.toml",
       "name": "uniffi_internal_macros",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "source": null,
       "target_entry_points": [
         "third_party/rust/uniffi_internal_macros/src/lib.rs"
       ],
@@ -2751,7 +2753,7 @@
       "target_entry_points": [
         "third_party/rust/url/src/lib.rs"
       ],
-      "version": "2.5.7"
+      "version": "2.5.9"
     },
     {
       "manifest_path": "third_party/rust/utf16_iter/Cargo.toml",
@@ -3054,7 +3056,7 @@
       "manifest_path": "third_party/rust/aho-corasick/Cargo.toml",
       "name": "aho-corasick",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "version": "1.1.0"
+      "version": "1.1.5"
     },
     {
       "license": "MIT OR Apache-2.0",
@@ -3333,18 +3335,6 @@
       "name": "bincode",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "version": "1.3.3"
-    },
-    {
-      "license": "MPL-2.0",
-      "license_candidates": [],
-      "license_coverage": [
-        "LICENSE"
-      ],
-      "license_file": null,
-      "manifest_path": "build/rust/bindgen/Cargo.toml",
-      "name": "bindgen",
-      "source": null,
-      "version": "0.72.999"
     },
     {
       "license": "BSD-3-Clause",
@@ -3699,7 +3689,7 @@
       "license_file": null,
       "manifest_path": "third_party/rust/cssparser/Cargo.toml",
       "name": "cssparser",
-      "source": "git+https://github.com/servo/rust-cssparser?rev=2436e4330d8fa0c5208c12c6d2306f5e2a43c71f#2436e4330d8fa0c5208c12c6d2306f5e2a43c71f",
+      "source": "git+https://github.com/servo/rust-cssparser?rev=f918ac231a8da7ff8c8e7d98a1b9488fa2bdac20#f918ac231a8da7ff8c8e7d98a1b9488fa2bdac20",
       "version": "0.38.0"
     },
     {
@@ -3713,7 +3703,7 @@
       "license_file": null,
       "manifest_path": "third_party/rust/cssparser-macros/Cargo.toml",
       "name": "cssparser-macros",
-      "source": "git+https://github.com/servo/rust-cssparser?rev=2436e4330d8fa0c5208c12c6d2306f5e2a43c71f#2436e4330d8fa0c5208c12c6d2306f5e2a43c71f",
+      "source": "git+https://github.com/servo/rust-cssparser?rev=f918ac231a8da7ff8c8e7d98a1b9488fa2bdac20#f918ac231a8da7ff8c8e7d98a1b9488fa2bdac20",
       "version": "0.7.1"
     },
     {
@@ -4228,7 +4218,7 @@
       "manifest_path": "third_party/rust/form_urlencoded/Cargo.toml",
       "name": "form_urlencoded",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "version": "1.2.2"
+      "version": "1.2.3"
     },
     {
       "license": "MIT OR Apache-2.0",
@@ -4363,6 +4353,18 @@
       "version": "22.0.1"
     },
     {
+      "license": "MPL-2.0",
+      "license_candidates": [],
+      "license_coverage": [
+        "toolkit/content/license.html.mako"
+      ],
+      "license_file": null,
+      "manifest_path": "third_party/rust/glean-sym/Cargo.toml",
+      "name": "glean-sym",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "71.0.0"
+    },
+    {
       "license": "MIT OR Apache-2.0",
       "license_candidates": [
         "third_party/rust/glob/LICENSE-APACHE",
@@ -4379,18 +4381,6 @@
       "version": "0.3.3"
     },
     {
-      "license": "MIT OR Apache-2.0",
-      "license_candidates": [],
-      "license_coverage": [
-        "LICENSE"
-      ],
-      "license_file": null,
-      "manifest_path": "build/rust/goblin/Cargo.toml",
-      "name": "goblin",
-      "source": null,
-      "version": "0.8.999"
-    },
-    {
       "license": "MIT",
       "license_candidates": [
         "third_party/rust/goblin/LICENSE"
@@ -4402,7 +4392,19 @@
       "manifest_path": "third_party/rust/goblin/Cargo.toml",
       "name": "goblin",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "version": "0.9.2"
+      "version": "0.10.7"
+    },
+    {
+      "license": "MIT OR Apache-2.0",
+      "license_candidates": [],
+      "license_coverage": [
+        "LICENSE"
+      ],
+      "license_file": null,
+      "manifest_path": "build/rust/goblin/Cargo.toml",
+      "name": "goblin",
+      "source": null,
+      "version": "0.8.999"
     },
     {
       "license": "MIT OR Apache-2.0",
@@ -5165,6 +5167,18 @@
       "version": "2.7.4"
     },
     {
+      "license": "MPL-2.0",
+      "license_candidates": [],
+      "license_coverage": [
+        "toolkit/content/license.html.mako"
+      ],
+      "license_file": null,
+      "manifest_path": "third_party/application-services/components/support/metrics/Cargo.toml",
+      "name": "metrics-support",
+      "source": null,
+      "version": "0.1.0"
+    },
+    {
       "license": "MIT/Apache-2.0",
       "license_candidates": [
         "third_party/rust/minimal-lexical/LICENSE-APACHE",
@@ -5243,8 +5257,8 @@
       "license_file": null,
       "manifest_path": "third_party/rust/mtu/Cargo.toml",
       "name": "mtu",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
-      "version": "0.4.1"
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
+      "version": "0.5.0"
     },
     {
       "license": "Apache-2.0 OR MIT",
@@ -5271,8 +5285,8 @@
       "license_file": null,
       "manifest_path": "third_party/rust/neqo-common/Cargo.toml",
       "name": "neqo-common",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
-      "version": "0.36.0"
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
+      "version": "0.37.0"
     },
     {
       "license": "MIT OR Apache-2.0",
@@ -5283,8 +5297,8 @@
       "license_file": null,
       "manifest_path": "third_party/rust/neqo-http3/Cargo.toml",
       "name": "neqo-http3",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
-      "version": "0.36.0"
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
+      "version": "0.37.0"
     },
     {
       "license": "MIT OR Apache-2.0",
@@ -5295,8 +5309,8 @@
       "license_file": null,
       "manifest_path": "third_party/rust/neqo-qpack/Cargo.toml",
       "name": "neqo-qpack",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
-      "version": "0.36.0"
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
+      "version": "0.37.0"
     },
     {
       "license": "MIT OR Apache-2.0",
@@ -5307,8 +5321,8 @@
       "license_file": null,
       "manifest_path": "third_party/rust/neqo-transport/Cargo.toml",
       "name": "neqo-transport",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
-      "version": "0.36.0"
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
+      "version": "0.37.0"
     },
     {
       "license": "MIT OR Apache-2.0",
@@ -5319,8 +5333,8 @@
       "license_file": null,
       "manifest_path": "third_party/rust/neqo-udp/Cargo.toml",
       "name": "neqo-udp",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
-      "version": "0.36.0"
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
+      "version": "0.37.0"
     },
     {
       "license": "MPL-2.0",
@@ -5399,8 +5413,8 @@
       "license_file": null,
       "manifest_path": "third_party/rust/nss-rs/Cargo.toml",
       "name": "nss-rs",
-      "source": "git+https://github.com/mozilla/nss-rs#bb8ed19e82679e613a636f530d15ddc823f1b040",
-      "version": "0.16.2"
+      "source": "git+https://github.com/mozilla/nss-rs#13b5a97c7c4a37761104d0bf26b12fc6e164b80f",
+      "version": "0.16.4"
     },
     {
       "license": "MPL-2.0",
@@ -5980,7 +5994,7 @@
       "manifest_path": "third_party/rust/scroll/Cargo.toml",
       "name": "scroll",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "version": "0.12.0"
+      "version": "0.13.0"
     },
     {
       "license": "MIT",
@@ -5994,7 +6008,7 @@
       "manifest_path": "third_party/rust/scroll_derive/Cargo.toml",
       "name": "scroll_derive",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "version": "0.12.0"
+      "version": "0.13.1"
     },
     {
       "license": "MPL-2.0",
@@ -6086,7 +6100,7 @@
       "manifest_path": "third_party/rust/serde_json/Cargo.toml",
       "name": "serde_json",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "version": "1.0.149"
+      "version": "1.0.157"
     },
     {
       "license": "MIT OR Apache-2.0",
@@ -6629,18 +6643,6 @@
       "version": "0.8.1"
     },
     {
-      "license": "MIT/Apache-2.0",
-      "license_candidates": [],
-      "license_coverage": [
-        "LICENSE"
-      ],
-      "license_file": null,
-      "manifest_path": "build/rust/toml/Cargo.toml",
-      "name": "toml",
-      "source": null,
-      "version": "0.9.999"
-    },
-    {
       "license": "MIT OR Apache-2.0",
       "license_candidates": [
         "third_party/rust/toml/LICENSE-APACHE",
@@ -6963,7 +6965,7 @@
       "license_file": null,
       "manifest_path": "third_party/rust/uniffi_internal_macros/Cargo.toml",
       "name": "uniffi_internal_macros",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "source": null,
       "version": "0.32.2"
     },
     {
@@ -7054,7 +7056,7 @@
       "manifest_path": "third_party/rust/url/Cargo.toml",
       "name": "url",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "version": "2.5.7"
+      "version": "2.5.9"
     },
     {
       "license": "Apache-2.0 OR MIT",
@@ -7466,27 +7468,27 @@
     "cargo:cbindgen-manifest-parse-entry": 412,
     "cargo:git-patch-entry": 27,
     "cargo:git-patch-manifest": 13,
-    "cargo:local-patch-metadata": 85,
-    "cargo:local-patch-target-entry": 127,
-    "cargo:target-build-closure": 9617,
+    "cargo:local-patch-metadata": 87,
+    "cargo:local-patch-target-entry": 129,
+    "cargo:target-build-closure": 9639,
     "cargo:target-manifest-parse-closure": 322,
     "cargo:target-manifest-parse-entry": 375,
     "cargo:vendor-checksum-index": 631,
     "make:active-assembly-include": 1,
     "make:active-assembly-source": 5,
-    "make:active-python-action": 12,
+    "make:active-python-action": 14,
     "make:active-source-fragment-input": 27,
     "make:core-build-infrastructure": 14,
     "mozbuild:active-gyp-entry": 1,
-    "objdir:backend.RecursiveMakeBackend.in": 520,
+    "objdir:backend.RecursiveMakeBackend.in": 519,
     "objdir:component-manifest": 16,
     "objdir:config_status_deps.in": 183,
-    "objdir:generated-action-depfile": 5750,
-    "objdir:generated-action-relative-depfile": 1441,
-    "objdir:generated-make-fragment-source": 886,
-    "objdir:generated-make-prerequisite": 874,
-    "objdir:install-manifest-pattern": 529,
-    "objdir:install-manifest-source": 1741,
+    "objdir:generated-action-depfile": 5890,
+    "objdir:generated-action-relative-depfile": 1448,
+    "objdir:generated-make-fragment-source": 476,
+    "objdir:generated-make-prerequisite": 464,
+    "objdir:install-manifest-pattern": 530,
+    "objdir:install-manifest-source": 1747,
     "python:build-site-manifest": 1,
     "python:build-site-package": 1384
   },
@@ -7517,7 +7519,7 @@
       "target_entry_points": [
         "third_party/rust/aho-corasick/src/lib.rs"
       ],
-      "version": "1.1.0"
+      "version": "1.1.5"
     },
     {
       "manifest_path": "third_party/rust/allocator-api2/Cargo.toml",
@@ -7727,15 +7729,6 @@
         "third_party/rust/bincode/src/lib.rs"
       ],
       "version": "1.3.3"
-    },
-    {
-      "manifest_path": "build/rust/bindgen/Cargo.toml",
-      "name": "bindgen",
-      "source": null,
-      "target_entry_points": [
-        "build/rust/bindgen/lib.rs"
-      ],
-      "version": "0.72.999"
     },
     {
       "manifest_path": "third_party/rust/bindgen/Cargo.toml",
@@ -7987,7 +7980,7 @@
     {
       "manifest_path": "third_party/rust/cssparser/Cargo.toml",
       "name": "cssparser",
-      "source": "git+https://github.com/servo/rust-cssparser?rev=2436e4330d8fa0c5208c12c6d2306f5e2a43c71f#2436e4330d8fa0c5208c12c6d2306f5e2a43c71f",
+      "source": "git+https://github.com/servo/rust-cssparser?rev=f918ac231a8da7ff8c8e7d98a1b9488fa2bdac20#f918ac231a8da7ff8c8e7d98a1b9488fa2bdac20",
       "target_entry_points": [
         "third_party/rust/cssparser/src/lib.rs"
       ],
@@ -7996,7 +7989,7 @@
     {
       "manifest_path": "third_party/rust/cssparser-macros/Cargo.toml",
       "name": "cssparser-macros",
-      "source": "git+https://github.com/servo/rust-cssparser?rev=2436e4330d8fa0c5208c12c6d2306f5e2a43c71f#2436e4330d8fa0c5208c12c6d2306f5e2a43c71f",
+      "source": "git+https://github.com/servo/rust-cssparser?rev=f918ac231a8da7ff8c8e7d98a1b9488fa2bdac20#f918ac231a8da7ff8c8e7d98a1b9488fa2bdac20",
       "target_entry_points": [
         "third_party/rust/cssparser-macros/lib.rs"
       ],
@@ -8235,7 +8228,6 @@
       "name": "error-support",
       "source": null,
       "target_entry_points": [
-        "third_party/application-services/components/support/error/build.rs",
         "third_party/application-services/components/support/error/src/lib.rs"
       ],
       "version": "0.1.0"
@@ -8337,7 +8329,7 @@
       "target_entry_points": [
         "third_party/rust/form_urlencoded/src/lib.rs"
       ],
-      "version": "1.2.2"
+      "version": "1.2.3"
     },
     {
       "manifest_path": "third_party/rust/fs-err/Cargo.toml",
@@ -8438,7 +8430,7 @@
       "target_entry_points": [
         "third_party/rust/glean/src/lib.rs"
       ],
-      "version": "71.1.0"
+      "version": "71.2.0"
     },
     {
       "manifest_path": "third_party/rust/glean-build/Cargo.toml",
@@ -8457,7 +8449,16 @@
         "third_party/rust/glean-core/build.rs",
         "third_party/rust/glean-core/src/lib.rs"
       ],
-      "version": "71.1.0"
+      "version": "71.2.0"
+    },
+    {
+      "manifest_path": "third_party/rust/glean-sym/Cargo.toml",
+      "name": "glean-sym",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "target_entry_points": [
+        "third_party/rust/glean-sym/src/lib.rs"
+      ],
+      "version": "71.0.0"
     },
     {
       "manifest_path": "third_party/rust/glob/Cargo.toml",
@@ -8469,6 +8470,15 @@
       "version": "0.3.3"
     },
     {
+      "manifest_path": "third_party/rust/goblin/Cargo.toml",
+      "name": "goblin",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "target_entry_points": [
+        "third_party/rust/goblin/src/lib.rs"
+      ],
+      "version": "0.10.7"
+    },
+    {
       "manifest_path": "build/rust/goblin/Cargo.toml",
       "name": "goblin",
       "source": null,
@@ -8476,15 +8486,6 @@
         "build/rust/goblin/lib.rs"
       ],
       "version": "0.8.999"
-    },
-    {
-      "manifest_path": "third_party/rust/goblin/Cargo.toml",
-      "name": "goblin",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "target_entry_points": [
-        "third_party/rust/goblin/src/lib.rs"
-      ],
-      "version": "0.9.2"
     },
     {
       "manifest_path": "third_party/rust/happy-eyeballs/Cargo.toml",
@@ -9011,6 +9012,16 @@
       "version": "2.7.4"
     },
     {
+      "manifest_path": "third_party/application-services/components/support/metrics/Cargo.toml",
+      "name": "metrics-support",
+      "source": null,
+      "target_entry_points": [
+        "third_party/application-services/components/support/metrics/build.rs",
+        "third_party/application-services/components/support/metrics/src/lib.rs"
+      ],
+      "version": "0.1.0"
+    },
+    {
       "manifest_path": "third_party/rust/minimal-lexical/Cargo.toml",
       "name": "minimal-lexical",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -9069,13 +9080,13 @@
     {
       "manifest_path": "third_party/rust/mtu/Cargo.toml",
       "name": "mtu",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
       "target_entry_points": [
         "third_party/rust/mtu/build.rs",
         "third_party/rust/mtu/src/bin/mtu-lookup.rs",
         "third_party/rust/mtu/src/lib.rs"
       ],
-      "version": "0.4.1"
+      "version": "0.5.0"
     },
     {
       "manifest_path": "third_party/rust/multiversion_no_op/Cargo.toml",
@@ -9089,49 +9100,49 @@
     {
       "manifest_path": "third_party/rust/neqo-common/Cargo.toml",
       "name": "neqo-common",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
       "target_entry_points": [
         "third_party/rust/neqo-common/build.rs",
         "third_party/rust/neqo-common/src/lib.rs"
       ],
-      "version": "0.36.0"
+      "version": "0.37.0"
     },
     {
       "manifest_path": "third_party/rust/neqo-http3/Cargo.toml",
       "name": "neqo-http3",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
       "target_entry_points": [
         "third_party/rust/neqo-http3/src/lib.rs"
       ],
-      "version": "0.36.0"
+      "version": "0.37.0"
     },
     {
       "manifest_path": "third_party/rust/neqo-qpack/Cargo.toml",
       "name": "neqo-qpack",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
       "target_entry_points": [
         "third_party/rust/neqo-qpack/src/lib.rs"
       ],
-      "version": "0.36.0"
+      "version": "0.37.0"
     },
     {
       "manifest_path": "third_party/rust/neqo-transport/Cargo.toml",
       "name": "neqo-transport",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
       "target_entry_points": [
         "third_party/rust/neqo-transport/src/lib.rs"
       ],
-      "version": "0.36.0"
+      "version": "0.37.0"
     },
     {
       "manifest_path": "third_party/rust/neqo-udp/Cargo.toml",
       "name": "neqo-udp",
-      "source": "git+https://github.com/mozilla/neqo?tag=v0.36.0#e1666352c12a249dacb37927643985e76b7936c1",
+      "source": "git+https://github.com/mozilla/neqo?tag=v0.37.0#7a57baeddeb3841819e8d591e8efd0e5f2bce380",
       "target_entry_points": [
         "third_party/rust/neqo-udp/build.rs",
         "third_party/rust/neqo-udp/src/lib.rs"
       ],
-      "version": "0.36.0"
+      "version": "0.37.0"
     },
     {
       "manifest_path": "netwerk/socket/neqo_glue/Cargo.toml",
@@ -9181,12 +9192,12 @@
     {
       "manifest_path": "third_party/rust/nss-rs/Cargo.toml",
       "name": "nss-rs",
-      "source": "git+https://github.com/mozilla/nss-rs#bb8ed19e82679e613a636f530d15ddc823f1b040",
+      "source": "git+https://github.com/mozilla/nss-rs#13b5a97c7c4a37761104d0bf26b12fc6e164b80f",
       "target_entry_points": [
         "third_party/rust/nss-rs/build.rs",
         "third_party/rust/nss-rs/src/lib.rs"
       ],
-      "version": "0.16.2"
+      "version": "0.16.4"
     },
     {
       "manifest_path": "xpcom/rust/nsstring/Cargo.toml",
@@ -9584,7 +9595,7 @@
       "target_entry_points": [
         "third_party/rust/scroll/src/lib.rs"
       ],
-      "version": "0.12.0"
+      "version": "0.13.0"
     },
     {
       "manifest_path": "third_party/rust/scroll_derive/Cargo.toml",
@@ -9593,7 +9604,7 @@
       "target_entry_points": [
         "third_party/rust/scroll_derive/src/lib.rs"
       ],
-      "version": "0.12.0"
+      "version": "0.13.1"
     },
     {
       "manifest_path": "servo/components/selectors/Cargo.toml",
@@ -9650,7 +9661,7 @@
         "third_party/rust/serde_json/build.rs",
         "third_party/rust/serde_json/src/lib.rs"
       ],
-      "version": "1.0.149"
+      "version": "1.0.157"
     },
     {
       "manifest_path": "third_party/rust/serde_spanned/Cargo.toml",
@@ -9987,15 +9998,6 @@
       "version": "0.8.1"
     },
     {
-      "manifest_path": "build/rust/toml/Cargo.toml",
-      "name": "toml",
-      "source": null,
-      "target_entry_points": [
-        "build/rust/toml/lib.rs"
-      ],
-      "version": "0.9.999"
-    },
-    {
       "manifest_path": "third_party/rust/toml/Cargo.toml",
       "name": "toml",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -10202,7 +10204,7 @@
     {
       "manifest_path": "third_party/rust/uniffi_internal_macros/Cargo.toml",
       "name": "uniffi_internal_macros",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "source": null,
       "target_entry_points": [
         "third_party/rust/uniffi_internal_macros/src/lib.rs"
       ],
@@ -10269,7 +10271,7 @@
       "target_entry_points": [
         "third_party/rust/url/src/lib.rs"
       ],
-      "version": "2.5.7"
+      "version": "2.5.9"
     },
     {
       "manifest_path": "third_party/rust/utf16_iter/Cargo.toml",
@@ -10731,9 +10733,9 @@
   "collector_sha256": "476dc57af66ad6abdfcc12b33898906520fa067c88c5df500d7906f98b6b6291",
   "counts": {
     "directory_contracts": 32,
-    "files": 17167
+    "files": 17218
   },
-  "depfile_count": 1652,
+  "depfile_count": 1748,
   "directory_contracts": [
     "dom/battery",
     "dom/broadcastchannel",
@@ -10825,6 +10827,7 @@
     "build/moz.configure/windows-toolchain.configure",
     "build/moz.configure/windows.configure",
     "build/moz.configure/zucchini.configure",
+    "build/pgo/python.toml",
     "build/pure_virtual/moz.build",
     "build/pure_virtual/pure_virtual.c",
     "build/rust/backtrace/Cargo.toml",
@@ -10880,14 +10883,14 @@
     "build/rust/mozbuild/moz.build",
     "build/rust/mozbuild/python.toml",
     "build/rust/mozbuild/test_generate_buildconfig.py",
+    "build/rust/num-derive/Cargo.toml",
+    "build/rust/num-derive/lib.rs",
     "build/rust/oslog/Cargo.toml",
     "build/rust/oslog/lib.rs",
     "build/rust/portable-atomic-util/Cargo.toml",
     "build/rust/portable-atomic-util/lib.rs",
     "build/rust/portable-atomic/Cargo.toml",
     "build/rust/portable-atomic/lib.rs",
-    "build/rust/procfs-core/Cargo.toml",
-    "build/rust/procfs-core/lib.rs",
     "build/rust/r-efi/Cargo.toml",
     "build/rust/r-efi/lib.rs",
     "build/rust/redox_syscall/Cargo.toml",
@@ -10906,8 +10909,6 @@
     "build/rust/thiserror/lib.rs",
     "build/rust/toml-0.5/Cargo.toml",
     "build/rust/toml-0.5/lib.rs",
-    "build/rust/toml/Cargo.toml",
-    "build/rust/toml/lib.rs",
     "build/rust/vcpkg/Cargo.toml",
     "build/rust/vcpkg/lib.rs",
     "build/rust/wasi/Cargo.toml",
@@ -10919,7 +10920,6 @@
     "build/templates.mozbuild",
     "build/test/python/python.ini",
     "build/test/python/unit.toml",
-    "build/unix/elfhack/Makefile.in",
     "build/unix/elfhack/inject/copy_source.py",
     "build/unix/elfhack/inject/moz.build",
     "build/unix/elfhack/moz.build",
@@ -10976,6 +10976,7 @@
     "caps/tests/unit/test_oa_partitionKey_pattern.js",
     "caps/tests/unit/test_origin.js",
     "caps/tests/unit/test_precursor_principal.js",
+    "caps/tests/unit/test_same_site.js",
     "caps/tests/unit/test_site_origin.js",
     "caps/tests/unit/test_uri_escaping.js",
     "caps/tests/unit/xpcshell.toml",
@@ -11019,7 +11020,6 @@
     "config/makefiles/nonrecursive.mk",
     "config/makefiles/rust.mk",
     "config/makefiles/target_binaries.mk",
-    "config/makefiles/xpidl/Makefile.in",
     "config/milestone.txt",
     "config/moz.build",
     "config/nsinstall.c",
@@ -13053,8 +13053,10 @@
     "mfbt/Char16.h",
     "mfbt/CheckedArithmetic.h",
     "mfbt/CheckedInt.h",
+    "mfbt/Chunks.h",
     "mfbt/CompactPair.h",
     "mfbt/Compiler.h",
+    "mfbt/ConstantStringTable.h",
     "mfbt/CumulativeAverage.h",
     "mfbt/DbgMacro.h",
     "mfbt/DebugOnly.h",
@@ -13078,6 +13080,7 @@
     "mfbt/InitializedOnce.h",
     "mfbt/IntegerRange.h",
     "mfbt/IntegerTypeTraits.h",
+    "mfbt/IntrusiveRedBlackTree.h",
     "mfbt/JSONWriter.h",
     "mfbt/JsRust.h",
     "mfbt/Latin1.h",
@@ -13200,6 +13203,8 @@
     "modules/brotli/common/version.h",
     "modules/brotli/dec/bit_reader.c",
     "modules/brotli/dec/bit_reader.h",
+    "modules/brotli/dec/dec_static_init.c",
+    "modules/brotli/dec/dec_static_init.h",
     "modules/brotli/dec/decode.c",
     "modules/brotli/dec/huffman.c",
     "modules/brotli/dec/huffman.h",
@@ -13208,8 +13213,6 @@
     "modules/brotli/dec/prefix_inc.h",
     "modules/brotli/dec/state.c",
     "modules/brotli/dec/state.h",
-    "modules/brotli/dec/static_init.c",
-    "modules/brotli/dec/static_init.h",
     "modules/brotli/enc/backward_references.c",
     "modules/brotli/enc/backward_references.h",
     "modules/brotli/enc/backward_references_hq.c",
@@ -13239,6 +13242,9 @@
     "modules/brotli/enc/dictionary_hash.c",
     "modules/brotli/enc/dictionary_hash.h",
     "modules/brotli/enc/dictionary_hash_inc.h",
+    "modules/brotli/enc/enc_state.h",
+    "modules/brotli/enc/enc_static_init.c",
+    "modules/brotli/enc/enc_static_init.h",
     "modules/brotli/enc/encode.c",
     "modules/brotli/enc/encoder_dict.c",
     "modules/brotli/enc/encoder_dict.h",
@@ -13272,17 +13278,13 @@
     "modules/brotli/enc/metablock.h",
     "modules/brotli/enc/metablock_inc.h",
     "modules/brotli/enc/params.h",
-    "modules/brotli/enc/prefix.h",
     "modules/brotli/enc/quality.h",
     "modules/brotli/enc/ringbuffer.h",
-    "modules/brotli/enc/state.h",
     "modules/brotli/enc/static_dict.c",
     "modules/brotli/enc/static_dict.h",
     "modules/brotli/enc/static_dict_lut.c",
     "modules/brotli/enc/static_dict_lut.h",
     "modules/brotli/enc/static_dict_lut_inc.h",
-    "modules/brotli/enc/static_init.h",
-    "modules/brotli/enc/static_init_enc.c",
     "modules/brotli/enc/utf8_util.c",
     "modules/brotli/enc/utf8_util.h",
     "modules/brotli/enc/write_bits.h",
@@ -13386,6 +13388,7 @@
     "modules/libjar/zipwriter/test/unit/test_asyncadd.js",
     "modules/libjar/zipwriter/test/unit/test_asyncbadadd.js",
     "modules/libjar/zipwriter/test/unit/test_asyncbadremove.js",
+    "modules/libjar/zipwriter/test/unit/test_asynclarge.js",
     "modules/libjar/zipwriter/test/unit/test_asyncremove.js",
     "modules/libjar/zipwriter/test/unit/test_bug399727.js",
     "modules/libjar/zipwriter/test/unit/test_bug419769_1.js",
@@ -13581,16 +13584,19 @@
     "mozglue/interposers/moz.build",
     "mozglue/misc/AwakeTimeStamp.cpp",
     "mozglue/misc/AwakeTimeStamp.h",
+    "mozglue/misc/ConditionVariable_futex.cpp",
     "mozglue/misc/ConditionVariable_posix.cpp",
     "mozglue/misc/Debug.cpp",
     "mozglue/misc/Debug.h",
     "mozglue/misc/Futex.h",
+    "mozglue/misc/Futex_linux.cpp",
     "mozglue/misc/IntegerPrintfMacros.h",
     "mozglue/misc/LSX.h",
     "mozglue/misc/LoggingCore.cpp",
     "mozglue/misc/LoggingCore.h",
     "mozglue/misc/MmapFaultHandler.cpp",
     "mozglue/misc/MmapFaultHandler.h",
+    "mozglue/misc/Mutex_futex.cpp",
     "mozglue/misc/Mutex_posix.cpp",
     "mozglue/misc/Now.cpp",
     "mozglue/misc/Now.h",
@@ -13603,6 +13609,7 @@
     "mozglue/misc/Printf.h",
     "mozglue/misc/ProcessType.cpp",
     "mozglue/misc/ProcessType.h",
+    "mozglue/misc/RWLock_futex.cpp",
     "mozglue/misc/RWLock_posix.cpp",
     "mozglue/misc/RoundedMulDiv.h",
     "mozglue/misc/RuntimeExceptionModule.cpp",
@@ -13618,6 +13625,7 @@
     "mozglue/misc/TimeStamp.cpp",
     "mozglue/misc/TimeStamp.h",
     "mozglue/misc/TimeStamp_posix.cpp",
+    "mozglue/misc/TsanMutexAnnotations.h",
     "mozglue/misc/Uptime.cpp",
     "mozglue/misc/Uptime.h",
     "mozglue/misc/decimal/Decimal.cpp",
@@ -14049,6 +14057,7 @@
     "netwerk/cookie/test/browser/browser_broadcastChannel.js",
     "netwerk/cookie/test/browser/browser_chips_partition_cap_child.js",
     "netwerk/cookie/test/browser/browser_cookieStore_bfcache_leak.js",
+    "netwerk/cookie/test/browser/browser_cookieStore_http_process_secure.js",
     "netwerk/cookie/test/browser/browser_cookieStore_ip_domain.js",
     "netwerk/cookie/test/browser/browser_cookieStore_serviceWorker.js",
     "netwerk/cookie/test/browser/browser_cookie_child_large_list.js",
@@ -14335,6 +14344,7 @@
     "netwerk/protocol/http/HPKEConfigManager.sys.mjs",
     "netwerk/protocol/http/HTTPSRecordResolver.cpp",
     "netwerk/protocol/http/HTTPSRecordResolver.h",
+    "netwerk/protocol/http/HappyEyeballsConnMgrDelegate.cpp",
     "netwerk/protocol/http/HappyEyeballsConnMgrDelegate.h",
     "netwerk/protocol/http/HappyEyeballsConnectionAttempt.cpp",
     "netwerk/protocol/http/HappyEyeballsConnectionAttempt.h",
@@ -14389,6 +14399,10 @@
     "netwerk/protocol/http/HttpTrafficAnalyzer.cpp",
     "netwerk/protocol/http/HttpTrafficAnalyzer.h",
     "netwerk/protocol/http/HttpTransactionShell.h",
+    "netwerk/protocol/http/InnerConnectionAttempt.cpp",
+    "netwerk/protocol/http/InnerConnectionAttempt.h",
+    "netwerk/protocol/http/InnerConnectionEstablisher.cpp",
+    "netwerk/protocol/http/InnerConnectionEstablisher.h",
     "netwerk/protocol/http/MockHttpAuth.cpp",
     "netwerk/protocol/http/MockHttpAuth.h",
     "netwerk/protocol/http/NaiveFoxLifecycleLog.cpp",
@@ -14423,6 +14437,8 @@
     "netwerk/protocol/http/TimingStruct.h",
     "netwerk/protocol/http/TlsHandshaker.cpp",
     "netwerk/protocol/http/TlsHandshaker.h",
+    "netwerk/protocol/http/TunnelSetupTransaction.cpp",
+    "netwerk/protocol/http/TunnelSetupTransaction.h",
     "netwerk/protocol/http/WebTransportCertificateVerifier.cpp",
     "netwerk/protocol/http/WebTransportCertificateVerifier.h",
     "netwerk/protocol/http/WebTransportFlowControl.cpp",
@@ -14464,6 +14480,8 @@
     "netwerk/protocol/http/nsHttpAuthManager.h",
     "netwerk/protocol/http/nsHttpBasicAuth.cpp",
     "netwerk/protocol/http/nsHttpBasicAuth.h",
+    "netwerk/protocol/http/nsHttpChallengeParser.cpp",
+    "netwerk/protocol/http/nsHttpChallengeParser.h",
     "netwerk/protocol/http/nsHttpChannel.cpp",
     "netwerk/protocol/http/nsHttpChannel.h",
     "netwerk/protocol/http/nsHttpChannelAuthProvider.cpp",
@@ -14501,6 +14519,7 @@
     "netwerk/protocol/http/nsIHttpAuthManager.idl",
     "netwerk/protocol/http/nsIHttpAuthenticableChannel.idl",
     "netwerk/protocol/http/nsIHttpAuthenticator.idl",
+    "netwerk/protocol/http/nsIHttpChallengeParser.idl",
     "netwerk/protocol/http/nsIHttpChannel.idl",
     "netwerk/protocol/http/nsIHttpChannelAuthProvider.idl",
     "netwerk/protocol/http/nsIHttpChannelChild.idl",
@@ -14861,6 +14880,7 @@
     "python/mozbuild/mozbuild/action/process_define_files.py",
     "python/mozbuild/mozbuild/action/process_install_manifest.py",
     "python/mozbuild/mozbuild/action/run_cargo.py",
+    "python/mozbuild/mozbuild/action/rust_artifact_hashes.py",
     "python/mozbuild/mozbuild/action/symbols_archive.py",
     "python/mozbuild/mozbuild/action/test_archive.py",
     "python/mozbuild/mozbuild/action/webidl.py",
@@ -14873,6 +14893,8 @@
     "python/mozbuild/mozbuild/backend/recursivemake.py",
     "python/mozbuild/mozbuild/base.py",
     "python/mozbuild/mozbuild/buildversion.py",
+    "python/mozbuild/mozbuild/compilation/__init__.py",
+    "python/mozbuild/mozbuild/compilation/warnings.py",
     "python/mozbuild/mozbuild/config_status.py",
     "python/mozbuild/mozbuild/configure/__init__.py",
     "python/mozbuild/mozbuild/configure/confvars.py",
@@ -14881,7 +14903,9 @@
     "python/mozbuild/mozbuild/configure/options.py",
     "python/mozbuild/mozbuild/configure/util.py",
     "python/mozbuild/mozbuild/controller/__init__.py",
+    "python/mozbuild/mozbuild/controller/building.py",
     "python/mozbuild/mozbuild/controller/clobber.py",
+    "python/mozbuild/mozbuild/controller/jobserver.py",
     "python/mozbuild/mozbuild/dirutils.py",
     "python/mozbuild/mozbuild/frontend/__init__.py",
     "python/mozbuild/mozbuild/frontend/context.py",
@@ -14906,6 +14930,7 @@
     "python/mozbuild/mozbuild/rust_commands.py",
     "python/mozbuild/mozbuild/schedules.py",
     "python/mozbuild/mozbuild/serialized_logging.py",
+    "python/mozbuild/mozbuild/telemetry.py",
     "python/mozbuild/mozbuild/test/python.toml",
     "python/mozbuild/mozbuild/testing.py",
     "python/mozbuild/mozbuild/toolchains.py",
@@ -14977,7 +15002,6 @@
     "security/ct/metrics.yaml",
     "security/ct/moz.build",
     "security/generate_mapfile.py",
-    "security/manager/locales/en-US/chrome/pipnss/nsserrors.properties",
     "security/manager/locales/en-US/chrome/pipnss/pipnss.properties",
     "security/manager/locales/en-US/security/certificates/certManager.ftl",
     "security/manager/locales/en-US/security/certificates/deviceManager.ftl",
@@ -16129,6 +16153,7 @@
     "testing/mozbase/mozdevice/tests/test_chown.py",
     "testing/mozbase/mozdevice/tests/test_escape_command_line.py",
     "testing/mozbase/mozdevice/tests/test_is_app_installed.py",
+    "testing/mozbase/mozdevice/tests/test_pidof.py",
     "testing/mozbase/mozdevice/tests/test_remote_process_monitor.py",
     "testing/mozbase/mozdevice/tests/test_socket_connection.py",
     "testing/mozbase/mozfile/mozfile/__init__.py",
@@ -16563,7 +16588,9 @@
     "third_party/application-services/components/init_rust_components/src/lib.rs",
     "third_party/application-services/components/logins/Cargo.toml",
     "third_party/application-services/components/logins/build.rs",
+    "third_party/application-services/components/logins/metrics.yaml",
     "third_party/application-services/components/logins/src/lib.rs",
+    "third_party/application-services/components/places/metrics.yaml",
     "third_party/application-services/components/relevancy/Cargo.toml",
     "third_party/application-services/components/relevancy/src/bin/generate-test-data.rs",
     "third_party/application-services/components/relevancy/src/lib.rs",
@@ -16578,13 +16605,12 @@
     "third_party/application-services/components/support/error/README.md",
     "third_party/application-services/components/support/error/android/build.gradle",
     "third_party/application-services/components/support/error/android/src/main/AndroidManifest.xml",
-    "third_party/application-services/components/support/error/android/src/main/java/mozilla/appservices/errorsupport/RustComponentsErrorTelemetry.kt",
-    "third_party/application-services/components/support/error/build.rs",
     "third_party/application-services/components/support/error/macros/Cargo.toml",
     "third_party/application-services/components/support/error/macros/src/lib.rs",
     "third_party/application-services/components/support/error/metrics.yaml",
     "third_party/application-services/components/support/error/pings.yaml",
     "third_party/application-services/components/support/error/src/error_tracing.rs",
+    "third_party/application-services/components/support/error/src/failures.rs",
     "third_party/application-services/components/support/error/src/handling.rs",
     "third_party/application-services/components/support/error/src/lib.rs",
     "third_party/application-services/components/support/error/src/macros.rs",
@@ -16606,6 +16632,9 @@
     "third_party/application-services/components/support/interrupt/Cargo.toml",
     "third_party/application-services/components/support/interrupt/build.rs",
     "third_party/application-services/components/support/interrupt/src/lib.rs",
+    "third_party/application-services/components/support/metrics/Cargo.toml",
+    "third_party/application-services/components/support/metrics/build.rs",
+    "third_party/application-services/components/support/metrics/src/lib.rs",
     "third_party/application-services/components/support/sql/Cargo.toml",
     "third_party/application-services/components/support/sql/src/lib.rs",
     "third_party/application-services/components/support/tracing/Cargo.toml",
@@ -16826,11 +16855,6 @@
     "third_party/python/defusedxml/defusedxml/pulldom.py",
     "third_party/python/defusedxml/defusedxml/sax.py",
     "third_party/python/defusedxml/defusedxml/xmlrpc.py",
-    "third_party/python/diskcache/diskcache/__init__.py",
-    "third_party/python/diskcache/diskcache/core.py",
-    "third_party/python/diskcache/diskcache/fanout.py",
-    "third_party/python/diskcache/diskcache/persistent.py",
-    "third_party/python/diskcache/diskcache/recipes.py",
     "third_party/python/distro/distro/__init__.py",
     "third_party/python/distro/distro/distro.py",
     "third_party/python/dlmanager/README.rst",
@@ -16945,6 +16969,7 @@
     "third_party/python/gitignorant/gitignorant/__init__.py",
     "third_party/python/gitignorant/gitignorant/py.typed",
     "third_party/python/glean_parser/glean_parser/__init__.py",
+    "third_party/python/glean_parser/glean_parser/flows.py",
     "third_party/python/glean_parser/glean_parser/go_server.py",
     "third_party/python/glean_parser/glean_parser/javascript.py",
     "third_party/python/glean_parser/glean_parser/javascript_server.py",
@@ -18146,6 +18171,7 @@
     "third_party/python/tomlkit/tomlkit/source.py",
     "third_party/python/tomlkit/tomlkit/toml_char.py",
     "third_party/python/tomlkit/tomlkit/toml_document.py",
+    "third_party/python/typing_extensions/typing_extensions.py",
     "third_party/python/urllib3/urllib3/__init__.py",
     "third_party/python/urllib3/urllib3/_base_connection.py",
     "third_party/python/urllib3/urllib3/_collections.py",
@@ -18241,9 +18267,12 @@
     "third_party/rust/adler2/src/lib.rs",
     "third_party/rust/aho-corasick/.cargo-checksum.json",
     "third_party/rust/aho-corasick/.cargo_vcs_info.json",
+    "third_party/rust/aho-corasick/.github/FUNDING.yml",
+    "third_party/rust/aho-corasick/.github/dependabot.yml",
     "third_party/rust/aho-corasick/.github/workflows/ci.yml",
     "third_party/rust/aho-corasick/.vim/coc-settings.json",
     "third_party/rust/aho-corasick/COPYING",
+    "third_party/rust/aho-corasick/Cargo.lock",
     "third_party/rust/aho-corasick/Cargo.toml",
     "third_party/rust/aho-corasick/Cargo.toml.orig",
     "third_party/rust/aho-corasick/DESIGN.md",
@@ -19291,7 +19320,6 @@
     "third_party/rust/cobs/.cargo-checksum.json",
     "third_party/rust/codespan-reporting/.cargo-checksum.json",
     "third_party/rust/comedy/.cargo-checksum.json",
-    "third_party/rust/cookie/.cargo-checksum.json",
     "third_party/rust/core-foundation-sys/.cargo-checksum.json",
     "third_party/rust/core-foundation-sys/Cargo.toml",
     "third_party/rust/core-foundation-sys/src/lib.rs",
@@ -20494,6 +20522,16 @@
     "third_party/rust/glean-core/build.rs",
     "third_party/rust/glean-core/src/lib.rs",
     "third_party/rust/glean-sym/.cargo-checksum.json",
+    "third_party/rust/glean-sym/.cargo_vcs_info.json",
+    "third_party/rust/glean-sym/Cargo.lock",
+    "third_party/rust/glean-sym/Cargo.toml",
+    "third_party/rust/glean-sym/Cargo.toml.orig",
+    "third_party/rust/glean-sym/src/contract_version.txt",
+    "third_party/rust/glean-sym/src/lib.rs",
+    "third_party/rust/glean-sym/src/metrics.rs",
+    "third_party/rust/glean-sym/src/types.rs",
+    "third_party/rust/glean-sym/src/util.rs",
+    "third_party/rust/glean-sym/tests/parser.rs",
     "third_party/rust/glean/.cargo-checksum.json",
     "third_party/rust/glean/Cargo.toml",
     "third_party/rust/glean/src/lib.rs",
@@ -20522,6 +20560,7 @@
     "third_party/rust/goblin/Cargo.toml.orig",
     "third_party/rust/goblin/LICENSE",
     "third_party/rust/goblin/README.md",
+    "third_party/rust/goblin/etc/projects/bingen/README.md",
     "third_party/rust/goblin/src/archive/mod.rs",
     "third_party/rust/goblin/src/elf/compression_header.rs",
     "third_party/rust/goblin/src/elf/constants_header.rs",
@@ -20549,9 +20588,11 @@
     "third_party/rust/goblin/src/mach/relocation.rs",
     "third_party/rust/goblin/src/mach/segment.rs",
     "third_party/rust/goblin/src/mach/symbols.rs",
+    "third_party/rust/goblin/src/options.rs",
     "third_party/rust/goblin/src/pe/authenticode.rs",
     "third_party/rust/goblin/src/pe/certificate_table.rs",
     "third_party/rust/goblin/src/pe/characteristic.rs",
+    "third_party/rust/goblin/src/pe/clr.rs",
     "third_party/rust/goblin/src/pe/data_directories.rs",
     "third_party/rust/goblin/src/pe/debug.rs",
     "third_party/rust/goblin/src/pe/dll_characteristic.rs",
@@ -20559,10 +20600,12 @@
     "third_party/rust/goblin/src/pe/export.rs",
     "third_party/rust/goblin/src/pe/header.rs",
     "third_party/rust/goblin/src/pe/import.rs",
+    "third_party/rust/goblin/src/pe/load_config.rs",
     "third_party/rust/goblin/src/pe/mod.rs",
     "third_party/rust/goblin/src/pe/optional_header.rs",
     "third_party/rust/goblin/src/pe/options.rs",
     "third_party/rust/goblin/src/pe/relocation.rs",
+    "third_party/rust/goblin/src/pe/resource.rs",
     "third_party/rust/goblin/src/pe/section_table.rs",
     "third_party/rust/goblin/src/pe/subsystem.rs",
     "third_party/rust/goblin/src/pe/symbol.rs",
@@ -22946,6 +22989,7 @@
     "third_party/rust/mtu/src/windows.rs",
     "third_party/rust/mtu/tests/netns.rs",
     "third_party/rust/multiversion-macros/.cargo-checksum.json",
+    "third_party/rust/multiversion-macros/Cargo.toml",
     "third_party/rust/multiversion-macros/src/cfg.rs",
     "third_party/rust/multiversion-macros/src/dispatcher.rs",
     "third_party/rust/multiversion-macros/src/lib.rs",
@@ -23078,6 +23122,7 @@
     "third_party/rust/neqo-transport/benches/transfer_common.rs",
     "third_party/rust/neqo-transport/benches/transfer_simulated.rs",
     "third_party/rust/neqo-transport/benches/transfer_walltime.rs",
+    "third_party/rust/neqo-transport/benches/tx_transfer.rs",
     "third_party/rust/neqo-transport/src/ackrate.rs",
     "third_party/rust/neqo-transport/src/addr_valid.rs",
     "third_party/rust/neqo-transport/src/cc/classic_cc.rs",
@@ -23228,6 +23273,8 @@
     "third_party/rust/nom/tests/reborrow_fold.rs",
     "third_party/rust/nss-rs/.cargo-checksum.json",
     "third_party/rust/nss-rs/.clippy.toml",
+    "third_party/rust/nss-rs/.oss-scanner/Dockerfile",
+    "third_party/rust/nss-rs/.oss-scanner/threat_model.md",
     "third_party/rust/nss-rs/.rustfmt.toml",
     "third_party/rust/nss-rs/Cargo.lock",
     "third_party/rust/nss-rs/Cargo.toml",
@@ -23279,23 +23326,21 @@
     "third_party/rust/nss-rs/src/hp/header_protection.rs",
     "third_party/rust/nss-rs/src/hp/header_protection_blapi.rs",
     "third_party/rust/nss-rs/src/hp/mod.rs",
-    "third_party/rust/nss-rs/src/hpke.rs",
     "third_party/rust/nss-rs/src/lib.rs",
     "third_party/rust/nss-rs/src/p11.rs",
     "third_party/rust/nss-rs/src/pbkdf2.rs",
     "third_party/rust/nss-rs/src/pk11_utils.rs",
     "third_party/rust/nss-rs/src/prio.rs",
     "third_party/rust/nss-rs/src/replay.rs",
-    "third_party/rust/nss-rs/src/result.rs",
     "third_party/rust/nss-rs/src/secrets.rs",
     "third_party/rust/nss-rs/src/selfencrypt.rs",
-    "third_party/rust/nss-rs/src/sig.rs",
     "third_party/rust/nss-rs/src/ssl.rs",
     "third_party/rust/nss-rs/src/time.rs",
     "third_party/rust/nss-rs/src/util.rs",
     "third_party/rust/nss-rs/tests/aead.rs",
     "third_party/rust/nss-rs/tests/aead_fips.rs",
     "third_party/rust/nss-rs/tests/agent.rs",
+    "third_party/rust/nss-rs/tests/agent/resumption_process.rs",
     "third_party/rust/nss-rs/tests/common/mod.rs",
     "third_party/rust/nss-rs/tests/ec.rs",
     "third_party/rust/nss-rs/tests/ext.rs",
@@ -23344,6 +23389,7 @@
     "third_party/rust/objc/Cargo.toml",
     "third_party/rust/objc/examples/example.rs",
     "third_party/rust/objc/src/lib.rs",
+    "third_party/rust/objc2-av-foundation/.cargo-checksum.json",
     "third_party/rust/objc2-core-foundation/.cargo-checksum.json",
     "third_party/rust/objc2-core-graphics/.cargo-checksum.json",
     "third_party/rust/objc2-encode/.cargo-checksum.json",
@@ -24537,6 +24583,7 @@
     "third_party/rust/scroll/src/pread.rs",
     "third_party/rust/scroll/src/pwrite.rs",
     "third_party/rust/scroll_derive/.cargo-checksum.json",
+    "third_party/rust/scroll_derive/.cargo_vcs_info.json",
     "third_party/rust/scroll_derive/Cargo.lock",
     "third_party/rust/scroll_derive/Cargo.toml",
     "third_party/rust/scroll_derive/Cargo.toml.orig",
@@ -24733,10 +24780,13 @@
     "third_party/rust/serde_json/tests/map.rs",
     "third_party/rust/serde_json/tests/regression.rs",
     "third_party/rust/serde_json/tests/regression/issue1004.rs",
+    "third_party/rust/serde_json/tests/regression/issue1083.rs",
+    "third_party/rust/serde_json/tests/regression/issue1364.rs",
     "third_party/rust/serde_json/tests/regression/issue520.rs",
     "third_party/rust/serde_json/tests/regression/issue795.rs",
     "third_party/rust/serde_json/tests/regression/issue845.rs",
     "third_party/rust/serde_json/tests/regression/issue953.rs",
+    "third_party/rust/serde_json/tests/regression/issue979.rs",
     "third_party/rust/serde_json/tests/stream.rs",
     "third_party/rust/serde_json/tests/test.rs",
     "third_party/rust/serde_json/tests/ui/missing_colon.rs",
@@ -27120,6 +27170,7 @@
     "third_party/zstd/lib/common/allocations.h",
     "third_party/zstd/lib/common/bits.h",
     "third_party/zstd/lib/common/bitstream.h",
+    "third_party/zstd/lib/common/bmi2.h",
     "third_party/zstd/lib/common/compiler.h",
     "third_party/zstd/lib/common/cpu.h",
     "third_party/zstd/lib/common/debug.c",
@@ -27196,6 +27247,7 @@
     "toolkit/components/processtools/metrics.yaml",
     "toolkit/components/startup/metrics.yaml",
     "toolkit/components/url-classifier/metrics.yaml",
+    "toolkit/content/neterror/gen_aboutneterror_codes.py",
     "toolkit/crashreporter/tools/upload_symbols.py",
     "toolkit/library/build/dependentlibs.py",
     "toolkit/library/build/moz.build",
@@ -27214,6 +27266,7 @@
     "toolkit/library/rust/naivefox/lib.rs",
     "toolkit/library/rust/shared/Cargo.toml",
     "toolkit/library/rust/shared/lib.rs",
+    "toolkit/locales/en-US/toolkit/neterror/nsserrors.ftl",
     "toolkit/moz.configure",
     "toolkit/mozapps/installer/package-name.mk",
     "toolkit/mozapps/installer/upload-files.mk",
@@ -27938,9 +27991,9 @@
     "xpcom/threads/nsTimerImpl.cpp",
     "xpcom/threads/nsTimerImpl.h"
   ],
-  "firefox_base_commit": "b8cbe7118bdf7af47a632105e49472221b9efb32",
-  "generated_makefile_count": 377,
-  "generated_makefiles_sha256": "c493e31622ae4031fdc850a5099503f9f63233958243ba5e12c371ce37af8274",
+  "firefox_base_commit": "d0564d94532b5b915a046e685fb4114405fb72d6",
+  "generated_makefile_count": 378,
+  "generated_makefiles_sha256": "7d1a93e5b9b75819d95e14fc49a880a32c0dce46b8249a277e415c989b9840f2",
   "install_manifest_count": 7,
   "install_manifest_names": [
     "_test_files",
@@ -27951,19 +28004,19 @@
     "dist_public",
     "xpidl"
   ],
-  "install_manifest_record_count": 2461,
-  "install_manifests_sha256": "2283862bbd0db2a9cb50afd622ca8bb6090aedc6b22e90cdef5dd9f79dd84405",
+  "install_manifest_record_count": 2468,
+  "install_manifests_sha256": "63d54003836b47d8b7966ab4520048c9e0d77fe96150cf4ab647a2535f6e1e70",
   "mozconfig": "netwerk/naivefox/mozconfig-minimal",
   "mozconfig_sha256": "03e7581d0f3023568f6b1dac19d87add5cfab400af3d909894bd6c49b2f4cf6b",
-  "naivefox_reference_commit": "50e8ce3747603d7c2a3e6aadb7380b339fb1e8d2",
+  "naivefox_reference_commit": "6127305a79bce586071e57e85f5193ca0d1b8c2c",
   "objdir_evidence_sha256": {
-    "backend.RecursiveMakeBackend.in": "d48f3485ba26eb9fdb3d699167c69c57538c51513108870782b8344c4f75d824",
+    "backend.RecursiveMakeBackend.in": "a0ac8945326a4af2d4b8e8bf152a7fe3b836b5d910d1e9bda651561ff86d1301",
     "config_status_deps.in": "0a6839b43f11af86f96bfe6578da121dc5e02656ad128cf769816654ec5e1492"
   },
   "provenance_sha256": "642a32e90aaf870224f1831b2e932e08fb3153ed75765607f2112852f668e3fb",
   "provenance_version": 2,
   "report_version": 1,
-  "source_commit": "50e8ce3747603d7c2a3e6aadb7380b339fb1e8d2",
+  "source_commit": "6127305a79bce586071e57e85f5193ca0d1b8c2c",
   "source_tree_kind": "repository",
   "source_worktree_clean": true,
   "source_worktree_status": [],
