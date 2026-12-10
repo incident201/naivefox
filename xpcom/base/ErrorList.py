@@ -206,6 +206,8 @@ with modules["BASE"]:
     #  For unichar streams
     errors["NS_BASE_STREAM_BAD_CONVERSION"] = FAILURE(6)
     errors["NS_BASE_STREAM_WOULD_BLOCK"] = FAILURE(7)
+    #  Stream ended before the expected amount of data was read
+    errors["NS_BASE_STREAM_INCOMPLETE"] = FAILURE(8)
 
 
 # =======================================================================
@@ -364,6 +366,9 @@ with modules["NETWORK"]:
     # The user attempted basic HTTP authentication while
     # the basic_http_auth pref is disabled
     errors["NS_ERROR_BASIC_HTTP_AUTH_DISABLED"] = FAILURE(92)
+    # Every auth scheme offered by the server for this challenge is listed in
+    # network.http.auth.disabled-schemes
+    errors["NS_ERROR_HTTP_AUTH_SCHEME_DISABLED"] = FAILURE(102)
     errors["NS_ERROR_LOCAL_NETWORK_ACCESS_DENIED"] = FAILURE(93)
     # Used to indicate cases where we need to fall back from HTTP/2
     # to HTTP/1.1.
@@ -467,6 +472,12 @@ with modules["NETWORK"]:
     # indicate that the authentication is finished and thus there's no need
     # to call getNextToken again.
     errors["NS_SUCCESS_AUTH_FINISHED"] = SUCCESS(40)
+
+    # This success code indicates that a send operation was successful, but the
+    # next one should wait until we are notified that sending can continue.
+    # This is similar in spirit to `NS_BASE_STREAM_WOULD_BLOCK`, except for the
+    # fact that the send actually succeeded and does not need to be retried.
+    errors["NS_SUCCESS_SENDING_PAUSED"] = SUCCESS(41)
 
     # These are really not "results", they're statuses, used by nsITransport and
     # friends.  This is abuse of nsresult, but we'll put up with it for now.

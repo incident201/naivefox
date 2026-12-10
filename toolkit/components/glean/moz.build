@@ -310,8 +310,5 @@ if not CONFIG["MOZ_NAIVEFOX"]:
         "xpcom",
     ]
 
-with Files("docs/**"):
-    SCHEDULES.exclusive = ["docs"]
-
 with Files("**"):
     BUG_COMPONENT = ("Toolkit", "Telemetry")

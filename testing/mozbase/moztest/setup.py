@@ -4,25 +4,19 @@
 
 from setuptools import find_packages, setup
 
-PACKAGE_VERSION = "1.1.0"
+PACKAGE_VERSION = "1.2.0"
 
 # dependencies
-deps = ["mozinfo"]
+deps = ["mozinfo >= 0.7"]
 
 setup(
     name="moztest",
     version=PACKAGE_VERSION,
     description="Package for storing and outputting Mozilla test results",
-    long_description="see https://firefox-source-docs.mozilla.org/mozbase/index.html",
+    long_description="see https://source.firefox.dev/docs/mozbase/index.html",
     classifiers=[
         "Programming Language :: Python",
         "Programming Language :: Python :: 3 :: Only",
-        "Programming Language :: Python :: 3.8",
-        "Programming Language :: Python :: 3.9",
-        "Programming Language :: Python :: 3.10",
-        "Programming Language :: Python :: 3.11",
-        "Programming Language :: Python :: 3.12",
-        "Programming Language :: Python :: 3.13",
         "Development Status :: 5 - Production/Stable",
     ],
     # Get strings from http://pypi.python.org/pypi?%3Aaction=list_classifiers
@@ -35,5 +29,5 @@ setup(
     include_package_data=True,
     zip_safe=False,
     install_requires=deps,
-    python_requires=">=3.8",
+    python_requires=">=3.9",
 )

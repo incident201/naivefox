@@ -3,33 +3,34 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 // The full Firefox build emits these plain dictionary operations from the DOM
-// WebIDL generator.  NaiveFox does not compile DOM bindings, but OriginAttributes
-// remains a core Necko value type.  Keep its non-JS value semantics here.
+// WebIDL generator.  NaiveFox does not compile DOM bindings, but
+// OriginAttributes remains a core Necko value type.  Keep its non-JS value
+// semantics here.
 
+#include "DashboardTypes.h"
+#include "NetworkConnectivityService.h"
+#include "PKCS11ModuleDB.h"
+#include "ProfileAdditionalInformation.h"
+#include "mozilla/CycleCollectedJSContext.h"
+#include "mozilla/CycleCollectedJSRuntime.h"
+#include "mozilla/HoldDropJSObjects.h"
 #include "mozilla/dom/OriginAttributesBinding.h"
 #include "mozilla/intl/AppDateTimeFormat.h"
-#include "NetworkConnectivityService.h"
-#include "DashboardTypes.h"
-#include "mozilla/CycleCollectedJSRuntime.h"
-#include "mozilla/CycleCollectedJSContext.h"
-#include "mozilla/HoldDropJSObjects.h"
-#include "ProfileAdditionalInformation.h"
 #include "nsNSSCertificateDB.h"
-#include "PKCS11ModuleDB.h"
 
 namespace mozilla {
 struct SymbolTable;
 namespace baseprofiler {
 class SpliceableJSONWriter;
 }
-}
+}  // namespace mozilla
 
 extern "C" bool Gecko_IsInAutomation() { return false; }
 extern "C" void JOG_MaybeReload() {}
 extern "C" void gfx_critical_note(const char*) {}
 nsresult XRE_RunAppShell() { return NS_ERROR_NOT_IMPLEMENTED; }
 extern "C" bool profiler_get_symbol_table(const char*, const char*,
-                                            mozilla::SymbolTable*) {
+                                          mozilla::SymbolTable*) {
   return false;
 }
 extern "C" bool profiler_demangle_rust(const char*, char*, size_t) {
@@ -84,8 +85,7 @@ NS_IMETHODIMP nsNSSCertificateDB::OpenSignedAppFileAsync(
 
 NS_IMETHODIMP nsNSSCertificateDB::AsyncVerifyPKCS7Object(
     const nsTArray<uint8_t>&, const nsTArray<nsTArray<uint8_t>>&,
-    nsIX509CertDB::PDFSignatureAlgorithm, JSContext*,
-    mozilla::dom::Promise**) {
+    nsIX509CertDB::PDFSignatureAlgorithm, JSContext*, mozilla::dom::Promise**) {
   return NS_ERROR_NOT_IMPLEMENTED;
 }
 
@@ -115,7 +115,8 @@ CycleCollectedJSRuntime* CycleCollectedJSRuntime::Get() { return nullptr; }
 
 bool CycleCollectedJSRuntime::AreGCGrayBitsValid() const { return true; }
 
-void CycleCollectedJSRuntime::FixWeakMappingGrayBits() const {}
+void CycleCollectedJSRuntime::ClearWhiteJSWeakReferences(
+    JS::ShouldClearWeakRefTargetCallback, void*) {}
 
 void CycleCollectedJSRuntime::CheckGrayBits() const {}
 
@@ -146,7 +147,7 @@ bool xpc_DumpJSStack(bool, bool, bool) { return false; }
 
 namespace xpc {
 void InitializeJSContext() {}
-}
+}  // namespace xpc
 
 namespace mozilla::cyclecollector {
 
@@ -260,8 +261,7 @@ OriginAttributesPatternDictionary::OriginAttributesPatternDictionary() =
 OriginAttributesPatternDictionary& OriginAttributesPatternDictionary::operator=(
     const OriginAttributesPatternDictionary& aOther) {
   CopyOptional(mFirstPartyDomain, aOther.mFirstPartyDomain);
-  CopyOptional(mGeckoViewSessionContextId,
-               aOther.mGeckoViewSessionContextId);
+  CopyOptional(mGeckoViewSessionContextId, aOther.mGeckoViewSessionContextId);
   CopyOptional(mPartitionKey, aOther.mPartitionKey);
   CopyOptional(mPartitionKeyPattern, aOther.mPartitionKeyPattern);
   CopyOptional(mPrivateBrowsingId, aOther.mPrivateBrowsingId);

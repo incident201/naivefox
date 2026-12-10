@@ -7,9 +7,12 @@
 
 #include "ipc/IPCMessageUtils.h"
 #include "ipc/IPCMessageUtilsSpecializations.h"
+#include "mozilla/Array.h"
+#include "mozilla/Maybe.h"
 #include "nsHttp.h"
 #include "nsString.h"
 #include "nsTArray.h"
+#include "nsTHashMap.h"
 
 namespace mozilla {
 namespace net {
@@ -98,13 +101,35 @@ struct Http3ConnectionStatsParams {
   CopyableTArray<Http3ConnStats> stats;
 };
 
+using SSLTokensCacheCertHash = Array<uint8_t, 32>;  // SHA-256
+// Maps a cert's SHA-256 fingerprint to its DER.
+using SSLTokensCacheCertDERByFingerprint =
+    nsTHashMap<nsCStringHashKey, nsTArray<uint8_t>>;
+
 struct SSLTokensCacheRecordInfo {
   nsCString key;
   int64_t expirationTime;
   uint8_t overridableError;
   bool restored;
   uint64_t id;
-  CopyableTArray<uint8_t> compressedPayload;
+  Maybe<CopyableTArray<SSLTokensCacheCertHash>> succeededHashes;
+  Maybe<CopyableTArray<SSLTokensCacheCertHash>> handshakeHashes;
+  CopyableTArray<uint8_t> payload;
+};
+
+// L, I, R: leaf, intermediate and root certs.
+// SSLTokensCacheSnapshot
+// ├─ records: [RecordInfo(a.com #1), RecordInfo(a.com #2), RecordInfo(b.com)]
+// │    each: key, expiration, …,
+// │          succeededHashes = [hash(L), hash(I), hash(R)],
+// │          handshakeHashes = [hash(L), hash(I)],
+// │          payload = optional offset of DER(L), token without its first
+// │                    DER(L), ev, ct, overridable, builtin_root
+// └─ certs: {hash(L) → DER(L), hash(I) → DER(I), hash(R) → DER(R)}
+struct SSLTokensCacheSnapshot {
+  CopyableTArray<SSLTokensCacheRecordInfo> records;
+  SSLTokensCacheCertDERByFingerprint certs;
+  uint32_t cacheSize = 0;  // Set only by SSLTokensCache::GetAllRecords.
 };
 
 }  // namespace net

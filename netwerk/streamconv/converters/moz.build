@@ -28,7 +28,7 @@ if CONFIG["MOZ_NAIVEFOX"]:
 FINAL_LIBRARY = "xul"
 
 LOCAL_INCLUDES += [
-    "/modules/brotli/dec",
+    "/modules/brotli",
     "/netwerk/base",
 ]
 

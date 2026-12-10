@@ -4,19 +4,23 @@
 
 #include "SSLTokensCache.h"
 
+#include <algorithm>
+#include <functional>
+
 #include "CertVerifier.h"
 #include "CommonSocketControl.h"
+#include "ScopedNSSTypes.h"
 #include "TransportSecurityInfo.h"
-#include "brotli/decode.h"
-#include "brotli/encode.h"
 #include "mozIStorageConnection.h"
 #include "mozIStorageService.h"
 #include "mozIStorageStatement.h"
 #include "mozStorageCID.h"
 #include "mozStorageHelper.h"
 #include "mozilla/ArrayAlgorithm.h"
+#include "mozilla/Atomics.h"
 #include "mozilla/Components.h"
 #include "mozilla/EndianUtils.h"
+#include "mozilla/FunctionRef.h"
 #include "mozilla/Logging.h"
 #include "mozilla/Maybe.h"
 #include "mozilla/OriginAttributes.h"
@@ -34,6 +38,7 @@
 #endif
 #include "nsIOService.h"
 #include "nsIObserverService.h"
+#include "nsITimer.h"
 #include "nsThreadUtils.h"
 #include "nss.h"
 #include "prtime.h"
@@ -41,9 +46,17 @@
 #include "sslexp.h"
 #include "xpcpublic.h"
 
+#ifdef ENABLE_TESTS
+#  include "mozilla/Atomics.h"
+#  include "mozilla/StaticMonitor.h"
+#endif
+
 #define SSL_TOKENS_CACHE_DB_FILE "ssl_tokens_cache.sqlite"
 
-constexpr int32_t kSSLTokensCacheSchemaVersion = 1;
+constexpr int32_t kSSLTokensCacheSchemaVersion = 5;
+
+// Matches network.cookie.db.flushIntervalMs.
+constexpr uint32_t kDBDeleteFlushDelayMs = 500;
 
 namespace mozilla {
 namespace net {
@@ -100,22 +113,36 @@ SessionCacheInfo SessionCacheInfo::Clone() const {
 }
 
 // Serialized payload layout (all integers little-endian):
+//   [1: has_server_cert_offset] if 1: [4: server_cert_offset]
 //   [4: token_len][token bytes]
 //   [1: ev_status]
 //   [2: ct_status]
 //   [1: overridable_error]
 //   [1: builtin_root] (0=Nothing, 1=Some(false), 2=Some(true))
-//   [4: server_cert_len][server_cert bytes]
-//   [1: has_succeeded_chain] if 1: [1: count] then for each [4: len][bytes]
-//   [1: has_handshake_certs] if 1: [1: count] then for each [4: len][bytes]
 //
-// Stored compressed with an LE original-size prefix.
-static constexpr size_t kOriginalLenSize = sizeof(uint32_t);
+// NSS tokens contain the server cert DER, which the cert store already holds.
+// The token is stored without its first copy, which was at server_cert_offset.
+//
+// cert_hashes DB column layout:
+//   [1: has_succeeded_chain] if 1: [1: count] then count x [32: SHA-256]
+//   [1: has_handshake_certs] if 1: [1: count] then count x [32: SHA-256]
+//
+// The server cert is the first handshake cert.
+static constexpr size_t kCertHashLen = SSLTokensCacheCertHash::Length;
 
-// Sanity bounds on the length fields above.
+// Sanity bounds on the payload and the length fields above.
 static constexpr uint32_t kMaxPayloadSize = 256 * 1024;
 static constexpr uint32_t kMaxTokenSize = 256 * 1024;
 static constexpr uint32_t kMaxCertSize = 0xffff;
+// The cert count of a chain is stored in one byte.
+static constexpr size_t kMaxCertsPerChain = 0xFF;
+// Two chains, each [1: present][1: count] then up to 255 hashes.
+static constexpr uint32_t kMaxCertHashesSize =
+    2 * (2 + kMaxCertsPerChain * kCertHashLen);
+
+#ifdef ENABLE_TESTS
+static Atomic<uint32_t, Relaxed> sCertRowsLoadedForTest;
+#endif
 
 template <typename T>
 static void AppendLE(nsTArray<uint8_t>& aBuf, T aVal) {
@@ -123,11 +150,100 @@ static void AppendLE(nsTArray<uint8_t>& aBuf, T aVal) {
   aBuf.AppendElements(reinterpret_cast<const uint8_t*>(&le), sizeof(T));
 }
 
-static nsTArray<uint8_t> SerializeRecord(Span<const uint8_t> aToken,
-                                         const SessionCacheInfo& aInfo) {
+// The presence marker distinguishes an absent chain from an empty one, and an
+// absent server cert offset from offset 0.
+static void AppendPresenceMarker(nsTArray<uint8_t>& aBuf, bool aPresent) {
+  aBuf.AppendElement(aPresent);
+}
+
+template <typename T>
+static void AppendOptionalLE(nsTArray<uint8_t>& aBuf, const Maybe<T>& aVal) {
+  AppendPresenceMarker(aBuf, aVal.isSome());
+  if (aVal.isSome()) {
+    AppendLE(aBuf, *aVal);
+  }
+}
+
+static nsDependentCSubstring AsHashKey(Span<const uint8_t> aHash) {
+  return nsDependentCSubstring(reinterpret_cast<const char*>(aHash.Elements()),
+                               aHash.Length());
+}
+
+static bool ComputeCertHash(Span<const uint8_t> aDER,
+                            SSLTokensCacheCertHash& aOut) {
+  static_assert(kCertHashLen == SHA256_LENGTH);
+  if (!EnsureNSSInitializedChromeOrContent()) {
+    return false;
+  }
+  return PK11_HashBuf(SEC_OID_SHA256, aOut.data(), aDER.Elements(),
+                      AssertedCast<int32_t>(aDER.Length())) == SECSuccess;
+}
+
+// Calls aFn on each hash of both chains; stops and returns false as soon as aFn
+// returns false.
+template <typename F>
+static bool ForEachCertHash(const SSLTokensCache::CertHashChain& aSucceeded,
+                            const SSLTokensCache::CertHashChain& aHandshake,
+                            F&& aFn) MOZ_NO_THREAD_SAFETY_ANALYSIS {
+  for (const auto* chain : {&aSucceeded, &aHandshake}) {
+    if (chain->isSome()) {
+      for (const auto& hash : **chain) {
+        if (!aFn(hash)) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+static void AppendChain(nsTArray<uint8_t>& aBuf,
+                        const SSLTokensCache::CertHashChain& aChain) {
+  AppendPresenceMarker(aBuf, aChain.isSome());
+  if (aChain.isNothing()) {
+    return;
+  }
+
+  const auto length = aChain->Length();
+  MOZ_RELEASE_ASSERT(length <= kMaxCertsPerChain);
+
+  aBuf.AppendElement(static_cast<uint8_t>(length));
+  for (const auto& hash : *aChain) {
+    aBuf.AppendElements(hash.data(), hash.size());
+  }
+}
+
+static nsTArray<uint8_t> SerializePayload(
+    Span<const uint8_t> aToken, const SessionCacheInfo& aInfo,
+    SSLTokensCache::CertHashChain& aSucceeded,
+    SSLTokensCache::CertHashChain& aHandshake,
+    nsTArray<const nsTArray<uint8_t>*>& aCerts,
+    size_t* aRemovedServerCertLen = nullptr) {
+  const Span<const uint8_t> serverCert = aInfo.mServerCertBytes;
+  const auto serverCertStart = std::search(
+      aToken.begin(), aToken.end(),
+      std::boyer_moore_horspool_searcher(serverCert.begin(), serverCert.end()));
+  Maybe<uint32_t> serverCertOffset;
+  Span<const uint8_t> tokenBeforeServerCert = aToken;
+  Span<const uint8_t> tokenAfterServerCert;
+  if (serverCertStart == aToken.end()) {
+    LOG(("SSLTokensCache: server cert not found in token"));
+  } else {
+    const size_t offset = serverCertStart - aToken.begin();
+    serverCertOffset.emplace(AssertedCast<uint32_t>(offset));
+    tokenBeforeServerCert = aToken.To(offset);
+    tokenAfterServerCert = aToken.From(offset + serverCert.Length());
+    if (aRemovedServerCertLen) {
+      *aRemovedServerCertLen = serverCert.Length();
+    }
+  }
+
   nsTArray<uint8_t> buf;
-  AppendLE(buf, AssertedCast<uint32_t>(aToken.Length()));
-  buf.AppendElements(aToken.Elements(), aToken.Length());
+  AppendOptionalLE(buf, serverCertOffset);
+  AppendLE(buf, AssertedCast<uint32_t>(tokenBeforeServerCert.Length() +
+                                       tokenAfterServerCert.Length()));
+  buf.AppendElements(tokenBeforeServerCert);
+  buf.AppendElements(tokenAfterServerCert);
   buf.AppendElement(aInfo.mEVStatus == psm::EVStatus::EV ? 1 : 0);
   AppendLE(buf, aInfo.mCertificateTransparencyStatus);
   buf.AppendElement(static_cast<uint8_t>(aInfo.mOverridableErrorCategory));
@@ -136,80 +252,39 @@ static nsTArray<uint8_t> SerializeRecord(Span<const uint8_t> aToken,
   } else {
     buf.AppendElement(*aInfo.mIsBuiltCertChainRootBuiltInRoot ? 2 : 1);
   }
-  AppendLE(buf, AssertedCast<uint32_t>(aInfo.mServerCertBytes.Length()));
-  buf.AppendElements(aInfo.mServerCertBytes.Elements(),
-                     aInfo.mServerCertBytes.Length());
-  auto appendChain = [&](const Maybe<nsTArray<nsTArray<uint8_t>>>& aChain) {
+
+  const auto hashChain = [&aCerts](
+                             const Maybe<nsTArray<nsTArray<uint8_t>>>& aChain,
+                             SSLTokensCache::CertHashChain& aOut) {
     if (aChain.isNothing()) {
-      buf.AppendElement(0);
-      return;
+      return true;
     }
-    buf.AppendElement(1);
-    MOZ_RELEASE_ASSERT(aChain->Length() <= 0xFF);
-    buf.AppendElement(static_cast<uint8_t>(aChain->Length()));
-    for (const auto& cert : *aChain) {
-      AppendLE(buf, AssertedCast<uint32_t>(cert.Length()));
-      buf.AppendElements(cert.Elements(), cert.Length());
+
+    if (aChain->Length() > kMaxCertsPerChain) {
+      return false;
     }
+
+    aOut.emplace();
+    for (const auto& der : *aChain) {
+      if (der.Length() > kMaxCertSize) {
+        return false;
+      }
+
+      if (!ComputeCertHash(der, *aOut->AppendElement())) {
+        return false;
+      }
+
+      aCerts.AppendElement(&der);
+    }
+    return true;
   };
-  appendChain(aInfo.mSucceededCertChainBytes);
-  appendChain(aInfo.mHandshakeCertificatesBytes);
+
+  if (!hashChain(aInfo.mSucceededCertChainBytes, aSucceeded) ||
+      !hashChain(aInfo.mHandshakeCertificatesBytes, aHandshake)) {
+    return {};
+  }
+
   return buf;
-}
-
-// Records are compressed on the socket thread during the handshake. Quality 1
-// encodes ~3.5x faster than 5 for ~5% larger output, and the cache is bounded
-// in bytes, so that costs cached sessions rather than memory. Quality 2 to 4
-// compress this data worse than 1 for no speed gain.
-static constexpr int kRecordCompressionQuality = 1;
-
-// Returns empty array on failure.
-static nsTArray<uint8_t> CompressRecord(Span<const uint8_t> aPayload) {
-  nsTArray<uint8_t> encoded;
-  if (!encoded.SetLength(BrotliEncoderMaxCompressedSize(aPayload.Length()),
-                         fallible)) {
-    return {};
-  }
-  size_t encodedSize = encoded.Length();
-  if (!BrotliEncoderCompress(kRecordCompressionQuality, BROTLI_DEFAULT_WINDOW,
-                             BROTLI_MODE_GENERIC, aPayload.Length(),
-                             aPayload.Elements(), &encodedSize,
-                             encoded.Elements())) {
-    return {};
-  }
-
-  nsTArray<uint8_t> result;
-  if (!result.SetCapacity(kOriginalLenSize + encodedSize, fallible)) {
-    return {};
-  }
-  AppendLE(result, AssertedCast<uint32_t>(aPayload.Length()));
-  result.AppendElements(encoded.Elements(), encodedSize);
-  return result;
-}
-
-// Returns empty array on failure.
-static nsTArray<uint8_t> DecompressRecord(Span<const uint8_t> aCompressed) {
-  if (aCompressed.Length() < kOriginalLenSize) {
-    return {};
-  }
-  uint32_t originalLen = LittleEndian::readUint32(aCompressed.Elements());
-  if (originalLen > kMaxPayloadSize) {
-    LOG(("SSLTokensCache: implausible payload originalLen %" PRIu32,
-         originalLen));
-    return {};
-  }
-  nsTArray<uint8_t> result;
-  if (!result.SetLength(originalLen, fallible)) {
-    return {};
-  }
-  auto encoded = aCompressed.From(kOriginalLenSize);
-  size_t decodedSize = originalLen;
-  BrotliDecoderResult r = BrotliDecoderDecompress(
-      encoded.Length(), encoded.Elements(), &decodedSize, result.Elements());
-  if (r != BROTLI_DECODER_RESULT_SUCCESS || decodedSize != originalLen) {
-    return {};
-  }
-  return result;
 }
 
 struct PayloadReader {
@@ -218,7 +293,9 @@ struct PayloadReader {
 
   template <typename T>
   bool Read(T& out) {
-    if (buf.Length() - pos < sizeof(T)) return false;
+    if (buf.Length() - pos < sizeof(T)) {
+      return false;
+    }
     if constexpr (sizeof(T) == 1) {
       out = static_cast<T>(buf[pos]);
     } else {
@@ -230,41 +307,164 @@ struct PayloadReader {
     return true;
   }
   bool Bytes(nsTArray<uint8_t>& out, uint32_t len) {
-    if (buf.Length() - pos < len) return false;
-    if (!out.SetLength(len, fallible)) return false;
-    memcpy(out.Elements(), buf.Elements() + pos, len);
-    pos += len;
+    if (buf.Length() - pos < len) {
+      return false;
+    }
+    if (!out.SetLength(len, fallible)) {
+      return false;
+    }
+    return Bytes(Span(out));
+  }
+  bool Bytes(Span<uint8_t> out) {
+    if (buf.Length() - pos < out.Length()) {
+      return false;
+    }
+    memcpy(out.Elements(), buf.Elements() + pos, out.Length());
+    pos += out.Length();
+    return true;
+  }
+  bool ReadPresenceMarker(bool& aPresent) {
+    uint8_t marker;
+    if (!Read(marker) || marker > 1) {
+      return false;
+    }
+    aPresent = marker == 1;
+    return true;
+  }
+  template <typename T>
+  bool ReadOptional(Maybe<T>& out) {
+    bool present;
+    if (!ReadPresenceMarker(present)) {
+      return false;
+    }
+    out.reset();
+    if (!present) {
+      return true;
+    }
+    T value;
+    if (!Read(value)) {
+      return false;
+    }
+    out.emplace(value);
     return true;
   }
   bool AtEnd() const { return pos == buf.Length(); }
 };
 
-static bool DeserializeRecord(Span<const uint8_t> aBuf,
-                              nsTArray<uint8_t>& aToken,
-                              SessionCacheInfo& aInfo) {
+static bool ReadChain(PayloadReader& aReader,
+                      SSLTokensCache::CertHashChain& aChain) {
+  bool present;
+  if (!aReader.ReadPresenceMarker(present)) {
+    return false;
+  }
+
+  if (!present) {
+    aChain = Nothing();
+    return true;
+  }
+
+  uint8_t count;
+  if (!aReader.Read(count)) {
+    return false;
+  }
+
+  aChain.emplace();
+  aChain->SetLength(count);
+  for (auto& hash : *aChain) {
+    if (!aReader.Bytes(hash)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static nsTArray<uint8_t> EncodeCertHashes(
+    const SSLTokensCache::CertHashChain& aSucceeded,
+    const SSLTokensCache::CertHashChain& aHandshake) {
+  nsTArray<uint8_t> buf;
+  if (aHandshake.isNothing()) {
+    return buf;
+  }
+
+  AppendChain(buf, aSucceeded);
+  AppendChain(buf, aHandshake);
+  return buf;
+}
+
+static bool DecodeCertHashes(Span<const uint8_t> aBuf,
+                             SSLTokensCache::CertHashChain& aSucceeded,
+                             SSLTokensCache::CertHashChain& aHandshake) {
+  if (aBuf.IsEmpty()) {
+    return true;
+  }
+
+  PayloadReader r{aBuf};
+  // The hash-based format requires a present handshake chain.
+  return ReadChain(r, aSucceeded) && ReadChain(r, aHandshake) && r.AtEnd() &&
+         aHandshake.isSome();
+}
+
+static size_t DecodedRecordSize(
+    size_t aPayloadLen, const nsTArray<const nsTArray<uint8_t>*>& aCerts) {
+  size_t size = aPayloadLen;
+  for (const auto* der : aCerts) {
+    size += der->Length();
+  }
+  return size;
+}
+
+// Returns the DER for a hash, or nullptr if it's unknown.
+using CertLookup =
+    FunctionRef<const nsTArray<uint8_t>*(const SSLTokensCacheCertHash&)>;
+
+static bool DeserializePayload(
+    Span<const uint8_t> aBuf,
+    const SSLTokensCache::CertHashChain& aSucceededHashes,
+    const SSLTokensCache::CertHashChain& aHandshakeHashes,
+    CertLookup aLookupCert, nsTArray<uint8_t>& aToken,
+    SessionCacheInfo& aInfo) {
   PayloadReader r{aBuf};
 
+  Maybe<uint32_t> serverCertOffset;
+  if (!r.ReadOptional(serverCertOffset)) {
+    return false;
+  }
+
   uint32_t tokenLen;
-  if (!r.Read(tokenLen)) return false;
-  if (tokenLen > kMaxTokenSize) return false;
-  if (!r.Bytes(aToken, tokenLen)) return false;
+  if (!r.Read(tokenLen)) {
+    return false;
+  }
+  if (tokenLen > kMaxTokenSize) {
+    return false;
+  }
+  if (!r.Bytes(aToken, tokenLen)) {
+    return false;
+  }
 
   uint8_t evStatus;
-  if (!r.Read(evStatus)) return false;
+  if (!r.Read(evStatus)) {
+    return false;
+  }
   aInfo.mEVStatus = evStatus ? psm::EVStatus::EV : psm::EVStatus::NotEV;
 
   uint16_t ctStatus;
-  if (!r.Read(ctStatus)) return false;
+  if (!r.Read(ctStatus)) {
+    return false;
+  }
   aInfo.mCertificateTransparencyStatus = ctStatus;
 
   uint8_t overridableError;
-  if (!r.Read(overridableError)) return false;
+  if (!r.Read(overridableError)) {
+    return false;
+  }
   aInfo.mOverridableErrorCategory =
       static_cast<nsITransportSecurityInfo::OverridableErrorCategory>(
           overridableError);
 
   uint8_t builtinRoot;
-  if (!r.Read(builtinRoot)) return false;
+  if (!r.Read(builtinRoot)) {
+    return false;
+  }
   if (builtinRoot == 0) {
     aInfo.mIsBuiltCertChainRootBuiltInRoot = Nothing();
   } else if (builtinRoot == 1) {
@@ -275,41 +475,94 @@ static bool DeserializeRecord(Span<const uint8_t> aBuf,
     return false;
   }
 
-  uint32_t serverCertLen;
-  if (!r.Read(serverCertLen)) return false;
-  if (serverCertLen > kMaxCertSize) return false;
-  if (!r.Bytes(aInfo.mServerCertBytes, serverCertLen)) return false;
+  if (aHandshakeHashes.isNothing()) {
+    return false;
+  }
 
-  auto readChain = [&](Maybe<nsTArray<nsTArray<uint8_t>>>& aChain) -> bool {
-    uint8_t present;
-    if (!r.Read(present)) return false;
-    if (!present) {
+  MOZ_ASSERT(aBuf.Length() <= kMaxPayloadSize);
+  const auto resolveChain = [&aLookupCert](
+                                const SSLTokensCache::CertHashChain& aHashes,
+                                Maybe<nsTArray<nsTArray<uint8_t>>>& aChain) {
+    if (aHashes.isNothing()) {
       aChain = Nothing();
       return true;
     }
-    uint8_t count;
-    if (!r.Read(count)) return false;
-    nsTArray<nsTArray<uint8_t>> chain;
-    for (uint8_t i = 0; i < count; i++) {
-      uint32_t certLen;
-      if (!r.Read(certLen)) return false;
-      if (certLen > kMaxCertSize) return false;
-      nsTArray<uint8_t> cert;
-      if (!r.Bytes(cert, certLen)) return false;
-      chain.AppendElement(std::move(cert));
+    aChain = Some(nsTArray<nsTArray<uint8_t>>());
+    for (const auto& hash : *aHashes) {
+      const auto* der = aLookupCert(hash);
+      if (!der) {
+        return false;
+      }
+      MOZ_ASSERT(der->Length() <= kMaxCertSize);
+      aChain->AppendElement(der->Clone());
     }
-    aChain = Some(std::move(chain));
     return true;
   };
 
-  if (!readChain(aInfo.mSucceededCertChainBytes)) return false;
-  if (!readChain(aInfo.mHandshakeCertificatesBytes)) return false;
-  return r.AtEnd();
+  if (!resolveChain(aSucceededHashes, aInfo.mSucceededCertChainBytes) ||
+      !resolveChain(aHandshakeHashes, aInfo.mHandshakeCertificatesBytes) ||
+      aInfo.mHandshakeCertificatesBytes->IsEmpty()) {
+    return false;
+  }
+  // The first handshake certificate is the server certificate.
+  aInfo.mServerCertBytes = (*aInfo.mHandshakeCertificatesBytes)[0].Clone();
+
+  if (!r.AtEnd()) {
+    return false;
+  }
+  if (serverCertOffset.isNothing()) {
+    return true;
+  }
+  const nsTArray<uint8_t>& serverCert = aInfo.mServerCertBytes;
+  return *serverCertOffset <= aToken.Length() &&
+         aToken.Length() + serverCert.Length() <= kMaxTokenSize &&
+         aToken.InsertElementsAt(*serverCertOffset, serverCert, fallible);
 }
 
 StaticRefPtr<SSLTokensCache> SSLTokensCache::gInstance;
 StaticMutex SSLTokensCache::sLock;
 uint64_t SSLTokensCache::sRecordId = 0;
+
+#ifdef ENABLE_TESTS
+static constexpr uint32_t kLoadNotPausedForTest = UINT32_MAX;
+static StaticMonitor sLoadPauseMonitor;
+// Row count at which the startup load blocks; written under sLoadPauseMonitor.
+static Atomic<uint32_t> sLoadPausedAtRowsForTest(kLoadNotPausedForTest);
+// Set by the hooks below; gates the load-complete notification.
+static Atomic<bool> sLoadHookArmedForTest(false);
+// Number of upcoming OpenActiveDB calls that fail.
+static Atomic<uint32_t> sFailDBOpensForTest(0);
+// Set by FailDBOpensForTest; gates the DB-removed notification.
+static Atomic<bool> sFailDBOpensArmedForTest(false);
+
+static void NotifyObserversForTest(const char* aTopic) {
+  NS_DispatchToMainThread(NS_NewRunnableFunction(
+      "SSLTokensCache::NotifyObserversForTest", [aTopic] {
+        if (nsCOMPtr<nsIObserverService> obs =
+                mozilla::services::GetObserverService()) {
+          obs->NotifyObservers(nullptr, aTopic, nullptr);
+        }
+      }));
+}
+
+static void SetLoadPausedAtRowsForTest(uint32_t aRows) {
+  StaticMonitorAutoLock lock(sLoadPauseMonitor);
+  sLoadPausedAtRowsForTest = aRows;
+  lock.NotifyAll();
+}
+
+// Called on mDBQueue after aRows rows of the startup load.
+static void WaitWhileLoadPausedForTest(uint32_t aRows) {
+  if (sLoadPausedAtRowsForTest != aRows) {
+    return;
+  }
+  MOZ_ASSERT(!NS_IsMainThread());
+  StaticMonitorAutoLock lock(sLoadPauseMonitor);
+  while (sLoadPausedAtRowsForTest == aRows) {
+    lock.Wait();
+  }
+}
+#endif
 
 SSLTokensCache::TokenCacheRecord::~TokenCacheRecord() {
   if (!gInstance) {
@@ -318,9 +571,32 @@ SSLTokensCache::TokenCacheRecord::~TokenCacheRecord() {
   gInstance->OnRecordDestroyed(this);
 }
 
-uint32_t SSLTokensCache::TokenCacheRecord::Size() const {
-  return mKey.Length() + mCompressedPayload.Length();
+// static
+uint32_t SSLTokensCache::RecordSize(const nsACString& aKey,
+                                    Span<const uint8_t> aPayload,
+                                    const CertHashChain& aSucceededHashes,
+                                    const CertHashChain& aHandshakeHashes) {
+  const uint32_t size = aKey.Length() + aPayload.Length();
+  if (aHandshakeHashes.isNothing()) {
+    return size;
+  }
+
+  // The certs of a shared record are in mCertStore; it holds only their hashes.
+  const size_t hashCount = aHandshakeHashes->Length() +
+                           (aSucceededHashes ? aSucceededHashes->Length() : 0);
+  return size + hashCount * kCertHashLen;
 }
+
+// static
+uint32_t SSLTokensCache::CertSize(Span<const uint8_t> aDER) {
+  return kCertHashLen + aDER.Length();
+}
+
+uint32_t SSLTokensCache::TokenCacheRecord::Size() const {
+  return RecordSize(mKey, mPayload, mSucceededHashes, mHandshakeHashes);
+}
+
+uint32_t SSLTokensCache::CertStoreEntry::Size() const { return CertSize(mDER); }
 
 uint32_t SSLTokensCache::TokenCacheEntry::Size() const {
   uint32_t size = 0;
@@ -383,57 +659,221 @@ void SSLTokensCache::RemoveMatchingLocked(Pred&& aPredicate) {
   }
 }
 
+nsISerialEventTarget* SSLTokensCache::ActiveDBQueueLocked() const {
+  sLock.AssertCurrentThreadOwns();
+  return mDBActive ? mDBQueue.get() : nullptr;
+}
+
+// static
+template <typename F>
+void SSLTokensCache::DispatchToDBQueue(nsISerialEventTarget* aQueue,
+                                       const char* aName, F&& aFunction) {
+  aQueue->Dispatch(NS_NewRunnableFunction(aName, std::forward<F>(aFunction)),
+                   NS_DISPATCH_EVENT_MAY_BLOCK);
+}
+
+// static
+void SSLTokensCache::RemoveMatchingAndQueueDeletes(
+    StringPredicate&& aPredicate) {
+  MOZ_ASSERT(NS_IsMainThread());
+  StaticMutexAutoLock lock(sLock);
+  if (!gInstance) {
+    return;
+  }
+  gInstance->RemoveMatchingLocked(aPredicate);
+  if (!gInstance->mDBActive) {
+    return;
+  }
+  gInstance->mPendingDBRemovals.AppendElement(aPredicate);
+  if (!gInstance->mLoadComplete) {
+    // OnLoadCompleteNotify flushes mPendingDBRemovals.
+    gInstance->mRemovalsBeforeLoad.AppendElement(std::move(aPredicate));
+    return;
+  }
+  if (!gInstance->mDBDeleteTimer) {
+    NS_NewTimerWithCallback(
+        getter_AddRefs(gInstance->mDBDeleteTimer),
+        [](nsITimer*) { FlushPendingDBDeletes(); }, kDBDeleteFlushDelayMs,
+        nsITimer::TYPE_ONE_SHOT, "SSLTokensCache::FlushPendingDBDeletes"_ns);
+  }
+}
+
+// static
+void SSLTokensCache::FlushPendingDBDeletes() {
+  MOZ_ASSERT(NS_IsMainThread());
+  nsTArray<StringPredicate> removals;
+  nsCOMPtr<nsISerialEventTarget> queue;
+  {
+    StaticMutexAutoLock lock(sLock);
+    if (!gInstance) {
+      return;
+    }
+    gInstance->mDBDeleteTimer = nullptr;
+    queue = gInstance->ActiveDBQueueLocked();
+    if (queue) {
+      removals = std::move(gInstance->mPendingDBRemovals);
+    }
+  }
+  if (removals.IsEmpty()) {
+    return;
+  }
+  DispatchToDBQueue(queue, "SSLTokensCache::DeleteMatchesFromDB",
+                    [removals = std::move(removals)]() mutable {
+                      DeleteMatchesFromDB(std::move(removals));
+                    });
+}
+
+// static
+void SSLTokensCache::RemoveDBFileAfterFailure() {
+  RemoveDBFileSync();
+#ifdef ENABLE_TESTS
+  if (sFailDBOpensArmedForTest) {
+    NotifyObserversForTest("ssl-tokens-cache-db-removed-for-test");
+  }
+#endif
+}
+
 void SSLTokensCache::ClearCacheLocked() {
   sLock.AssertCurrentThreadOwns();
   mLoadGeneration++;
   mExpirationArray.Clear();
   mTokenCacheRecords.Clear();
+  MOZ_ASSERT(mCertStore.IsEmpty(), "Records released all their certs");
+  mCertStore.Clear();
   mCacheSize = 0;
+  mPendingDBRemovals.Clear();
+  mRemovalsBeforeLoad.Clear();
+}
+
+void SSLTokensCache::StoreOrAddRefCertLocked(
+    const SSLTokensCacheCertHash& aHash, Span<const uint8_t> aDER) {
+  sLock.AssertCurrentThreadOwns();
+
+  if (auto entry = mCertStore.Lookup(AsHashKey(aHash))) {
+    ++entry->mRefCount;
+    return;
+  }
+
+  CertStoreEntry newEntry;
+  newEntry.mDER.AppendElements(aDER);
+  newEntry.mRefCount = 1;
+  mCacheSize += newEntry.Size();
+  mCertStore.InsertOrUpdate(AsHashKey(aHash), std::move(newEntry));
+}
+
+bool SSLTokensCache::StoreOrAddRefCertsLocked(
+    const CertHashChain& aSucceededHashes,
+    const CertHashChain& aHandshakeHashes, const CertDERByFingerprint& aCerts) {
+  sLock.AssertCurrentThreadOwns();
+
+  // Check that aCerts contains each hash from aSucceededHashes and
+  // aHandshakeHashes.
+  if (!ForEachCertHash(aSucceededHashes, aHandshakeHashes,
+                       [&aCerts](const SSLTokensCacheCertHash& aHash) {
+                         return aCerts.Contains(AsHashKey(aHash));
+                       })) {
+    return false;
+  }
+
+  // Acquire one reference per hash occurrence, including duplicates.
+  ForEachCertHash(
+      aSucceededHashes, aHandshakeHashes,
+      [this, &aCerts](const SSLTokensCacheCertHash& aHash) MOZ_REQUIRES(sLock) {
+        StoreOrAddRefCertLocked(aHash, aCerts.Lookup(AsHashKey(aHash)).Data());
+        return true;
+      });
+  return true;
+}
+
+void SSLTokensCache::ReleaseCertHashesLocked(
+    const CertHashChain& aSucceededHashes,
+    const CertHashChain& aHandshakeHashes) {
+  sLock.AssertCurrentThreadOwns();
+
+  ForEachCertHash(
+      aSucceededHashes, aHandshakeHashes,
+      [this](const SSLTokensCacheCertHash& aHash) MOZ_REQUIRES(sLock) {
+        auto entry = mCertStore.Lookup(AsHashKey(aHash));
+        MOZ_ASSERT(entry, "Record refers to a cert missing from the store");
+        if (entry) {
+          MOZ_ASSERT(entry->mRefCount > 0);
+          if (--entry->mRefCount == 0) {
+            mCacheSize -= entry->Size();
+            entry.Remove();
+          }
+        }
+        return true;
+      });
 }
 
 void SSLTokensCache::CollectRecordInfosLocked(
-    nsTArray<SSLTokensCacheRecordInfo>& aOut,
-    bool aFilterForPersistence) const {
+    SSLTokensCacheSnapshot& aOut, bool aFilterForPersistence) const {
   sLock.AssertCurrentThreadOwns();
+  PRTime now = PR_Now();
   for (const auto& entry : mTokenCacheRecords.Values()) {
     for (const auto& rec : entry->Records()) {
-      if (aFilterForPersistence &&
-          !ShouldPersistKey(rec->mKey, rec->mOverridableError)) {
+      if (aFilterForPersistence && !ShouldPersist(*rec, now)) {
         continue;
       }
-      auto info = aOut.AppendElement();
+      auto info = aOut.records.AppendElement();
       info->key = rec->mKey;
       info->expirationTime = static_cast<int64_t>(rec->mExpirationTime);
       info->overridableError = rec->mOverridableError;
       info->restored = rec->mRestored;
       info->id = rec->mId;
-      info->compressedPayload = rec->mCompressedPayload.Clone();
+      info->succeededHashes = rec->mSucceededHashes;
+      info->handshakeHashes = rec->mHandshakeHashes;
+      info->payload = rec->mPayload.Clone();
+
+      // A shared record holds only hashes. After the lock is released, the
+      // snapshot's users can't read mCertStore, so the snapshot carries the
+      // DER. Certs are collected per record rather than copied from mCertStore,
+      // so only certs of records that pass aFilterForPersistence are included.
+      ForEachCertHash(
+          rec->mSucceededHashes, rec->mHandshakeHashes,
+          [this, &aOut](const SSLTokensCacheCertHash& aHash)
+              MOZ_REQUIRES(sLock) {
+                const auto key = AsHashKey(aHash);
+                if (aOut.certs.Contains(key)) {
+                  return true;
+                }
+
+                auto storeEntry = mCertStore.Lookup(key);
+                MOZ_ASSERT(storeEntry,
+                           "Record refers to a cert missing from the store");
+                if (storeEntry) {
+                  aOut.certs.InsertOrUpdate(key, storeEntry->mDER.Clone());
+                }
+                return true;
+              });
     }
   }
 }
 
 // static
-void SSLTokensCache::GetAllRecords(nsTArray<SSLTokensCacheRecordInfo>& aOut) {
+void SSLTokensCache::GetAllRecords(SSLTokensCacheSnapshot& aOut) {
   StaticMutexAutoLock lock(sLock);
   if (!gInstance) {
     return;
   }
   gInstance->CollectRecordInfosLocked(aOut, /* aFilterForPersistence */ false);
+  aOut.cacheSize = gInstance->mCacheSize;
 }
 
 // static
-bool SSLTokensCache::DecodeCompressedPayload(Span<const uint8_t> aCompressed,
-                                             nsTArray<uint8_t>& aToken,
-                                             SessionCacheInfo& aInfo,
-                                             uint32_t* aDecompressedLength) {
-  nsTArray<uint8_t> payload = DecompressRecord(aCompressed);
-  if (payload.IsEmpty()) {
-    return false;
-  }
-  if (aDecompressedLength) {
-    *aDecompressedLength = payload.Length();
-  }
-  return DeserializeRecord(payload, aToken, aInfo);
+bool SSLTokensCache::DecodePayload(const SSLTokensCacheRecordInfo& aRec,
+                                   const CertDERByFingerprint& aCerts,
+                                   nsTArray<uint8_t>& aToken,
+                                   SessionCacheInfo& aInfo) {
+  auto lookupCert =
+      [&aCerts](
+          const SSLTokensCacheCertHash& aHash) -> const nsTArray<uint8_t>* {
+    auto entry = aCerts.Lookup(AsHashKey(aHash));
+    return entry ? &entry.Data() : nullptr;
+  };
+
+  return DeserializePayload(aRec.payload, aRec.succeededHashes,
+                            aRec.handshakeHashes, lookupCert, aToken, aInfo);
 }
 
 // static
@@ -554,6 +994,9 @@ nsresult SSLTokensCache::Init() {
 // static
 nsresult SSLTokensCache::Shutdown() {
   MOZ_ASSERT(NS_IsMainThread());
+#ifdef ENABLE_TESTS
+  SetLoadPausedAtRowsForTest(kLoadNotPausedForTest);
+#endif
   RefPtr<SSLTokensCache> instance;
   bool blockerRegistered = false;
   {
@@ -613,37 +1056,59 @@ SSLTokensCache::~SSLTokensCache() { LOG(("SSLTokensCache::~SSLTokensCache")); }
 nsresult SSLTokensCache::CreateSchemaOn(mozIStorageConnection* aConn) {
   nsresult rv = aConn->SetSchemaVersion(kSSLTokensCacheSchemaVersion);
   NS_ENSURE_SUCCESS(rv, rv);
-  return aConn->ExecuteSimpleSQL(
+
+  rv = aConn->ExecuteSimpleSQL(
       nsLiteralCString("CREATE TABLE ssl_tokens ("
                        "key TEXT NOT NULL,"
                        "expiration_time INTEGER NOT NULL,"
                        "overridable_error INTEGER NOT NULL,"
-                       "payload BLOB NOT NULL)"));
+                       "cert_hashes BLOB,"
+                       "payload BLOB NOT NULL);"
+                       "CREATE INDEX ssl_tokens_key ON ssl_tokens (key)"));
+  NS_ENSURE_SUCCESS(rv, rv);
+
+  // Store DER bytes once per hash so token records can share certificates.
+  return aConn->ExecuteSimpleSQL(
+      nsLiteralCString("CREATE TABLE ssl_certs ("
+                       "hash BLOB PRIMARY KEY NOT NULL,"
+                       "der BLOB NOT NULL)"));
 }
 
 // static
 nsresult SSLTokensCache::EnsureSchema(mozIStorageConnection* aConn) {
-  bool tableExists = false;
-  nsresult rv = aConn->TableExists("ssl_tokens"_ns, &tableExists);
+  bool tokensExist = false;
+  nsresult rv = aConn->TableExists("ssl_tokens"_ns, &tokensExist);
   NS_ENSURE_SUCCESS(rv, rv);
-  if (!tableExists) {
+
+  bool certsExist = false;
+  rv = aConn->TableExists("ssl_certs"_ns, &certsExist);
+  NS_ENSURE_SUCCESS(rv, rv);
+
+  if (!tokensExist && !certsExist) {
     return CreateSchemaOn(aConn);
   }
 
   // An unreadable version is as good as a wrong one: recreate.
   int32_t dbSchemaVersion = 0;
   rv = aConn->GetSchemaVersion(&dbSchemaVersion);
-  if (NS_SUCCEEDED(rv) && dbSchemaVersion == kSSLTokensCacheSchemaVersion) {
+  if (tokensExist && certsExist && NS_SUCCEEDED(rv) &&
+      dbSchemaVersion == kSSLTokensCacheSchemaVersion) {
     return NS_OK;
   }
 
   mozStorageTransaction transaction(aConn, false);
   rv = transaction.Start();
   NS_ENSURE_SUCCESS(rv, rv);
-  rv = aConn->ExecuteSimpleSQL("DROP TABLE ssl_tokens"_ns);
+
+  rv = aConn->ExecuteSimpleSQL("DROP TABLE IF EXISTS ssl_tokens"_ns);
   NS_ENSURE_SUCCESS(rv, rv);
+
+  rv = aConn->ExecuteSimpleSQL("DROP TABLE IF EXISTS ssl_certs"_ns);
+  NS_ENSURE_SUCCESS(rv, rv);
+
   rv = CreateSchemaOn(aConn);
   NS_ENSURE_SUCCESS(rv, rv);
+
   return transaction.Commit();
 }
 
@@ -651,24 +1116,55 @@ nsresult SSLTokensCache::EnsureSchema(mozIStorageConnection* aConn) {
 nsresult SSLTokensCache::PrepareInsertStatement(
     mozIStorageConnection* aConn, nsCOMPtr<mozIStorageStatement>& aStmtInsert) {
   return aConn->CreateStatement(
-      nsLiteralCString("INSERT INTO ssl_tokens (key, expiration_time, "
-                       "overridable_error, payload) VALUES (:key, "
-                       ":expiration_time, :overridable_error, :payload)"),
+      nsLiteralCString(
+          "INSERT INTO ssl_tokens "
+          "(key, expiration_time, overridable_error, cert_hashes, payload) "
+          "VALUES "
+          "(:key, :expiration_time, :overridable_error, :cert_hashes, "
+          ":payload)"),
       getter_AddRefs(aStmtInsert));
+}
+
+// static
+nsresult SSLTokensCache::DeleteAllRows(mozIStorageConnection* aConn) {
+  nsresult rv = aConn->ExecuteSimpleSQL("DELETE FROM ssl_tokens"_ns);
+  NS_ENSURE_SUCCESS(rv, rv);
+  return aConn->ExecuteSimpleSQL("DELETE FROM ssl_certs"_ns);
 }
 
 // static
 nsresult SSLTokensCache::WriteSnapshotTo(
     mozIStorageConnection* aConn, mozIStorageStatement* aStmtInsert,
-    const nsTArray<SSLTokensCacheRecordInfo>& aSnapshot) {
+    const SSLTokensCacheSnapshot& aSnapshot) {
+  // Replace both tables atomically so records and certificates stay consistent.
   mozStorageTransaction transaction(aConn, false);
   nsresult rv = transaction.Start();
   NS_ENSURE_SUCCESS(rv, rv);
 
-  rv = aConn->ExecuteSimpleSQL("DELETE FROM ssl_tokens"_ns);
+  rv = DeleteAllRows(aConn);
   NS_ENSURE_SUCCESS(rv, rv);
 
-  for (const auto& rec : aSnapshot) {
+  nsCOMPtr<mozIStorageStatement> insertCert;
+  rv = aConn->CreateStatement(
+      "INSERT INTO ssl_certs (hash, der) VALUES (:hash, :der)"_ns,
+      getter_AddRefs(insertCert));
+  NS_ENSURE_SUCCESS(rv, rv);
+
+  // aSnapshot.certs has each cert once, so the hash PRIMARY KEY can't conflict.
+  for (const auto& cert : aSnapshot.certs) {
+    mozStorageStatementScoper scoper(insertCert);
+
+    rv = insertCert->BindUTF8StringAsBlobByName("hash"_ns, cert.GetKey());
+    NS_ENSURE_SUCCESS(rv, rv);
+
+    rv = insertCert->BindBlobArrayByName("der"_ns, cert.GetData());
+    NS_ENSURE_SUCCESS(rv, rv);
+
+    rv = insertCert->Execute();
+    NS_ENSURE_SUCCESS(rv, rv);
+  }
+
+  for (const auto& rec : aSnapshot.records) {
     mozStorageStatementScoper scoper(aStmtInsert);
     rv = aStmtInsert->BindUTF8StringByName("key"_ns, rec.key);
     NS_ENSURE_SUCCESS(rv, rv);
@@ -677,9 +1173,12 @@ nsresult SSLTokensCache::WriteSnapshotTo(
     rv = aStmtInsert->BindInt32ByName("overridable_error"_ns,
                                       rec.overridableError);
     NS_ENSURE_SUCCESS(rv, rv);
-    rv = aStmtInsert->BindBlobByName("payload"_ns,
-                                     rec.compressedPayload.Elements(),
-                                     rec.compressedPayload.Length());
+    const auto certHashes =
+        EncodeCertHashes(rec.succeededHashes, rec.handshakeHashes);
+    rv = aStmtInsert->BindBlobArrayByName("cert_hashes"_ns, certHashes);
+    NS_ENSURE_SUCCESS(rv, rv);
+    rv = aStmtInsert->BindBlobByName("payload"_ns, rec.payload.Elements(),
+                                     rec.payload.Length());
     NS_ENSURE_SUCCESS(rv, rv);
     rv = aStmtInsert->Execute();
     NS_ENSURE_SUCCESS(rv, rv);
@@ -688,15 +1187,101 @@ nsresult SSLTokensCache::WriteSnapshotTo(
   return transaction.Commit();
 }
 
+// Reads the cert with aHash from ssl_certs and checks its SHA-256.
+static bool ReadCertFromDB(mozIStorageStatement* aCertStmt,
+                           const SSLTokensCacheCertHash& aHash,
+                           nsTArray<uint8_t>& aOut, bool* aCorrupted) {
+  mozStorageStatementScoper scoper(aCertStmt);
+  if (NS_FAILED(
+          aCertStmt->BindBlobByName("hash"_ns, aHash.data(), aHash.size()))) {
+    return false;
+  }
+
+  bool hasResult = false;
+  // missing cert
+  if (NS_FAILED(aCertStmt->ExecuteStep(&hasResult)) || !hasResult) {
+    if (aCorrupted) {
+      *aCorrupted = true;
+    }
+    return false;
+  }
+
+  uint32_t derLen = 0;
+  const uint8_t* der = nullptr;
+  if (NS_FAILED(aCertStmt->GetSharedBlob(0, &derLen, &der))) {
+    if (aCorrupted) {
+      *aCorrupted = true;
+    }
+    return false;
+  }
+  if (derLen > kMaxCertSize) {
+    return false;
+  }
+
+#ifdef ENABLE_TESTS
+  sCertRowsLoadedForTest++;
+#endif
+
+  SSLTokensCacheCertHash digest;
+  if (!ComputeCertHash(Span(der, derLen), digest)) {
+    return false;
+  }
+  if (digest != aHash) {
+    if (aCorrupted) {
+      *aCorrupted = true;
+    }
+    return false;
+  }
+
+  // Copy the borrowed blob before the statement is reset.
+  aOut.AppendElements(der, derLen);
+  return true;
+}
+
+bool SSLTokensCache::LoadRecordCerts(mozIStorageStatement* aCertStmt,
+                                     uint32_t aPayloadLen,
+                                     const CertHashChain& aSucceededHashes,
+                                     const CertHashChain& aHandshakeHashes,
+                                     CertDERByFingerprint& aOut,
+                                     bool* aCorrupted) {
+  size_t totalSize = aPayloadLen;
+  return ForEachCertHash(
+      aSucceededHashes, aHandshakeHashes,
+      [&](const SSLTokensCacheCertHash& aHash) {
+        const auto key = AsHashKey(aHash);
+        if (!aOut.Contains(key)) {
+          nsTArray<uint8_t> der;
+          if (!ReadCertFromDB(aCertStmt, aHash, der, aCorrupted)) {
+            return false;
+          }
+          aOut.InsertOrUpdate(key, std::move(der));
+        }
+
+        // Count every occurrence: decoding copies DER bytes into each chain.
+        const size_t length = aOut.Lookup(key).Data().Length();
+        if (length > kMaxPayloadSize - totalSize) {
+          return false;
+        }
+        totalSize += length;
+        return true;
+      });
+}
+
 // static
 uint32_t SSLTokensCache::LoadValidRecordsFrom(mozIStorageConnection* aConn,
                                               uint32_t aLoadGen,
                                               bool* aCorrupted) {
+  nsCOMPtr<mozIStorageStatement> certStmt;
+  nsresult rv =
+      aConn->CreateStatement("SELECT der FROM ssl_certs WHERE hash = :hash"_ns,
+                             getter_AddRefs(certStmt));
+  NS_ENSURE_SUCCESS(rv, 0);
+
   nsCOMPtr<mozIStorageStatement> stmt;
-  nsresult rv = aConn->CreateStatement(
+  rv = aConn->CreateStatement(
       nsLiteralCString("SELECT key, expiration_time, overridable_error, "
-                       "payload FROM ssl_tokens WHERE expiration_time > "
-                       ":now"),
+                       "cert_hashes, payload FROM ssl_tokens WHERE "
+                       "expiration_time > :now"),
       getter_AddRefs(stmt));
   NS_ENSURE_SUCCESS(rv, 0);
 
@@ -704,7 +1289,11 @@ uint32_t SSLTokensCache::LoadValidRecordsFrom(mozIStorageConnection* aConn,
   NS_ENSURE_SUCCESS(rv, 0);
 
   uint32_t count = 0;
+#ifdef ENABLE_TESTS
+  uint32_t rows = 0;
+#endif
   bool hasResult = false;
+  CertDERByFingerprint certs;
   for (;;) {
     rv = stmt->ExecuteStep(&hasResult);
     if (NS_FAILED(rv)) {
@@ -718,11 +1307,22 @@ uint32_t SSLTokensCache::LoadValidRecordsFrom(mozIStorageConnection* aConn,
       break;
     }
     SSLTokensCacheRecordInfo rec{};
+    uint32_t hashesLen = 0;
+    const uint8_t* hashes = nullptr;
     uint32_t len = 0;
     const uint8_t* blob = nullptr;
     if (NS_FAILED(stmt->GetUTF8String(0, rec.key)) ||
-        NS_FAILED(stmt->GetSharedBlob(3, &len, &blob))) {
+        NS_FAILED(stmt->GetSharedBlob(3, &hashesLen, &hashes)) ||
+        NS_FAILED(stmt->GetSharedBlob(4, &len, &blob))) {
       // Corruption the open check can't see; don't pass off a partial load.
+      if (aCorrupted) {
+        *aCorrupted = true;
+      }
+      continue;
+    }
+    if (hashesLen > kMaxCertHashesSize ||
+        !DecodeCertHashes(Span(hashes, hashesLen), rec.succeededHashes,
+                          rec.handshakeHashes)) {
       if (aCorrupted) {
         *aCorrupted = true;
       }
@@ -730,11 +1330,22 @@ uint32_t SSLTokensCache::LoadValidRecordsFrom(mozIStorageConnection* aConn,
     }
     rec.expirationTime = stmt->AsInt64(1);
     rec.overridableError = static_cast<uint8_t>(stmt->AsInt32(2));
-    rec.compressedPayload.AppendElements(blob, len);
+    if (len > kMaxPayloadSize) {
+      LOG(("SSLTokensCache: implausible payload length %" PRIu32, len));
+      continue;
+    }
+    rec.payload.AppendElements(blob, len);
+    if (!LoadRecordCerts(certStmt, len, rec.succeededHashes,
+                         rec.handshakeHashes, certs, aCorrupted)) {
+      continue;
+    }
     // Loaded from disk, so restored by definition.
-    if (PutFromPersisted(rec, aLoadGen, /* aRestored */ true)) {
+    if (PutFromPersisted(rec, certs, aLoadGen, /* aRestored */ true)) {
       count++;
     }
+#ifdef ENABLE_TESTS
+    WaitWhileLoadPausedForTest(++rows);
+#endif
   }
   return count;
 }
@@ -743,7 +1354,6 @@ uint32_t SSLTokensCache::LoadValidRecordsFrom(mozIStorageConnection* aConn,
 nsresult SSLTokensCache::Put(const nsACString& aKey, const uint8_t* aToken,
                              uint32_t aTokenLen,
                              CommonSocketControl* aSocketControl) {
-  PRTime expirationTime;
   SSLResumptionTokenInfo tokenInfo;
   if (SSL_GetResumptionTokenInfoWithFlags(
           aToken, aTokenLen, &tokenInfo, sizeof(tokenInfo),
@@ -753,17 +1363,19 @@ nsresult SSLTokensCache::Put(const nsACString& aKey, const uint8_t* aToken,
     return NS_ERROR_FAILURE;
   }
 
-  expirationTime = tokenInfo.expirationTime;
+  PRTime expirationTime = tokenInfo.expirationTime;
+  bool plaintextSecret = tokenInfo.plaintextSecret;
   SSL_DestroyResumptionTokenInfo(&tokenInfo);
 
-  return Put(aKey, aToken, aTokenLen, aSocketControl, expirationTime);
+  return Put(aKey, aToken, aTokenLen, aSocketControl, expirationTime,
+             plaintextSecret);
 }
 
 // static
 nsresult SSLTokensCache::Put(const nsACString& aKey, const uint8_t* aToken,
                              uint32_t aTokenLen,
                              CommonSocketControl* aSocketControl,
-                             PRTime aExpirationTime) {
+                             PRTime aExpirationTime, bool aPlaintextSecret) {
   LOG(("SSLTokensCache::Put [key=%s, tokenLen=%u]",
        PromiseFlatCString(aKey).get(), aTokenLen));
 
@@ -853,6 +1465,11 @@ nsresult SSLTokensCache::Put(const nsACString& aKey, const uint8_t* aToken,
     if (result.isErr()) return result.unwrapErr();
     handshakeCertificatesBytes.emplace(result.unwrap());
   }
+  if (!handshakeCertificatesBytes ||
+      (*handshakeCertificatesBytes)[0] != certBytes) {
+    LOG(("SSLTokensCache::Put: server cert isn't the first handshake cert"));
+    return NS_ERROR_FAILURE;
+  }
 
   SessionCacheInfo info;
   info.mEVStatus = isEV ? psm::EVStatus::EV : psm::EVStatus::NotEV;
@@ -863,10 +1480,20 @@ nsresult SSLTokensCache::Put(const nsACString& aKey, const uint8_t* aToken,
   info.mSucceededCertChainBytes = std::move(succeededCertChainBytes);
   info.mHandshakeCertificatesBytes = std::move(handshakeCertificatesBytes);
 
-  nsTArray<uint8_t> payload = SerializeRecord({aToken, aTokenLen}, info);
-  nsTArray<uint8_t> compressed = CompressRecord(payload);
-  if (compressed.IsEmpty()) {
-    LOG(("SSLTokensCache::Put: compression failed"));
+  CertHashChain succeededHashes;
+  CertHashChain handshakeHashes;
+  nsTArray<const nsTArray<uint8_t>*> certs;
+  size_t removedServerCertLen = 0;
+  nsTArray<uint8_t> payload =
+      SerializePayload({aToken, aTokenLen}, info, succeededHashes,
+                       handshakeHashes, certs, &removedServerCertLen);
+
+  // Apply the size limit to the decoded record, including shared certificate
+  // bytes.
+  if (payload.IsEmpty() ||
+      DecodedRecordSize(payload.Length() + removedServerCertLen, certs) >
+          kMaxPayloadSize) {
+    LOG(("SSLTokensCache::Put: serialization failed or record too large"));
     return NS_ERROR_FAILURE;
   }
 
@@ -878,16 +1505,24 @@ nsresult SSLTokensCache::Put(const nsACString& aKey, const uint8_t* aToken,
       return NS_ERROR_NOT_INITIALIZED;
     }
 
-    auto makeRecord = [&]() MOZ_REQUIRES(sLock) {
-      auto rec = std::make_unique<TokenCacheRecord>();
-      rec->mKey = aKey;
-      rec->mExpirationTime = aExpirationTime;
-      rec->mOverridableError = static_cast<uint8_t>(overridableErrorCategory);
-      rec->mCompressedPayload = std::move(compressed);
-      return rec;
-    };
+    // certs[i] is the DER of the i-th hash, in ForEachCertHash order.
+    size_t i = 0;
+    ForEachCertHash(
+        succeededHashes, handshakeHashes,
+        [&](const SSLTokensCacheCertHash& aHash) MOZ_REQUIRES(sLock) {
+          gInstance->StoreOrAddRefCertLocked(aHash, *certs[i++]);
+          return true;
+        });
 
-    gInstance->InsertRecordLocked(makeRecord());
+    auto rec = MakeRecord(
+        aKey, aExpirationTime, static_cast<uint8_t>(overridableErrorCategory),
+        /* aRestored */ false, aPlaintextSecret, std::move(succeededHashes),
+        std::move(handshakeHashes), std::move(payload));
+    if (StaticPrefs::network_ssl_tokens_cache_persistence() &&
+        !aPlaintextSecret && ShouldPersistIgnoringPlaintext(*rec, PR_Now())) {
+      mozilla::glean::network::ssl_token_cache_wrapped_not_persisted.Add(1);
+    }
+    gInstance->InsertRecordLocked(std::move(rec));
     gInstance->LogStats();
 
   }  // sLock released
@@ -897,7 +1532,8 @@ nsresult SSLTokensCache::Put(const nsACString& aKey, const uint8_t* aToken,
 
 // static
 nsresult SSLTokensCache::Get(const nsACString& aKey, nsTArray<uint8_t>& aToken,
-                             SessionCacheInfo& aResult, uint64_t* aTokenId) {
+                             SessionCacheInfo& aResult, uint64_t* aTokenId,
+                             bool* aRestored) {
   LOG(("SSLTokensCache::Get [key=%s]", PromiseFlatCString(aKey).get()));
 
   StaticMutexAutoLock lock(sLock);
@@ -911,9 +1547,22 @@ nsresult SSLTokensCache::Get(const nsACString& aKey, nsTArray<uint8_t>& aToken,
   }
   while (UniquePtr<TokenCacheRecord> owned =
              gInstance->GetRecordLocked(aKey, aTokenId)) {
-    nsTArray<uint8_t> payload = DecompressRecord(owned->mCompressedPayload);
-    if (!payload.IsEmpty() && DeserializeRecord(payload, aToken, aResult)) {
+    // mCertStore keeps these certs until owned is destroyed.
+    auto lookupCert =
+        [](const SSLTokensCacheCertHash& aHash) -> const nsTArray<uint8_t>* {
+      // Called synchronously by DeserializePayload while sLock is held.
+      MOZ_PUSH_IGNORE_THREAD_SAFETY
+      auto entry = gInstance->mCertStore.Lookup(AsHashKey(aHash));
+      MOZ_POP_THREAD_SAFETY
+      return entry ? &entry->mDER : nullptr;
+    };
+    if (DeserializePayload(owned->mPayload, owned->mSucceededHashes,
+                           owned->mHandshakeHashes, lookupCert, aToken,
+                           aResult)) {
       mozilla::glean::network::ssl_token_cache_hits.Get("hit"_ns).Add(1);
+      if (aRestored) {
+        *aRestored = owned->mRestored;
+      }
       return NS_OK;
     }
     LOG(("  discarding undecodable record [id=%" PRIu64 "]", owned->mId));
@@ -1052,6 +1701,7 @@ void SSLTokensCache::OnRecordDestroyed(TokenCacheRecord* aRec) {
   // Always called from destructors of map entries while sLock is held.
   sLock.AssertCurrentThreadOwns();
   mExpirationArray.RemoveElement(aRec);
+  ReleaseCertHashesLocked(aRec->mSucceededHashes, aRec->mHandshakeHashes);
 }
 
 void SSLTokensCache::EvictIfNecessary() {
@@ -1104,7 +1754,18 @@ size_t SSLTokensCache::SizeOfIncludingThis(
   for (const auto* rec : mExpirationArray) {
     n += mallocSizeOf(rec);
     n += rec->mKey.SizeOfExcludingThisIfUnshared(mallocSizeOf);
-    n += rec->mCompressedPayload.ShallowSizeOfExcludingThis(mallocSizeOf);
+    for (const auto* chain : {&rec->mSucceededHashes, &rec->mHandshakeHashes}) {
+      if (chain->isSome()) {
+        n += (*chain)->ShallowSizeOfExcludingThis(mallocSizeOf);
+      }
+    }
+    n += rec->mPayload.ShallowSizeOfExcludingThis(mallocSizeOf);
+  }
+
+  n += mCertStore.ShallowSizeOfExcludingThis(mallocSizeOf);
+  for (const auto& entry : mCertStore) {
+    n += entry.GetKey().SizeOfExcludingThisIfUnshared(mallocSizeOf);
+    n += entry.GetData().mDER.ShallowSizeOfExcludingThis(mallocSizeOf);
   }
 
   return n;
@@ -1164,16 +1825,12 @@ void SSLTokensCache::Clear() {
     }
 
     gInstance->ClearCacheLocked();
-    if (gInstance->mDBActive) {
-      queue = gInstance->mDBQueue;
-    }
+    queue = gInstance->ActiveDBQueueLocked();
   }
 
   if (queue) {
     // The serial queue guarantees this runs after any pending write.
-    queue->Dispatch(
-        NS_NewRunnableFunction("SSLTokensCache::ClearDB", [] { ClearDB(); }),
-        NS_DISPATCH_EVENT_MAY_BLOCK);
+    DispatchToDBQueue(queue, "SSLTokensCache::ClearDB", [] { ClearDB(); });
   }
 }
 
@@ -1184,9 +1841,7 @@ void SSLTokensCache::DoWrite(bool aSynchronous) {
     if (!gInstance) {
       return;
     }
-    if (mDBActive) {
-      queue = mDBQueue;
-    }
+    queue = ActiveDBQueueLocked();
   }
 
   if (!queue) {
@@ -1204,17 +1859,16 @@ void SSLTokensCache::DoWrite(bool aSynchronous) {
     return;
   }
 
-  queue->Dispatch(
-      NS_NewRunnableFunction("SSLTokensCache::DoWriteAsync",
-                             [] { CollectAndWriteSnapshotIfLoaded(); }),
-      NS_DISPATCH_EVENT_MAY_BLOCK);
+  DispatchToDBQueue(queue, "SSLTokensCache::DoWriteAsync",
+                    [] { CollectAndWriteSnapshotIfLoaded(); });
 }
 
 // static
 void SSLTokensCache::CollectAndWriteSnapshotIfLoaded() {
   MOZ_ASSERT(!NS_IsMainThread());
   // The serial queue guarantees this runs after any queued OpenAndLoad.
-  nsTArray<SSLTokensCacheRecordInfo> snapshot;
+  SSLTokensCacheSnapshot snapshot;
+  bool hadPendingRemovals = false;
   {
     StaticMutexAutoLock lock(sLock);
     if (!gInstance || !gInstance->mLoadComplete) {
@@ -1222,8 +1876,12 @@ void SSLTokensCache::CollectAndWriteSnapshotIfLoaded() {
     }
     gInstance->CollectRecordInfosLocked(snapshot,
                                         /* aFilterForPersistence */ true);
+    hadPendingRemovals = !gInstance->mPendingDBRemovals.IsEmpty();
+    gInstance->mPendingDBRemovals.Clear();  // The snapshot supersedes them.
   }
-  WriteSnapshotToDB(std::move(snapshot));
+  if (!WriteSnapshotToDB(std::move(snapshot)) && hadPendingRemovals) {
+    RemoveDBFileAfterFailure();
+  }
 }
 
 // static
@@ -1236,13 +1894,13 @@ void SSLTokensCache::DispatchOpenAndLoad(uint32_t aLoadGen) {
     }
     queue = gInstance->mDBQueue;
   }
-  queue->Dispatch(NS_NewRunnableFunction("SSLTokensCache::OpenAndLoad",
-                                         [aLoadGen]() {
-                                           uint32_t count =
-                                               LoadFromDB(aLoadGen);
-                                           OnLoadCompleteNotify(count);
-                                         }),
-                  NS_DISPATCH_EVENT_MAY_BLOCK);
+  DispatchToDBQueue(queue, "SSLTokensCache::OpenAndLoad", [aLoadGen]() {
+#ifdef ENABLE_TESTS
+    WaitWhileLoadPausedForTest(0);
+#endif
+    uint32_t count = LoadFromDB(aLoadGen);
+    OnLoadCompleteNotify(count);
+  });
 }
 
 // static
@@ -1251,43 +1909,68 @@ void SSLTokensCache::OnLoadCompleteNotify(uint32_t aCount) {
       AssertedCast<int32_t>(aCount));
 
   TimeDuration elapsed;
+  nsTArray<StringPredicate> removals;
   {
     StaticMutexAutoLock lock(sLock);
     if (!gInstance) {
       return;
     }
     gInstance->mLoadComplete = true;
+    gInstance->mRemovalsBeforeLoad.Clear();
+    removals = std::move(gInstance->mPendingDBRemovals);
     elapsed = TimeStamp::Now() - gInstance->mLoadStartTime;
+  }
+  if (!removals.IsEmpty()) {
+    DeleteMatchesFromDB(std::move(removals));  // Already on mDBQueue.
   }
   mozilla::glean::network::ssl_token_cache_load_time.AccumulateRawDuration(
       elapsed);
   LOG(("SSLTokensCache::OnLoadCompleteNotify [records=%u, time=%.1fms]", aCount,
        elapsed.ToMilliseconds()));
+#ifdef ENABLE_TESTS
+  if (sLoadHookArmedForTest) {
+    NotifyObserversForTest("ssl-tokens-cache-load-complete-for-test");
+  }
+#endif
 }
 
 // static
 UniquePtr<SSLTokensCache::TokenCacheRecord> SSLTokensCache::MakeRecord(
     const nsACString& aKey, PRTime aExpirationTime, uint8_t aOverridableError,
-    bool aRestored, nsTArray<uint8_t>&& aCompressedPayload) {
+    bool aRestored, bool aPlaintextSecret, CertHashChain&& aSucceededHashes,
+    CertHashChain&& aHandshakeHashes, nsTArray<uint8_t>&& aPayload) {
   auto rec = std::make_unique<TokenCacheRecord>();
   rec->mKey = aKey;
   rec->mExpirationTime = aExpirationTime;
   rec->mOverridableError = aOverridableError;
   rec->mRestored = aRestored;
-  rec->mCompressedPayload = std::move(aCompressedPayload);
+  rec->mPlaintextSecret = aPlaintextSecret;
+  rec->mSucceededHashes = std::move(aSucceededHashes);
+  rec->mHandshakeHashes = std::move(aHandshakeHashes);
+  rec->mPayload = std::move(aPayload);
   return rec;
 }
 
 // static
 bool SSLTokensCache::PutFromPersisted(const SSLTokensCacheRecordInfo& aRec,
+                                      const CertDERByFingerprint& aCerts,
                                       uint32_t aExpectedGen, bool aRestored) {
   StaticMutexAutoLock lock(sLock);
   if (!gInstance || gInstance->mLoadGeneration != aExpectedGen) {
     return false;
   }
-  auto rec = MakeRecord(aRec.key, static_cast<PRTime>(aRec.expirationTime),
-                        aRec.overridableError, aRestored,
-                        aRec.compressedPayload.Clone());
+  if (MatchesAny(gInstance->mRemovalsBeforeLoad, aRec.key)) {
+    return false;
+  }
+  if (!gInstance->StoreOrAddRefCertsLocked(aRec.succeededHashes,
+                                           aRec.handshakeHashes, aCerts)) {
+    return false;
+  }
+  auto rec =
+      MakeRecord(aRec.key, static_cast<PRTime>(aRec.expirationTime),
+                 aRec.overridableError, aRestored, /* aPlaintextSecret */ true,
+                 CertHashChain(aRec.succeededHashes),
+                 CertHashChain(aRec.handshakeHashes), aRec.payload.Clone());
   gInstance->InsertRecordLocked(std::move(rec));
   return true;
 }
@@ -1414,6 +2097,13 @@ already_AddRefed<mozIStorageConnection> SSLTokensCache::OpenActiveDB() {
   if (!IsPersistenceStillActive()) {
     return nullptr;
   }
+#ifdef ENABLE_TESTS
+  uint32_t failOpens = sFailDBOpensForTest;
+  if (failOpens &&
+      sFailDBOpensForTest.compareExchange(failOpens, failOpens - 1)) {
+    return nullptr;
+  }
+#endif
   nsCOMPtr<mozIStorageConnection> conn;
   if (!OpenDB(conn)) {
     return nullptr;
@@ -1441,11 +2131,10 @@ uint32_t SSLTokensCache::LoadFromDB(uint32_t aLoadGen) {
 }
 
 // static
-void SSLTokensCache::WriteSnapshotToDB(
-    nsTArray<SSLTokensCacheRecordInfo>&& aSnapshot) {
+bool SSLTokensCache::WriteSnapshotToDB(SSLTokensCacheSnapshot&& aSnapshot) {
   nsCOMPtr<mozIStorageConnection> conn = OpenActiveDB();
   if (!conn) {
-    return;
+    return false;
   }
   nsCOMPtr<mozIStorageStatement> stmtInsert;
   nsresult rv = PrepareInsertStatement(conn, stmtInsert);
@@ -1457,17 +2146,86 @@ void SSLTokensCache::WriteSnapshotToDB(
     mozilla::glean::network::ssl_token_cache_db_errors.Get("write"_ns).Add(1);
   }
   conn->Close();
+  return NS_SUCCEEDED(rv);
 }
 
 // static
 void SSLTokensCache::ClearDB() {
   nsCOMPtr<mozIStorageConnection> conn = OpenActiveDB();
   if (!conn) {
+    RemoveDBFileAfterFailure();
     return;
   }
-  (void)NS_WARN_IF(
-      NS_FAILED(conn->ExecuteSimpleSQL("DELETE FROM ssl_tokens"_ns)));
+  nsresult rv;
+  {
+    mozStorageTransaction transaction(conn, false);
+    rv = transaction.Start();
+    if (NS_SUCCEEDED(rv)) {
+      rv = DeleteAllRows(conn);
+    }
+    if (NS_SUCCEEDED(rv)) {
+      rv = transaction.Commit();
+    }
+  }
   conn->Close();
+  if (NS_WARN_IF(NS_FAILED(rv))) {
+    RemoveDBFileAfterFailure();
+  }
+}
+
+// static
+void SSLTokensCache::DeleteMatchesFromDB(
+    nsTArray<StringPredicate>&& aRemovals) {
+  nsCOMPtr<mozIStorageConnection> conn = OpenActiveDB();
+  if (!conn) {
+    RemoveDBFileAfterFailure();
+    return;
+  }
+  nsresult rv = DeleteMatchesFrom(conn, aRemovals);
+  conn->Close();
+  if (NS_WARN_IF(NS_FAILED(rv))) {
+    mozilla::glean::network::ssl_token_cache_db_errors.Get("delete"_ns).Add(1);
+    RemoveDBFileAfterFailure();
+  }
+}
+
+// static
+nsresult SSLTokensCache::DeleteMatchesFrom(
+    mozIStorageConnection* aConn, const nsTArray<StringPredicate>& aRemovals) {
+  nsCOMPtr<mozIStorageStatement> select;
+  nsresult rv = aConn->CreateStatement("SELECT DISTINCT key FROM ssl_tokens"_ns,
+                                       getter_AddRefs(select));
+  NS_ENSURE_SUCCESS(rv, rv);
+  mozStorageTransaction transaction(aConn, false);
+  rv = transaction.Start();
+  NS_ENSURE_SUCCESS(rv, rv);
+  nsTArray<nsCString> keys;
+  {
+    mozStorageStatementScoper scoper(select);
+    bool hasResult = false;
+    while (NS_SUCCEEDED(rv = select->ExecuteStep(&hasResult)) && hasResult) {
+      nsAutoCString key;
+      rv = select->GetUTF8String(0, key);
+      NS_ENSURE_SUCCESS(rv, rv);
+      if (MatchesAny(aRemovals, key)) {
+        keys.AppendElement(key);
+      }
+    }
+    NS_ENSURE_SUCCESS(rv, rv);
+  }
+  if (keys.IsEmpty()) {
+    return NS_OK;
+  }
+  nsCOMPtr<mozIStorageStatement> stmt;
+  rv = aConn->CreateStatement(
+      "DELETE FROM ssl_tokens WHERE key IN carray(:keys)"_ns,
+      getter_AddRefs(stmt));
+  NS_ENSURE_SUCCESS(rv, rv);
+  rv = stmt->BindArrayOfUTF8StringsByName("keys"_ns, keys);
+  NS_ENSURE_SUCCESS(rv, rv);
+  rv = stmt->Execute();
+  NS_ENSURE_SUCCESS(rv, rv);
+  return transaction.Commit();
 }
 
 // static
@@ -1495,25 +2253,35 @@ uint64_t SSLTokensCache::InsertRecordLocked(UniquePtr<TokenCacheRecord> aRec) {
 }
 
 // static
-bool SSLTokensCache::ShouldPersistKey(const nsACString& aKey,
-                                      uint8_t aOverridableError) {
-  return aOverridableError == 0 && OAFromPeerId(aKey).mPrivateBrowsingId == 0;
+bool SSLTokensCache::MatchesAny(const nsTArray<StringPredicate>& aPredicates,
+                                const nsACString& aKey) {
+  return std::any_of(
+      aPredicates.begin(), aPredicates.end(),
+      [&](const StringPredicate& aPredicate) { return aPredicate(aKey); });
 }
 
 // static
-void SSLTokensCache::RemoveByMatchAndOAPattern(
-    const nsACString& aValue, const nsACString& aSeparatedValue,
-    const mozilla::OriginAttributesPattern& aPattern) {
-  StaticMutexAutoLock lock(sLock);
-  if (!gInstance) {
-    return;
-  }
-  gInstance->RemoveMatchingLocked(
-      [&aValue, &aSeparatedValue, &aPattern](const nsACString& aKey) {
+bool SSLTokensCache::ShouldPersist(const TokenCacheRecord& aRec, PRTime aNow) {
+  return aRec.mPlaintextSecret && ShouldPersistIgnoringPlaintext(aRec, aNow);
+}
+
+// static
+bool SSLTokensCache::ShouldPersistIgnoringPlaintext(
+    const TokenCacheRecord& aRec, PRTime aNow) {
+  return aRec.mExpirationTime > aNow && aRec.mOverridableError == 0 &&
+         OAFromPeerId(aRec.mKey).mPrivateBrowsingId == 0;
+}
+
+// static
+void SSLTokensCache::RemoveByHostMatchAndOAPattern(
+    const mozilla::OriginAttributesPattern& aPattern,
+    StringPredicate&& aHostMatches) {
+  RemoveMatchingAndQueueDeletes(
+      [pattern = aPattern,
+       hostMatches = std::move(aHostMatches)](const nsACString& aKey) {
         nsDependentCSubstring host = HostFromBasePart(BasePartFromKey(aKey));
-        return !host.IsEmpty() &&
-               (host.Equals(aValue) || StringEndsWith(host, aSeparatedValue)) &&
-               aPattern.Matches(OAFromPeerId(aKey));
+        return !host.IsEmpty() && hostMatches(host) &&
+               pattern.Matches(OAFromPeerId(aKey));
       });
 }
 
@@ -1521,7 +2289,12 @@ void SSLTokensCache::RemoveByMatchAndOAPattern(
 void SSLTokensCache::RemoveByHostAndOAPattern(
     const nsACString& aHost, const mozilla::OriginAttributesPattern& aPattern) {
   LOG(("SSLTokensCache::RemoveByHostAndOAPattern"));
-  RemoveByMatchAndOAPattern(aHost, ":"_ns + aHost, aPattern);
+  RemoveByHostMatchAndOAPattern(
+      aPattern,
+      [host = nsCString(aHost),
+       colonHost = nsCString(":"_ns + aHost)](const nsACString& aKeyHost) {
+        return aKeyHost.Equals(host) || StringEndsWith(aKeyHost, colonHost);
+      });
 }
 
 // static
@@ -1542,19 +2315,12 @@ void SSLTokensCache::RemoveBySiteAndOAPattern(
   //   "sub.example.com"   — subdomain                → ends with "."_ns + aSite
   //   "anon:example.com"  — connection-type prefix   → ends with ":"_ns + aSite
   // (Prefixed subdomains like "anon:sub.example.com" are caught by dotSite.)
-  nsAutoCString dotSite("."_ns + aSite);
-  nsAutoCString colonSite(":"_ns + aSite);
-  StaticMutexAutoLock lock(sLock);
-  if (!gInstance) {
-    return;
-  }
-  gInstance->RemoveMatchingLocked(
-      [&aSite, &dotSite, &colonSite, &aPattern](const nsACString& aKey) {
-        nsDependentCSubstring host = HostFromBasePart(BasePartFromKey(aKey));
-        return !host.IsEmpty() &&
-               (host.Equals(aSite) || StringEndsWith(host, dotSite) ||
-                StringEndsWith(host, colonSite)) &&
-               aPattern.Matches(OAFromPeerId(aKey));
+  RemoveByHostMatchAndOAPattern(
+      aPattern,
+      [site = nsCString(aSite), dotSite = nsCString("."_ns + aSite),
+       colonSite = nsCString(":"_ns + aSite)](const nsACString& aHost) {
+        return aHost.Equals(site) || StringEndsWith(aHost, dotSite) ||
+               StringEndsWith(aHost, colonSite);
       });
 }
 
@@ -1577,7 +2343,7 @@ static already_AddRefed<mozIStorageConnection> OpenTestConnection(
 
 // static
 void SSLTokensCache::TriggerWriteForTest(const nsACString& aPath) {
-  nsTArray<SSLTokensCacheRecordInfo> snapshot;
+  SSLTokensCacheSnapshot snapshot;
   {
     StaticMutexAutoLock lock(sLock);
     if (gInstance) {
@@ -1604,7 +2370,7 @@ void SSLTokensCache::TriggerWriteForTest(const nsACString& aPath) {
 }
 
 // static
-void SSLTokensCache::LoadForTest(const nsACString& aPath) {
+void SSLTokensCache::LoadForTest(const nsACString& aPath, bool* aCorrupted) {
   uint32_t loadGen = 0;
   {
     StaticMutexAutoLock lock(sLock);
@@ -1620,9 +2386,14 @@ void SSLTokensCache::LoadForTest(const nsACString& aPath) {
   bool tableExists = false;
   if (NS_SUCCEEDED(conn->TableExists("ssl_tokens"_ns, &tableExists)) &&
       tableExists) {
-    LoadValidRecordsFrom(conn, loadGen);
+    LoadValidRecordsFrom(conn, loadGen, aCorrupted);
   }
   conn->Close();
+}
+
+// static
+uint32_t SSLTokensCache::CertRowsLoadedForTest() {
+  return sCertRowsLoadedForTest;
 }
 
 // static
@@ -1651,33 +2422,73 @@ void SSLTokensCache::PutForTest(const nsACString& aKey) {
   }
   uint8_t dummyToken[] = {0xDE, 0xAD, 0xBE, 0xEF};
   SessionCacheInfo info;
+  // The cache treats certificate bytes as opaque.
+  info.mServerCertBytes = {0x01, 0x02, 0x03};
+  info.mHandshakeCertificatesBytes.emplace();
+  info.mHandshakeCertificatesBytes->AppendElement(
+      info.mServerCertBytes.Clone());
+
+  CertHashChain succeededHashes;
+  CertHashChain handshakeHashes;
+  nsTArray<const nsTArray<uint8_t>*> certs;
   nsTArray<uint8_t> payload =
-      SerializeRecord({dummyToken, sizeof(dummyToken)}, info);
-  nsTArray<uint8_t> compressed = CompressRecord(payload);
-  if (compressed.IsEmpty()) {
+      SerializePayload({dummyToken, sizeof(dummyToken)}, info, succeededHashes,
+                       handshakeHashes, certs);
+  if (payload.IsEmpty()) {
     return;
   }
+
+  CertDERByFingerprint certsByFingerprint;
+  if (handshakeHashes.isSome()) {
+    certsByFingerprint.InsertOrUpdate(AsHashKey((*handshakeHashes)[0]),
+                                      std::move(info.mServerCertBytes));
+  }
+
   SSLTokensCacheRecordInfo rec{};
   rec.key = aKey;
   rec.expirationTime = PR_Now() + 3600LL * PR_USEC_PER_SEC;
-  rec.compressedPayload = std::move(compressed);
-  PutFromPersisted(rec, gen, /* aRestored */ false);
+  rec.handshakeHashes = std::move(handshakeHashes);
+  rec.payload = std::move(payload);
+  PutFromPersisted(rec, certsByFingerprint, gen, /* aRestored */ false);
 }
 
 // static
 void SSLTokensCache::ReplaceAllRecordsForTest(
-    nsTArray<SSLTokensCacheRecordInfo>&& aRecords) {
+    SSLTokensCacheSnapshot&& aSnapshot) {
   StaticMutexAutoLock lock(sLock);
   if (!gInstance) {
     return;
   }
   gInstance->ClearCacheLocked();
-  for (auto& info : aRecords) {
-    auto rec = MakeRecord(info.key, static_cast<PRTime>(info.expirationTime),
-                          info.overridableError, info.restored,
-                          std::move(info.compressedPayload));
+  for (auto& info : aSnapshot.records) {
+    if (!gInstance->StoreOrAddRefCertsLocked(
+            info.succeededHashes, info.handshakeHashes, aSnapshot.certs)) {
+      continue;
+    }
+    auto rec =
+        MakeRecord(info.key, static_cast<PRTime>(info.expirationTime),
+                   info.overridableError, info.restored,
+                   /* aPlaintextSecret */ true, std::move(info.succeededHashes),
+                   std::move(info.handshakeHashes), std::move(info.payload));
     gInstance->InsertRecordLocked(std::move(rec));
   }
+}
+
+// static
+void SSLTokensCache::HoldLoadForTest(bool aHold) {
+  PauseLoadAfterRowsForTest(aHold ? 0 : kLoadNotPausedForTest);
+}
+
+// static
+void SSLTokensCache::PauseLoadAfterRowsForTest(uint32_t aRows) {
+  sLoadHookArmedForTest = true;
+  SetLoadPausedAtRowsForTest(aRows);
+}
+
+// static
+void SSLTokensCache::FailDBOpensForTest(uint32_t aCount) {
+  sFailDBOpensArmedForTest = true;
+  sFailDBOpensForTest = aCount;
 }
 
 #endif  // ENABLE_TESTS
@@ -1733,10 +2544,8 @@ void SSLTokensCache::ReconcilePersistence(const char*, void*) {
     // Drop any DB left behind by a session that had persistence on.
     if (queueForRemoval) {
       // Ordered after any pending write.
-      queueForRemoval->Dispatch(
-          NS_NewRunnableFunction("SSLTokensCache::RemoveDB",
-                                 []() { RemoveDBFileSync(); }),
-          NS_DISPATCH_EVENT_MAY_BLOCK);
+      DispatchToDBQueue(queueForRemoval, "SSLTokensCache::RemoveDB",
+                        [] { RemoveDBFileSync(); });
     } else if (nsCOMPtr<nsIFile> dbFile = ProfileDBFile()) {
       NS_DispatchBackgroundTask(
           NS_NewRunnableFunction("SSLTokensCache::RemoveDB",
@@ -1794,12 +2603,13 @@ SSLTokensCache::BlockShutdown(nsIAsyncShutdownClient* /* aClient */) {
 
   MOZ_ASSERT(NS_IsMainThread());
   MOZ_ASSERT(XRE_IsParentProcess());
+#ifdef ENABLE_TESTS
+  SetLoadPausedAtRowsForTest(kLoadNotPausedForTest);
+#endif
   nsCOMPtr<nsISerialEventTarget> queue;
   {
     StaticMutexAutoLock lock(sLock);
-    if (mDBActive) {
-      queue = mDBQueue;
-    }
+    queue = ActiveDBQueueLocked();
   }
   if (!queue) {
     RemoveShutdownBlocker();
@@ -1989,6 +2799,24 @@ SSLTokensCacheService::CountSSLTokens(uint32_t* aCount) {
 NS_IMETHODIMP
 SSLTokensCacheService::PutSSLTokenForTest(const nsACString& aKey) {
   SSLTokensCache::PutForTest(aKey);
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+SSLTokensCacheService::HoldLoadForTest(bool aHold) {
+  SSLTokensCache::HoldLoadForTest(aHold);
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+SSLTokensCacheService::PauseLoadAfterRowsForTest(uint32_t aRows) {
+  SSLTokensCache::PauseLoadAfterRowsForTest(aRows);
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+SSLTokensCacheService::FailDBOpensForTest(uint32_t aCount) {
+  SSLTokensCache::FailDBOpensForTest(aCount);
   return NS_OK;
 }
 #endif  // ENABLE_TESTS

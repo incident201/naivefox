@@ -140,13 +140,6 @@
 // objects alive during the unlinking.
 //
 
-#if !defined(__MINGW32__)
-#  ifdef WIN32
-#    include <crtdbg.h>
-#    include <errno.h>
-#  endif
-#endif
-
 #include "base/process_util.h"
 #include "mozilla/AutoRestore.h"
 #include "mozilla/CycleCollectedJSContext.h"
@@ -1329,8 +1322,6 @@ class nsCycleCollector : public nsIMemoryReporter {
 
   // returns whether anything was collected
   bool CollectWhite();
-
-  void ClearWhiteJSWeakRefTargets();
 
  public:
   bool IsGCThingWhiteInCCGraph(JS::GCCellPtr aPtr);
@@ -3324,6 +3315,8 @@ class WhiteNode {
   nsCycleCollectionParticipant* mParticipant;
 };
 
+static bool IsGCThingWhiteInCCGraph(JS::GCCellPtr aPtr, void* aData);
+
 bool nsCycleCollector::CollectWhite() {
   // Explanation of "somewhat modified": we have no way to collect the
   // set of whites "all at once", we have to ask each of them to drop
@@ -3353,9 +3346,13 @@ bool nsCycleCollector::CollectWhite() {
 
   {
     JS::AutoAssertNoGC nogc;
-    ClearWhiteJSWeakRefTargets();
 
     bool hasJSRuntime = !!mCCJSRuntime;
+    if (hasJSRuntime) {
+      mCCJSRuntime->ClearWhiteJSWeakReferences(&::IsGCThingWhiteInCCGraph,
+                                               this);
+    }
+
     nsCycleCollectionParticipant* zoneParticipant =
         hasJSRuntime ? mCCJSRuntime->ZoneParticipant() : nullptr;
 
@@ -3443,13 +3440,6 @@ bool nsCycleCollector::IsGCThingWhiteInCCGraph(JS::GCCellPtr aPtr) {
 
   MOZ_ASSERT_IF(isWhite, pinfo->IsGrayJS());
   return isWhite;
-}
-
-void nsCycleCollector::ClearWhiteJSWeakRefTargets() {
-  // Clear the targets of JS WeakRef objects whose target is part of a cycle
-  // that we're about to unlink.
-  JSRuntime* runtime = Runtime()->Runtime();
-  JS::MaybeClearWeakRefTargets(runtime, &::IsGCThingWhiteInCCGraph, this);
 }
 
 ////////////////////////
@@ -3639,7 +3629,7 @@ void nsCycleCollector::FixGrayBits(bool aIsShutdown, TimeLog& aTimeLog) {
 
   if (!aIsShutdown && !wantAllTraces && !grayBitsInvalid) {
     // No need to GC. We only need to fix up the gray bits.
-    mCCJSRuntime->FixWeakMappingGrayBits();
+    js::FixWeakMappingGrayBits(mCCJSRuntime->Runtime());
     aTimeLog.Checkpoint("FixGrayBits::FixWeakMappingGrayBits");
     return;
   }

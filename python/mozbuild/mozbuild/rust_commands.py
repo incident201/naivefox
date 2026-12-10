@@ -138,6 +138,7 @@ CARGO_CONFIG_KEYS = {
     "RUST_PGO_LDFLAGS": _as_list,
     "RUST_SANCOV_FLAGS": _as_list,
     "RUST_TARGET": _as_str,
+    "WINCHECKSEC": _as_str,
 }
 
 # Serialized command filename for each Rust edge kind.
@@ -649,13 +650,19 @@ def compose_env(
     return env
 
 
-def _features_arg(cmd, substs, workspace_hack=True):
-    features = list(cmd.features)
-    # The NaiveFox product has one isolated Rust closure, so there is no
-    # cross-invocation feature unification for the workspace hack to provide.
-    if workspace_hack and not substs.get("MOZ_NAIVEFOX"):
+def features_arg(features, workspace_hack=True):
+    features = list(features)
+    if workspace_hack:
         features.append("mozilla-central-workspace-hack")
     return ["--features", ",".join(features)] if features else []
+
+
+def _features_arg(cmd, substs, workspace_hack=True):
+    # The NaiveFox product has one isolated Rust closure, so there is no
+    # cross-invocation feature unification for the workspace hack to provide.
+    return features_arg(
+        cmd.features, workspace_hack and not substs.get("MOZ_NAIVEFOX")
+    )
 
 
 def compose_cargo_build_edge_argv(

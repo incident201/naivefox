@@ -8,9 +8,6 @@ with Files("**"):
 # This cannot be named "build" because of bug 922191.
 SPHINX_TREES["buildsystem"] = "docs"
 
-with Files("docs/**"):
-    SCHEDULES.exclusive = ["docs"]
-
 if CONFIG["OS_ARCH"] == "WINNT":
     DIRS += ["win32"]
 else:
@@ -27,6 +24,7 @@ DEFINES["ACCEPTED_MAR_CHANNEL_IDS"] = CONFIG["ACCEPTED_MAR_CHANNEL_IDS"]
 PYTHON_UNITTEST_MANIFESTS += [
     "compare-mozconfig/python.toml",
     "macosx/python.toml",
+    "pgo/python.toml",
 ]
 
 PYTHON_UNITTEST_MANIFESTS += [

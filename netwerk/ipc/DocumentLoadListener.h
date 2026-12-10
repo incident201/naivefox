@@ -228,6 +228,12 @@ class DocumentLoadListener : public nsIInterfaceRequestor,
 
   nsIChannel* GetChannel() const { return mChannel; }
 
+  // Called while the loadInfo of a redirect target is cloned, before any
+  // redirect sink sees the new channel: updates the container in aAttrs to the
+  // one a load redirected to aNewURI must run in.
+  void SelectContainerForRedirect(nsIURI* aNewURI, uint32_t aRedirectFlags,
+                                  OriginAttributes& aAttrs);
+
   uint32_t GetRedirectChannelId() const { return mRedirectChannelId; }
 
   const Maybe<uint64_t>& GetDocumentChannelId() const {
@@ -272,10 +278,6 @@ class DocumentLoadListener : public nsIInterfaceRequestor,
   // The content process corresponding to this DocumentLoadListener, or nullptr
   // if connected to the parent process.
   dom::ContentParent* GetContentParent() const { return mContentParent; }
-
-  // The process id of the content process that we are being called from
-  // or 0 initiated from a parent process load.
-  base::ProcessId OtherPid() const;
 
   [[nodiscard]] RefPtr<ChildEndpointPromise> AttachStreamFilter();
 

@@ -687,7 +687,7 @@ class nsHtml5TreeOperation final {
       nsHtml5DocumentBuilder* aBuilder,
       mozilla::dom::HTMLContentCreatorFunction aCreator,
       nsINode* aIntendedParent,
-      mozilla::Maybe<RefPtr<mozilla::dom::CustomElementRegistry>>
+      const mozilla::Maybe<RefPtr<mozilla::dom::CustomElementRegistry>>&
           aContextRegistry);
 
   static nsIContent* CreateSVGElement(
@@ -776,6 +776,12 @@ class nsHtml5TreeOperation final {
   }
 
   inline bool IsMarkAsBroken() { return mOperation.is<opMarkAsBroken>(); }
+
+  inline bool CanYieldParserAfterwards() const {
+    // To follow the spec, we should never yield between setting
+    // the form and inserting an element.
+    return !mOperation.is<opSetFormElement>();
+  }
 
   inline void SetSnapshot(nsAHtml5TreeBuilderState* aSnapshot, int32_t aLine) {
     MOZ_ASSERT(

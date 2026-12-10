@@ -146,6 +146,8 @@ void ProfilingStack::ensureCapacitySlow() {
 
 namespace js {
 
+void FixWeakMappingGrayBits(JSRuntime*) {}
+
 bool IsSystemZone(JS::Zone*) { return false; }
 
 bool ZoneGlobalsAreAllGray(JS::Zone*) { return false; }

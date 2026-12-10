@@ -21,6 +21,11 @@
 #include "mozilla/StaticPrefs_security.h"
 #include "mozilla/StoragePrincipalHelper.h"
 #include "mozilla/dom/ClientInfo.h"
+#ifndef MOZ_NAIVEFOX
+#  include "mozilla/dom/ConnectionAllowlists.h"
+#  include "mozilla/dom/Document.h"
+#  include "mozilla/dom/PolicyContainer.h"
+#endif
 #include "mozilla/dom/ServiceWorkerDescriptor.h"
 #ifndef MOZ_NAIVEFOX
 #  include "mozilla/dom/ContentParent.h"
@@ -1873,6 +1878,16 @@ nsresult nsIOService::SpeculativeConnectInternal(
   }
 
 #ifndef MOZ_NAIVEFOX
+  if (nsCOMPtr<dom::Document> doc = do_GetInterface(aCallbacks)) {
+    if (dom::ConnectionAllowlists* allowlists =
+            PolicyContainer::GetConnectionAllowlists(
+                doc->GetPolicyContainer())) {
+      if (allowlists->ShouldBlockConnection(aURI, doc->InnerWindowID())) {
+        return NS_OK;
+      }
+    }
+  }
+
   if (IsNeckoChild()) {
     nsCOMPtr<nsILoadContext> loadContext = do_GetInterface(aCallbacks);
 

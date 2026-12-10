@@ -10,8 +10,8 @@ origin:
     SQLite is a C-language library that implements a small, fast,
     self-contained, high-reliability, full-featured, SQL database engine.
   url: https://www.sqlite.org/
-  release: version-3.53.4 (2026-07-24T19:02:57Z).
-  revision: version-3.53.4
+  release: version-3.55.0 (2026-12-07T14:18:39Z).
+  revision: version-3.55.0
   license: Public Domain
   license-file: LICENSE.md
   notes: >
@@ -26,11 +26,21 @@ vendoring:
   source-hosting: github
   tracking: tag
   vendor-directory: third_party/sqlite3/src
-  patches:
-    - patches/*.patch
-  skip-vendoring-steps:
+  stages:
+    - name: fetch
+      actions:
+        - action: fetch
+        - action: move-file
+          from: '{vendor_dir}/VERSION'
+          to: '{vendor_dir}/VERSION.txt'
+        - action: run-script
+          script: '{yaml_dir}/vendor.sh'
+          cwd: '{yaml_dir}'
+    - name: patches
+      patches:
+        - patches/*.patch
+  skip-steps:
     - hg-add
-    - spurious-check
     - update-moz-build
   exclude:
     - "**"
@@ -42,11 +52,3 @@ vendoring:
     - sqlite3.c
     - sqlite3.h
     - sqlite.symbols
-
-  update-actions:
-    - action: move-file
-      from: '{vendor_dir}/VERSION'
-      to: '{vendor_dir}/VERSION.txt'
-    - action: run-script
-      script: '{yaml_dir}/vendor.sh'
-      cwd: '{yaml_dir}'

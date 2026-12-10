@@ -101,6 +101,8 @@ treeherder:
         'M-rp-1proc-cf': 'Mochitest with each test repeated and e10s disabled for confirm failure'
         'M-sa': 'Mochitest with a browser restart between every test'
         'M-sa-cf': 'Mochitest with a browser restart between every test for confirm failure'
+        'M-sa-1proc': 'Mochitest with a browser restart between every test and e10s disabled'
+        'M-sa-1proc-cf': 'Mochitest with a browser restart between every test and e10s disabled for confirm failure'
         'M-ioi-cf': 'Mochitests tagged with inc-origin-init for confirm failure'
         'Mn': 'Marionette tests'
         'Mn-ioi': 'Marionette tests tagged with inc-origin-init'
@@ -202,8 +204,6 @@ treeherder:
         'langpack': 'Langpack sigatures and uploads'
         'TPS': 'Sync tests'
         'UpInt': 'MAR integrity tests'
-        'UV': 'Update verify'
-        'UVnext': 'Update verify for esr-next'
         'pydep': 'python dependency update'
         'WR': 'WebRender standalone'
         'Wgpu': 'WebGPU standalone'
@@ -285,6 +285,7 @@ treeherder:
         'compose-browser-toolbar': 'awesomebar-browser-toolbar'
         'compose-engine': 'compose-engine'
         'compose-menu': 'compose-menu'
+        'compose-settings': 'compose-settings'
         'compose-tabstray': 'compose-tabstray'
         'concept-accelerometer': 'concept-accelerometer'
         'concept-ai-controls': 'concept-ai-controls'
@@ -343,6 +344,7 @@ treeherder:
         'feature-summarize': 'feature-summarize'
         'feature-syncedtabs': 'feature-syncedtabs'
         'feature-tab-collections': 'feature-tab-collections'
+        'feature-tab-settings': 'feature-tab-settings'
         'feature-tabgroups-storage': 'feature-tabgroups-storage'
         'feature-tabs': 'feature-tabs'
         'feature-toolbar': 'feature-toolbar'
@@ -974,7 +976,6 @@ mac-signing:
                   entitlements: public/build/security/security-module-helper.xml
                   globs:
                       - "/Contents/MacOS/security-module-helper.app"
-                  only-if-milestone-is-nightly: true
 
                 - deep: false
                   runtime: true
@@ -1032,7 +1033,6 @@ mac-signing:
                   entitlements: public/build/security/security-module-helper.xml
                   globs:
                       - "/Contents/MacOS/security-module-helper.app"
-                  only-if-milestone-is-nightly: true
 
                 - deep: false
                   runtime: true
