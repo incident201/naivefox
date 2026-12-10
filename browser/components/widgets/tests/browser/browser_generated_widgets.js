@@ -7,14 +7,17 @@ const { GENERATION_ERRORS, OUTPUT_DIRECTORY, WidgetGenerator } =
   ChromeUtils.importESModule(
     "moz-src:///browser/components/widgets/WidgetGenerator.sys.mjs"
   );
-const { MockEngineManager } = ChromeUtils.importESModule(
-  "resource://testing-common/AIWindowTestUtils.sys.mjs"
+const { CREATION_ERRORS, WidgetCreator } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/widgets/WidgetCreator.sys.mjs"
+);
+const { GeneratedWidgetsProvider } = ChromeUtils.importESModule(
+  "moz-src:///toolkit/components/widgets/GeneratedWidgetsProvider.sys.mjs"
+);
+const { WidgetManager } = ChromeUtils.importESModule(
+  "moz-src:///toolkit/components/widgets/WidgetManager.sys.mjs"
 );
 const { PURPOSES } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs"
-);
-const { openAIEngine } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/models/openAIEngine.sys.mjs"
 );
 
 const ZipReader = Components.Constructor(
@@ -24,6 +27,10 @@ const ZipReader = Components.Constructor(
 );
 
 const LOCAL_PROMPT_PREF = "browser.widgets.generated.localPrompt";
+
+const NEW_TAB_BRANCH = "browser.newtabpage.activity-stream.";
+
+const ORDER_PREF = `${NEW_TAB_BRANCH}widgets.order`;
 
 const PROMPT = "weather in Paris";
 
@@ -43,6 +50,7 @@ document.body.textContent = formatTemperature(21.5, "°C");`,
 };
 
 let mockEngine;
+let build;
 
 async function answer(...responses) {
   for (let response of responses) {
@@ -61,7 +69,7 @@ async function generate(
   { generator = WidgetGenerator, ...options },
   ...responses
 ) {
-  let [path] = await Promise.all([
+  let [{ path }] = await Promise.all([
     generator.generate(options),
     answer(...responses),
   ]);
@@ -100,7 +108,15 @@ async function sentSystemPrompt() {
   });
   respond("Done.");
   await generating.catch(() => {});
-  return request.args.find(message => message.role == "system").content;
+  return withoutDate(
+    request.args.find(message => message.role == "system").content
+  );
+}
+
+function withoutDate(prompt) {
+  let match = prompt.match(/^([\s\S]*)\n\nToday is \d{4}-\d{2}-\d{2}\.$/);
+  Assert.ok(match, "Prompt ends with the date");
+  return match?.[1];
 }
 
 async function localPrompt() {
@@ -110,7 +126,7 @@ async function localPrompt() {
 
 function simulateEditFileResponse(...edits) {
   return {
-    finalOutput: "",
+    text: "",
     toolCalls: edits.map((edit, index) => ({
       id: `call-edit-${index}`,
       type: "function",
@@ -121,7 +137,7 @@ function simulateEditFileResponse(...edits) {
 
 function simulateReadFileResponse(...paths) {
   return {
-    finalOutput: "",
+    text: "",
     toolCalls: paths.map((path, index) => ({
       id: `call-read-${index}`,
       type: "function",
@@ -135,7 +151,7 @@ function simulateReadFileResponse(...paths) {
 
 function simulateDeleteFileResponse(...paths) {
   return {
-    finalOutput: "",
+    text: "",
     toolCalls: paths.map((path, index) => ({
       id: `call-delete-${index}`,
       type: "function",
@@ -149,7 +165,7 @@ function simulateDeleteFileResponse(...paths) {
 
 function simulateDeclineRequestResponse(args) {
   return {
-    finalOutput: "",
+    text: "",
     toolCalls: [
       {
         id: "call-decline",
@@ -160,22 +176,49 @@ function simulateDeclineRequestResponse(args) {
   };
 }
 
-add_setup(async function () {
-  mockEngine = new MockEngineManager();
-  // The widget-generation service takes no `purpose`. MockEngineManager finds
-  // engines by purpose, so the tests add one.
-  let build = sinon.stub(openAIEngine, "build").callsFake(options =>
-    build.wrappedMethod.call(openAIEngine, {
-      ...options,
-      purpose: PURPOSES.WIDGET_GENERATION,
-    })
-  );
-  await setGeneratorRecords();
+function widgetOrder() {
+  return Services.prefs
+    .getStringPref(ORDER_PREF, "")
+    .split(",")
+    .filter(Boolean);
+}
 
-  registerCleanupFunction(async () => {
-    build.restore();
-    mockEngine.cleanupMocks();
+async function openNewTab() {
+  let tab = await BrowserTestUtils.openNewForegroundTab(
+    gBrowser,
+    "about:newtab",
+    false
+  );
+  let browser = tab.linkedBrowser;
+  if (
+    browser.webProgress.isLoadingDocument ||
+    browser.currentURI?.spec == "about:blank"
+  ) {
+    await BrowserTestUtils.browserStopped(browser, null, true);
+  }
+  return tab;
+}
+
+add_setup(async function () {
+  ({ mockEngine, build } = await mockWidgetCreation());
+  await SpecialPowers.pushPrefEnv({
+    set: [
+      [`${NEW_TAB_BRANCH}feeds.discoverystreamfeed`, true],
+      [`${NEW_TAB_BRANCH}discoverystream.endpoints`, "data:"],
+      [
+        `${NEW_TAB_BRANCH}discoverystream.config`,
+        JSON.stringify({ collapsible: true, enabled: true }),
+      ],
+      [`${NEW_TAB_BRANCH}nova.enabled`, true],
+      [`${NEW_TAB_BRANCH}widgets.system.enabled`, true],
+      [`${NEW_TAB_BRANCH}widgets.enabled`, true],
+      [`${NEW_TAB_BRANCH}widgets.generated.enabled`, true],
+      [ORDER_PREF, ""],
+      // A preloaded New Tab can outlive a run and keep stale widgets.
+      ["browser.newtab.preload", false],
+    ],
   });
+  BrowserTestUtils.removePreloadedBrowser(gBrowser);
 });
 
 add_task(async function test_the_model_writes_the_files() {
@@ -193,6 +236,8 @@ add_task(async function test_the_model_writes_the_files() {
   ).content;
   Assert.equal(content, PROMPT, "Request");
   Assert.equal(asked.request.token, "mock-fxa-token", "Account token");
+  Assert.ok(asked.request.streamOptions?.enabled, "Streamed");
+  Assert.ok(asked.request.chatId, "Chat id");
   let written = simulateWriteFileResponse(FILES);
   asked.respond(written);
   let replayed = await mockEngine.captureRequest({
@@ -214,8 +259,9 @@ add_task(async function test_the_model_writes_the_files() {
     ],
     "Writes replayed"
   );
+  Assert.equal(replayed.request.chatId, asked.request.chatId, "Same chat id");
   replayed.respond("Done.");
-  cleanup(await making);
+  cleanup((await making).path);
 });
 
 add_task(async function test_the_zip_file_goes_to_the_generator_directory() {
@@ -280,7 +326,7 @@ add_task(async function test_a_reply_without_files_is_rejected() {
 add_task(async function test_an_unknown_tool_is_answered_with_the_error() {
   let making = generate({ prompt: PROMPT });
   await answer({
-    finalOutput: "",
+    text: "",
     toolCalls: [
       {
         id: "call-rename",
@@ -313,7 +359,7 @@ add_task(async function test_an_unknown_tool_is_answered_with_the_error() {
 add_task(async function test_arguments_that_are_not_an_object_are_answered() {
   let making = generate({ prompt: PROMPT });
   await answer({
-    finalOutput: "",
+    text: "",
     toolCalls: [
       {
         id: "call-write",
@@ -510,7 +556,7 @@ add_task(async function test_an_unknown_decline_kind_is_answered() {
 });
 
 add_task(async function test_a_signed_out_account_is_an_auth_error() {
-  let [, getToken] = mockEngine.mocks;
+  let { getToken } = mockEngine;
   getToken.resolves(null);
   await Assert.rejects(
     WidgetGenerator.generate({ prompt: PROMPT }),
@@ -524,7 +570,7 @@ add_task(async function test_a_blocked_row_is_a_blocked_error() {
   await SpecialPowers.pushPrefEnv({
     set: [["browser.ai.control.generatedWidgets", "blocked"]],
   });
-  let [, getToken] = mockEngine.mocks;
+  let { getToken } = mockEngine;
   getToken.resetHistory();
   try {
     await Assert.rejects(
@@ -577,11 +623,28 @@ add_task(async function test_the_row_overrides_the_global_block() {
   }
 });
 
-add_task(async function test_the_endpoint_override_needs_no_account() {
+add_task(async function test_the_endpoint_pref_sets_the_engine_url() {
   await SpecialPowers.pushPrefEnv({
-    set: [["browser.widgets.generated.endpoint", "http://localhost:1/"]],
+    set: [["browser.widgets.generated.endpoint", "http://localhost:2/"]],
   });
-  let [, getToken] = mockEngine.mocks;
+  build.resetHistory();
+  try {
+    await generate(
+      { prompt: PROMPT },
+      simulateWriteFileResponse(FILES),
+      "Done."
+    );
+    Assert.equal(build.lastCall.args[0].baseURL, "http://localhost:2/", "URL");
+  } finally {
+    await SpecialPowers.popPrefEnv();
+  }
+});
+
+add_task(async function test_the_custom_endpoint_needs_no_account() {
+  await SpecialPowers.pushPrefEnv({
+    set: [["browser.widgets.generated.customEndpoint", "http://localhost:1/"]],
+  });
+  let { getToken } = mockEngine;
   getToken.resetHistory();
   try {
     let files = readZip(
@@ -598,10 +661,10 @@ add_task(async function test_the_endpoint_override_needs_no_account() {
   }
 });
 
-add_task(async function test_the_endpoint_override_is_still_blocked() {
+add_task(async function test_the_custom_endpoint_is_still_blocked() {
   await SpecialPowers.pushPrefEnv({
     set: [
-      ["browser.widgets.generated.endpoint", "http://localhost:1/"],
+      ["browser.widgets.generated.customEndpoint", "http://localhost:1/"],
       ["browser.ai.control.generatedWidgets", "blocked"],
     ],
   });
@@ -609,7 +672,7 @@ add_task(async function test_the_endpoint_override_is_still_blocked() {
     await Assert.rejects(
       WidgetGenerator.generate({ prompt: PROMPT }),
       error => error.code == GENERATION_ERRORS.BLOCKED,
-      "The endpoint override respects the block"
+      "The custom endpoint respects the block"
     );
   } finally {
     await SpecialPowers.popPrefEnv();
@@ -617,7 +680,7 @@ add_task(async function test_the_endpoint_override_is_still_blocked() {
 });
 
 add_task(async function test_blocking_during_setup_sends_no_request() {
-  let [, getToken] = mockEngine.mocks;
+  let { getToken } = mockEngine;
   await SpecialPowers.pushPrefEnv({
     set: [["browser.ai.control.generatedWidgets", "available"]],
   });
@@ -713,9 +776,9 @@ add_task(async function test_only_this_major_version_is_read() {
   });
   respond(simulateWriteFileResponse(FILES));
   await answer("Done.");
-  cleanup(await generating);
+  cleanup((await generating).path);
   Assert.equal(
-    request.args.find(message => message.role == "system").content,
+    withoutDate(request.args.find(message => message.role == "system").content),
     "Newer",
     "Selected highest minor generator record"
   );
@@ -743,8 +806,10 @@ add_task(async function test_the_pref_forces_the_local_prompt() {
 
 add_task(async function test_a_failed_request_is_a_service_error() {
   let generating = WidgetGenerator.generate({ prompt: PROMPT });
-  await mockEngine.captureRequest({ purpose: PURPOSES.WIDGET_GENERATION });
-  mockEngine.rejectAllRequests();
+  const { reject } = await mockEngine.captureRequest({
+    purpose: PURPOSES.WIDGET_GENERATION,
+  });
+  reject(new Error("Request failed"));
   await Assert.rejects(
     generating,
     error => error.code == GENERATION_ERRORS.SERVICE,
@@ -752,8 +817,39 @@ add_task(async function test_a_failed_request_is_a_service_error() {
   );
 });
 
+add_task(async function test_a_rejected_request_has_its_service_code() {
+  for (let [status, mlpaCode, code] of [
+    [401, undefined, GENERATION_ERRORS.AUTH],
+    [403, 4, GENERATION_ERRORS.CAPACITY],
+    [406, undefined, GENERATION_ERRORS.NETWORK],
+    [413, 3, GENERATION_ERRORS.GENERATION],
+    [429, 1, GENERATION_ERRORS.BUDGET],
+    [429, 2, GENERATION_ERRORS.RATE_LIMIT],
+    [429, 10, GENERATION_ERRORS.CAPACITY],
+    [429, undefined, GENERATION_ERRORS.RATE_LIMIT],
+    [500, 10, GENERATION_ERRORS.CAPACITY],
+    [500, undefined, GENERATION_ERRORS.SERVICE],
+  ]) {
+    let generating = WidgetGenerator.generate({ prompt: PROMPT });
+    let { reject } = await mockEngine.captureRequest({
+      purpose: PURPOSES.WIDGET_GENERATION,
+    });
+    reject(
+      Object.assign(new Error(`${status} status code`), {
+        status,
+        error: mlpaCode,
+      })
+    );
+    await Assert.rejects(
+      generating,
+      error => error.code == code,
+      `${status} ${mlpaCode ?? ""}`
+    );
+  }
+});
+
 add_task(async function test_an_aborted_signal_ends_generation() {
-  let [createEngine, getToken] = mockEngine.mocks;
+  let { createEngine, getToken } = mockEngine;
   createEngine.resetHistory();
   let controller = new AbortController();
   getToken.callsFake(async () => {
@@ -773,16 +869,118 @@ add_task(async function test_an_aborted_signal_ends_generation() {
     prompt: PROMPT,
     signal: controller.signal,
   });
-  let { respond } = await mockEngine.captureRequest({
+  let pending = await mockEngine.captureRequest({
     purpose: PURPOSES.WIDGET_GENERATION,
   });
   controller.abort();
-  respond(simulateWriteFileResponse(FILES));
   await Assert.rejects(
     generating,
     error => error.name == "AbortError",
     "Aborted while generating"
   );
+  pending.respond("A late reply.");
+});
+
+add_task(async function test_one_creation_is_pending_at_a_time() {
+  let started = BrowserTestUtils.waitForEvent(
+    WidgetCreator,
+    "WidgetCreator:Creating"
+  );
+  let creating = WidgetCreator.create({ prompt: PROMPT });
+  let { detail } = await started;
+  is(detail.pending, creating, "Event promise");
+  is(WidgetCreator.pending, creating, "Pending");
+  is(WidgetCreator.prompt, PROMPT, "Prompt");
+
+  let listener = sinon.spy();
+  WidgetCreator.addEventListener("WidgetCreator:Creating", listener);
+  await Assert.rejects(
+    WidgetCreator.create({ prompt: PROMPT }),
+    error => error.code == CREATION_ERRORS.BUSY,
+    "Second creation"
+  );
+  WidgetCreator.removeEventListener("WidgetCreator:Creating", listener);
+  ok(listener.notCalled, "No event");
+
+  let install = sinon
+    .stub(GeneratedWidgetsProvider, "install")
+    .callsFake(path => {
+      cleanup(path);
+      WidgetCreator.cancel();
+      is(WidgetCreator.pending, creating, "Cancel ignored while installing");
+      return install.wrappedMethod.call(GeneratedWidgetsProvider, path);
+    });
+  try {
+    await answer(simulateWriteFileResponse(FILES), "Done.");
+    let { id } = await creating;
+    registerCleanupFunction(() => GeneratedWidgetsProvider.uninstall(id));
+  } finally {
+    install.restore();
+  }
+  is(WidgetCreator.pending, null, "Cleared");
+  is(WidgetCreator.prompt, null, "Prompt cleared");
+});
+
+add_task(async function test_a_failed_creation_is_cleared() {
+  let failed = BrowserTestUtils.waitForEvent(
+    WidgetCreator,
+    "WidgetCreator:Error"
+  );
+  let creating = WidgetCreator.create({ prompt: PROMPT });
+  await answer("Done.");
+  await Assert.rejects(
+    creating,
+    error => error.code == GENERATION_ERRORS.GENERATION,
+    "No files"
+  );
+  let { detail } = await failed;
+  is(detail.error.code, GENERATION_ERRORS.GENERATION, "Event error");
+  is(detail.prompt, PROMPT, "Event prompt");
+  is(WidgetCreator.pending, null, "Cleared");
+  is(WidgetCreator.prompt, null, "Prompt cleared");
+});
+
+add_task(async function test_cancel_rejects_during_a_turn() {
+  let creating = WidgetCreator.create({ prompt: PROMPT });
+  let pending = await mockEngine.captureRequest({
+    purpose: PURPOSES.WIDGET_GENERATION,
+  });
+  let listener = sinon.spy();
+  WidgetCreator.addEventListener("WidgetCreator:Error", listener);
+  WidgetCreator.cancel();
+  await Assert.rejects(
+    creating,
+    error => error.name == "AbortError",
+    "Canceled"
+  );
+  pending.respond("A late reply.");
+  WidgetCreator.removeEventListener("WidgetCreator:Error", listener);
+  ok(listener.notCalled, "No error event");
+  is(WidgetCreator.pending, null, "Cleared");
+  is(WidgetCreator.prompt, null, "Prompt cleared");
+});
+
+add_task(async function test_cancel_after_generating_skips_the_install() {
+  let generating = sinon
+    .stub(WidgetGenerator, "generate")
+    .callsFake(async () => {
+      await TestUtils.waitForTick();
+      WidgetCreator.cancel();
+      return { path: "widget.zip" };
+    });
+  let install = sinon.spy(GeneratedWidgetsProvider, "install");
+  try {
+    await Assert.rejects(
+      WidgetCreator.create({ prompt: PROMPT }),
+      error => error.name == "AbortError",
+      "Canceled"
+    );
+    await TestUtils.waitForTick();
+    ok(install.notCalled, "Not installed");
+  } finally {
+    generating.restore();
+    install.restore();
+  }
 });
 
 /**
@@ -873,4 +1071,165 @@ add_task(async function test_an_incomplete_widget_fails_validation() {
       message
     );
   }
+});
+
+add_task(async function test_a_long_prompt_is_rejected() {
+  let { createEngine, getToken } = mockEngine;
+  createEngine.resetHistory();
+  getToken.resetHistory();
+  await Assert.rejects(
+    WidgetGenerator.generate({ prompt: "x".repeat(2001) }),
+    error =>
+      error.code == GENERATION_ERRORS.GENERATION &&
+      /prompt/.test(error.message),
+    "Long prompt"
+  );
+  Assert.ok(getToken.notCalled, "No token");
+  Assert.ok(createEngine.notCalled, "No engine");
+  await generate(
+    { prompt: "x".repeat(2000) },
+    simulateWriteFileResponse(FILES),
+    "Done."
+  );
+});
+
+add_task(async function test_a_long_name_is_packaged() {
+  let files = {
+    ...FILES,
+    "manifest.json": JSON.stringify({ name: "x".repeat(76) }),
+  };
+  let path = await generate(
+    { prompt: PROMPT },
+    simulateWriteFileResponse(files),
+    "Done."
+  );
+  let { name } = JSON.parse(readZip(path).get("widget.json"));
+  Assert.equal(name.length, 76, "Long name");
+});
+
+add_task(async function test_an_installed_widget_loads_on_new_tab() {
+  let path = await generate(
+    { prompt: PROMPT },
+    simulateWriteFileResponse(FILES),
+    "Done."
+  );
+  let { id } = await GeneratedWidgetsProvider.install(path);
+  registerCleanupFunction(() => GeneratedWidgetsProvider.uninstall(id));
+  let widget = await TestUtils.waitForCondition(
+    () => WidgetManager.getWidgetByID(id),
+    "Widget registered"
+  );
+  widget.enabled = true;
+  let base = WebExtensionPolicy.getByID(id).getURL();
+
+  let tab = await openNewTab();
+  await SpecialPowers.spawn(tab.linkedBrowser, [id], async widgetId => {
+    await ContentTaskUtils.waitForCondition(
+      () =>
+        content.document.querySelector(
+          `moz-widget[widget-id="${widgetId}"] > iframe[src]`
+        ),
+      "Waiting for the card"
+    );
+  });
+  let frame = await TestUtils.waitForCondition(
+    () =>
+      tab.linkedBrowser.browsingContext
+        .getAllBrowsingContextsInSubtree()
+        .find(
+          context =>
+            context.currentURI?.spec.startsWith(base) &&
+            !context.webProgress?.isLoadingDocument
+        ),
+    "Waiting for the widget"
+  );
+  let text = await SpecialPowers.spawn(frame, [], async () => {
+    await ContentTaskUtils.waitForCondition(
+      () => content.document.body?.textContent,
+      "Waiting for the text"
+    );
+    return content.document.body.textContent;
+  });
+  Assert.equal(text, "21.5°C", "Widget text");
+  BrowserTestUtils.removeTab(tab);
+});
+
+add_task(async function test_an_uninstalled_widget_leaves_new_tab() {
+  let removed = await installGeneratedWidget({ name: "Removed" });
+  let kept = await installGeneratedWidget({ name: "Kept" });
+  await TestUtils.waitForCondition(
+    () => widgetOrder().includes(removed) && widgetOrder().includes(kept),
+    "New widgets ordered"
+  );
+  let others = widgetOrder().filter(id => id != removed && id != kept);
+  Services.prefs.setStringPref(
+    ORDER_PREF,
+    [removed, kept, ...others].join(",")
+  );
+  WidgetManager.getWidgetByID(removed).enabled = true;
+  let widget = WidgetManager.getWidgetByID(kept);
+  widget.enabled = true;
+  widget.size = "medium";
+
+  let tab = await openNewTab();
+  // Uninstalling a widget while its frame still loads in the extension
+  // process leaks that frame's docShell (bug 2098961), so wait for both
+  // frames to load.
+  let srcs = [removed, kept].map(id => WidgetManager.getWidgetByID(id).src);
+  await TestUtils.waitForCondition(() => {
+    let loaded = tab.linkedBrowser.browsingContext
+      .getAllBrowsingContextsInSubtree()
+      .map(bc => bc.currentWindowGlobal?.documentURI?.spec);
+    return srcs.every(src => loaded.includes(src));
+  }, "Waiting for both widget frames to load");
+
+  await GeneratedWidgetsProvider.uninstall(removed);
+  await TestUtils.waitForCondition(
+    () => !widgetOrder().includes(removed),
+    "Removed from the order"
+  );
+  Assert.deepEqual(widgetOrder(), [kept, ...others], "Order pref");
+
+  await BrowserTestUtils.reloadTab(tab);
+  await SpecialPowers.spawn(
+    tab.linkedBrowser,
+    [removed, kept],
+    async (removedId, keptId) => {
+      let card = await ContentTaskUtils.waitForCondition(
+        () =>
+          content.document.querySelector(`moz-widget[widget-id="${keptId}"]`),
+        "Waiting for the kept card"
+      );
+      Assert.ok(
+        !content.document.querySelector(`[data-widget-id="${removedId}"]`),
+        "Card removed"
+      );
+      Assert.equal(
+        content.document.querySelector("#widgets-container [data-widget-id]")
+          .dataset.widgetId,
+        keptId,
+        "Order kept"
+      );
+      // moz-widget.mjs loads after the card renders, so wait for the it to be
+      // defined.
+      await content.customElements.whenDefined("moz-widget");
+      Assert.equal(card.wrappedJSObject.size, "medium", "Size kept");
+    }
+  );
+  BrowserTestUtils.removeTab(tab);
+});
+
+add_task(async function test_a_never_enabled_widget_leaves_the_order() {
+  let id = await installGeneratedWidget({ name: "Never enabled" });
+  await TestUtils.waitForCondition(
+    () => widgetOrder().includes(id),
+    "New widget ordered"
+  );
+  ok(!WidgetManager.getWidgetByID(id).enabled, "Never enabled");
+
+  await GeneratedWidgetsProvider.uninstall(id);
+  await TestUtils.waitForCondition(
+    () => !widgetOrder().includes(id),
+    "Removed from the order"
+  );
 });

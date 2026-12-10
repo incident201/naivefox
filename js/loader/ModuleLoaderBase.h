@@ -405,6 +405,10 @@ class ModuleLoaderBase : public nsISupports {
   // Returns true if the module for given module key is already fetched.
   bool IsModuleFetched(const ModuleMapKey& key) const;
 
+  // Returns true if the module for the request's URL and module type is
+  // fetching or fetched.
+  bool ModuleMapContainsRequestURL(ModuleLoadRequest* aRequest) const;
+
   nsresult GetFetchedModuleURLs(nsTArray<nsCString>& aURLs);
 
   // Override the module loader with given loader until ResetOverride is called.
@@ -457,6 +461,11 @@ class ModuleLoaderBase : public nsISupports {
                                      JS::ColumnNumberOneOrigin aColumnNumber);
   static bool FinishLoadingImportedModule(JSContext* aCx,
                                           ModuleLoadRequest* aRequest);
+  static bool FinishLoadingImportedModuleFailed(JSContext* aCx,
+                                                Handle<Value> aPayload,
+                                                Handle<Value> aError);
+  static bool FinishLoadingImportedModuleFailedWithPendingException(
+      JSContext* aCx, Handle<Value> aPayload);
 
   static bool HostPopulateImportMeta(JSContext* aCx,
                                      Handle<JSObject*> aModuleRecord,

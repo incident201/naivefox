@@ -59,8 +59,11 @@ with Files("**"):
     BUG_COMPONENT = ("Firefox", "General")
     SCHEDULES.exclusive = ["linux", "macosx", "windows", "firefox"]
 
-with Files("docs/**"):
+with Files("**/docs/**"):
     SCHEDULES.exclusive = ["docs"]
+
+with Files("**/gtest/**"):
+    SCHEDULES.exclusive = ["gtest"]
 
 with Files("*.mk"):
     BUG_COMPONENT = ("Firefox Build System", "General")
@@ -82,6 +85,12 @@ with Files("confvars.sh"):
 
 with Files("LICENSE"):
     BUG_COMPONENT = ("Firefox Build System", "General")
+
+with Files("AGENTS.md"):
+    BUG_COMPONENT = ("Developer Infrastructure", "AI for Development")
+
+with Files("CLAUDE.md"):
+    BUG_COMPONENT = ("Developer Infrastructure", "AI for Development")
 
 with Files("branding/**"):
     BUG_COMPONENT = ("Firefox", "General")

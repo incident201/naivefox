@@ -3674,7 +3674,8 @@ MDefinition* MBigIntMod::foldsTo(TempAllocator& alloc) {
   if (lhs()->isBigIntMul() && lhs()->hasOneDefUse()) {
     MBigIntMul* mul = lhs()->toBigIntMul();
     auto* mulMod = MBigIntMulMod::New(alloc, mul->lhs(), mul->rhs(), rhs());
-    if (resumePoint()) {
+    if (mulMod->isEffectful()) {
+      MOZ_ASSERT(resumePoint());
       mulMod->stealResumePoint(this);
     }
     return mulMod;
@@ -6777,6 +6778,12 @@ MDefinition::AliasType MLoadFixedSlotAndUnbox::mightAlias(
   return AliasType::MayAlias;
 }
 
+HashNumber MLoadFixedSlotAndUnbox::valueHash() const {
+  HashNumber hash = MUnaryInstruction::valueHash();
+  hash = addU32ToHash(hash, slot());
+  return hash;
+}
+
 MDefinition* MLoadFixedSlotAndUnbox::foldsTo(TempAllocator& alloc) {
   if (MDefinition* def = foldsToStore(alloc)) {
     return def;
@@ -6814,6 +6821,12 @@ MDefinition* MLoadDynamicSlot::foldsTo(TempAllocator& alloc) {
   }
 
   return this;
+}
+
+HashNumber MLoadDynamicSlotAndUnbox::valueHash() const {
+  HashNumber hash = MUnaryInstruction::valueHash();
+  hash = addU32ToHash(hash, slot());
+  return hash;
 }
 
 #ifdef JS_JITSPEW

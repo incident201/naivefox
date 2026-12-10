@@ -143,8 +143,20 @@ void MacroAssembler::move32ZeroExtendToPtr(Register src, Register dest) {
 // ===============================================================
 // Load instructions
 
+void MacroAssembler::load8SignExtendToPtr(const Address& src, Register dest) {
+  load8SignExtend(src, dest);
+}
+
+void MacroAssembler::load16SignExtendToPtr(const Address& src, Register dest) {
+  load16SignExtend(src, dest);
+}
+
 void MacroAssembler::load32SignExtendToPtr(const Address& src, Register dest) {
   load32(src, dest);
+}
+
+void MacroAssembler::load32ZeroExtendToPtr(const Address& src, Register dest) {
+  ma_ld_wu(dest, src);
 }
 
 void MacroAssembler::loadAbiReturnAddress(Register dest) { movePtr(ra, dest); }
@@ -296,6 +308,14 @@ void MacroAssembler::xor32(const Address& src, Register dest) {
 
 void MacroAssembler::nor32(Imm32 imm, Register src, Register dest) {
   ma_nor(dest, src, imm);
+}
+
+void MacroAssembler::andNot32(Register lhs, Register rhs, Register dest) {
+  as_andn(dest, lhs, rhs);
+}
+
+void MacroAssembler::andNot64(Register64 lhs, Register64 rhs, Register64 dest) {
+  as_andn(dest.reg, lhs.reg, rhs.reg);
 }
 
 // ===============================================================
@@ -2486,18 +2506,14 @@ void MacroAssembler::fallibleUnboxPtr(const ValueOperand& src, Register dest,
                                       JSValueType type, Label* fail) {
   MOZ_ASSERT(type == JSVAL_TYPE_OBJECT || type == JSVAL_TYPE_STRING ||
              type == JSVAL_TYPE_SYMBOL || type == JSVAL_TYPE_BIGINT);
-  // dest := src XOR mask
-  // scratch := dest >> JSVAL_TAG_SHIFT
-  // fail if scratch != 0
-  //
   // Note: src and dest can be the same register
   UseScratchRegisterScope temps(asMasm());
   Register scratch = temps.Acquire();
   MOZ_ASSERT(src.valueReg() != scratch);
-  mov(ImmShiftedTag(type), scratch);
-  as_xor(dest, src.valueReg(), scratch);
-  as_srli_d(scratch, dest, JSVAL_TAG_SHIFT);
-  ma_b(scratch, Imm32(0), fail, Assembler::NotEqual);
+  splitSignExtTag(src.valueReg(), scratch);
+  ma_b(scratch, ImmTagSignExt(JSVAL_TYPE_TO_TAG(type)), fail,
+       Assembler::NotEqual);
+  as_bstrpick_d(dest, src.valueReg(), JSVAL_TAG_SHIFT - 1, 0);
 }
 
 void MacroAssembler::fallibleUnboxPtr(const Address& src, Register dest,

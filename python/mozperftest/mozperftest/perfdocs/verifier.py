@@ -80,9 +80,9 @@ CONFIG_SCHEMA = {
 
 class Verifier:
     """
-    Verifier is used for validating the perfdocs folders/tree. In the future,
-    the generator will make use of this class to obtain a validated set of
-    descriptions that can be used to build up a document.
+    Verifier is used for validating the perfdocs folders/tree. The generator
+    makes use of this class to obtain a validated set of descriptions that can
+    be used to build up a document.
     """
 
     def __init__(self, workspace_dir, taskgraph=None):
@@ -100,7 +100,7 @@ class Verifier:
         self, target_test_name, test_name, suite="", global_descriptions={}
     ):
         """Determine if a target name (from a YAML) matches with a test."""
-        tb = os.path.basename(target_test_name)
+        tb = pathlib.Path(target_test_name).name
         tb = re.sub(r"\..*", "", tb)
         test_name = re.sub(r"\..*", "", test_name)
         if test_name == tb:
@@ -167,7 +167,7 @@ class Verifier:
         test_to_manifest = {}
         for test_name, test_info in test_list.items():
             manifest_path = test_info.get("path", test_info.get("manifest", ""))
-            tb = os.path.basename(manifest_path)
+            tb = pathlib.Path(manifest_path).name
             tb = re.sub(r"\..*", "", tb)
             if (
                 stests.get(tb, None) is not None
@@ -302,7 +302,7 @@ class Verifier:
         """
         Cross-validate the tests found in the manifests and the YAML
         test definitions. This function doesn't return a valid flag. Instead,
-        the StructDocLogger.VALIDATION_LOG is used to determine validity.
+        PerfDocLogger.FAILED is used to determine validity.
 
         The validation proceeds as follows:
             1. Check that all tests/suites in the YAML exist in the manifests.
@@ -507,10 +507,9 @@ class Verifier:
 
     def validate_tree(self):
         """
-        Validate the `perfdocs` directory that was found.
-        Returns True if it is good, false otherwise.
-
-        :return bool: True/False => Passed/Failed Validation
+        Validate the `perfdocs` directory that was found. Issues are logged
+        as PerfDocLogger warnings, and an exception is raised if no valid
+        directory is found.
         """
         found_good = 0
 

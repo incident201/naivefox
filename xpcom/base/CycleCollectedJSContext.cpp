@@ -200,12 +200,7 @@ static const JSClass sSchedulingStateClass = {"SchedulingStateWrapper",
 
 bool CycleCollectedJSContext::getHostDefinedGlobal(
     JSContext* aCx, JS::MutableHandle<JSObject*> out) const {
-  nsIGlobalObject* global = mozilla::dom::GetIncumbentGlobal();
-  if (!global) {
-    return true;
-  }
-
-  out.set(global->GetGlobalJSObject());
+  out.set(mozilla::dom::GetIncumbentGlobalJSObject(aCx));
   return true;
 }
 
@@ -1028,7 +1023,7 @@ void RunJSMicroTask(JSContext* aCx, CycleCollectedJSContext* aCCJS,
       mozilla::Maybe<AutoHandlingUserInputStatePusher> userInputStateSwitcher;
       // A new scope is used to make sure the UserInputState is reset before
       // potentially draining more microtasks.
-      if (NS_IsMainThread()) {
+      if (isMainThread) {
         bool propagate = ShouldPropagateUserInputEventHandlingState(aMicroTask);
         userInputStateSwitcher.emplace(propagate);
       }
@@ -1136,7 +1131,7 @@ void RunJSMicroTask(JSContext* aCx, CycleCollectedJSContext* aCCJS,
       }
 
       mozilla::Maybe<AutoHandlingUserInputStatePusher> userInputStateSwitcher;
-      if (NS_IsMainThread()) {
+      if (isMainThread) {
         bool propagate = ShouldPropagateUserInputEventHandlingState(aMicroTask);
         userInputStateSwitcher.emplace(propagate);
       }

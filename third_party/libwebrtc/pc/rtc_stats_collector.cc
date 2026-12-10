@@ -398,7 +398,8 @@ void SetInboundRTPStreamStatsFromMediaReceiverInfo(
     const MediaReceiverInfo& media_receiver_info,
     RTCInboundRtpStreamStats* inbound_stats) {
   RTC_DCHECK(inbound_stats);
-  inbound_stats->ssrc = media_receiver_info.ssrc();
+  RTC_DCHECK(media_receiver_info.connected());
+  inbound_stats->ssrc = *media_receiver_info.ssrc();
   inbound_stats->packets_received =
       static_cast<uint32_t>(media_receiver_info.packets_received);
   inbound_stats->packets_received_with_ect1 =
@@ -468,7 +469,7 @@ std::unique_ptr<RTCInboundRtpStreamStats> CreateInboundAudioStreamStats(
     RTCStatsReport* report) {
   auto inbound_audio = std::make_unique<RTCInboundRtpStreamStats>(
       /*id=*/RTCInboundRtpStreamStatsIDFromSSRC(transport_id, MediaType::AUDIO,
-                                                voice_receiver_info.ssrc()),
+                                                *voice_receiver_info.ssrc()),
       timestamp);
   SetInboundRTPStreamStatsFromMediaReceiverInfo(voice_receiver_info,
                                                 inbound_audio.get());
@@ -568,14 +569,15 @@ CreateRemoteOutboundMediaStreamStats(
   RTC_DCHECK_GT(media_receiver_info.sender_reports_reports_count, 0);
 
   // Create.
+  RTC_DCHECK(media_receiver_info.connected());
   auto stats = std::make_unique<RTCRemoteOutboundRtpStreamStats>(
       /*id=*/RTCRemoteOutboundRTPStreamStatsIDFromSSRC(
-          media_type, media_receiver_info.ssrc()),
+          media_type, *media_receiver_info.ssrc()),
       *last_sender_report_timestamp);
 
   // Populate.
   // - RTCRtpStreamStats.
-  stats->ssrc = media_receiver_info.ssrc();
+  stats->ssrc = *media_receiver_info.ssrc();
   stats->kind = MediaTypeToString(media_type);
   stats->transport_id = transport_id;
   if (inbound_audio_stats.codec_id.has_value()) {
@@ -615,7 +617,7 @@ CreateInboundRTPStreamStatsFromVideoReceiverInfo(
     RTCStatsReport* report) {
   auto inbound_video = std::make_unique<RTCInboundRtpStreamStats>(
       RTCInboundRtpStreamStatsIDFromSSRC(transport_id, MediaType::VIDEO,
-                                         video_receiver_info.ssrc()),
+                                         *video_receiver_info.ssrc()),
       timestamp);
   SetInboundRTPStreamStatsFromMediaReceiverInfo(video_receiver_info,
                                                 inbound_video.get());
@@ -735,7 +737,8 @@ void SetOutboundRTPStreamStatsFromMediaSenderInfo(
     const MediaSenderInfo& media_sender_info,
     RTCOutboundRtpStreamStats* outbound_stats) {
   RTC_DCHECK(outbound_stats);
-  outbound_stats->ssrc = media_sender_info.ssrc();
+  RTC_DCHECK(media_sender_info.connected());
+  outbound_stats->ssrc = *media_sender_info.ssrc();
   outbound_stats->packets_sent =
       static_cast<uint32_t>(media_sender_info.packets_sent);
   outbound_stats->total_packet_send_delay =
@@ -766,7 +769,7 @@ CreateOutboundRTPStreamStatsFromVoiceSenderInfo(
     RTCStatsReport* report) {
   auto outbound_audio = std::make_unique<RTCOutboundRtpStreamStats>(
       RTCOutboundRtpStreamStatsIDFromSSRC(transport_id, MediaType::AUDIO,
-                                          voice_sender_info.ssrc()),
+                                          *voice_sender_info.ssrc()),
       timestamp);
   SetOutboundRTPStreamStatsFromMediaSenderInfo(voice_sender_info,
                                                outbound_audio.get());
@@ -801,7 +804,7 @@ CreateOutboundRTPStreamStatsFromVideoSenderInfo(
     RTCStatsReport* report) {
   auto outbound_video = std::make_unique<RTCOutboundRtpStreamStats>(
       RTCOutboundRtpStreamStatsIDFromSSRC(transport_id, MediaType::VIDEO,
-                                          video_sender_info.ssrc()),
+                                          *video_sender_info.ssrc()),
       timestamp);
   SetOutboundRTPStreamStatsFromMediaSenderInfo(video_sender_info,
                                                outbound_video.get());
@@ -891,7 +894,7 @@ CreateOutboundRTPStreamStatsFromVideoSenderInfo(
   for (const auto& ssrc_group : video_sender_info.ssrc_groups) {
     if (ssrc_group.semantics == kFidSsrcGroupSemantics &&
         ssrc_group.ssrcs.size() == 2 &&
-        video_sender_info.ssrc() == ssrc_group.ssrcs[0]) {
+        *video_sender_info.ssrc() == ssrc_group.ssrcs[0]) {
       outbound_video->rtx_ssrc = ssrc_group.ssrcs[1];
     }
   }
@@ -1121,16 +1124,30 @@ void AddChannelStats(StatsMap& stats_map, typename StatsMap::key_type channel) {
 }  // namespace
 
 scoped_refptr<RTCStatsReport> RTCStatsCollector::CreateReportFilteredBySelector(
-    bool filter_by_sender_selector,
+    bool is_unified_plan,
+    const std::optional<std::string>& mid,
     scoped_refptr<const RTCStatsReport> report,
     scoped_refptr<RtpSenderInternal> sender_selector,
     scoped_refptr<RtpReceiverInternal> receiver_selector) {
-  RTC_DCHECK_RUN_ON(signaling_thread_);
   std::vector<std::string> rtpstream_ids;
-  if (filter_by_sender_selector) {
-    // Filter mode: RTCStatsCollector::RequestInfo::kSenderSelector
+  if (is_unified_plan) {
+    if (mid.has_value()) {
+      auto add_by_mid = [&](const auto& rtp_stream_stats) {
+        for (const auto* rtp_stream : rtp_stream_stats) {
+          if (rtp_stream->mid == mid) {
+            rtpstream_ids.push_back(rtp_stream->id());
+          }
+        }
+      };
+      if (sender_selector) {
+        add_by_mid(report->GetStatsOfType<RTCOutboundRtpStreamStats>());
+      } else if (receiver_selector) {
+        add_by_mid(report->GetStatsOfType<RTCInboundRtpStreamStats>());
+      }
+    }
+  } else {
+    // TODO: bugs.webrtc.org/467984837 - Remove when Plan B is removed.
     if (sender_selector) {
-      // Find outbound-rtp(s) of the sender using ssrc lookup.
       RtpParameters parameters =
           sender_selector->GetParametersInternal(/*with_all_layers=*/false);
       std::vector<RtpEncodingParameters>& encodings = parameters.encodings;
@@ -1146,11 +1163,7 @@ scoped_refptr<RTCStatsReport> RTCStatsCollector::CreateReportFilteredBySelector(
           rtpstream_ids.push_back(outbound_rtp->id());
         }
       }
-    }
-  } else {
-    // Filter mode: RTCStatsCollector::RequestInfo::kReceiverSelector
-    if (receiver_selector) {
-      // Find the inbound-rtp of the receiver using ssrc lookup.
+    } else if (receiver_selector) {
       std::optional<uint32_t> ssrc = receiver_selector->ssrc_s();
       if (ssrc.has_value()) {
         for (const auto* inbound_rtp :
@@ -1163,8 +1176,6 @@ scoped_refptr<RTCStatsReport> RTCStatsCollector::CreateReportFilteredBySelector(
       }
     }
   }
-  if (rtpstream_ids.empty())
-    return RTCStatsReport::Create(report->timestamp());
   return TakeReferencedStats(report->Copy(), rtpstream_ids);
 }
 
@@ -1232,27 +1243,25 @@ RTCStatsCollector::RTCStatsCollector(PeerConnectionInternal* pc,
       stats_timestamp_with_environment_clock_(
           pc->GetConfiguration().stats_timestamp_with_environment_clock()),
       signaling_thread_(pc->signaling_thread()),
-      worker_thread_(pc->worker_thread()),
       network_thread_(pc->network_thread()),
       cache_timestamp_us_(0),
       cache_lifetime_us_(cache_lifetime_us),
       signaling_safety_(
           PendingTaskSafetyFlag::CreateAttachedToTaskQueue(/*alive=*/true,
                                                            signaling_thread_)),
-      worker_safety_(
-          PendingTaskSafetyFlag::CreateAttachedToTaskQueue(/*alive=*/true,
-                                                           worker_thread_)),
       network_safety_(
           PendingTaskSafetyFlag::CreateAttachedToTaskQueue(/*alive=*/true,
                                                            network_thread_)) {
   RTC_DCHECK(pc_);
   RTC_DCHECK(signaling_thread_);
-  RTC_DCHECK(worker_thread_);
   RTC_DCHECK(network_thread_);
   RTC_DCHECK_GE(cache_lifetime_us_, 0);
 }
 
-RTCStatsCollector::~RTCStatsCollector() = default;
+RTCStatsCollector::~RTCStatsCollector() {
+  RTC_DCHECK_RUN_ON(signaling_thread_);
+  signaling_safety_->SetNotAlive();
+}
 
 void RTCStatsCollector::GetStatsReport(
     scoped_refptr<RTCStatsCollectorCallback> callback) {
@@ -1272,41 +1281,35 @@ void RTCStatsCollector::GetStatsReport(
 }
 
 /*
-[Signaling Thread]        [Worker Thread]          [Network Thread]
-       |                         |                        |
-GetStatsReport                   |                        |
-       |                         |                        |
-GetStatsReportInternal           |                        |
-       |                         |                        |
-PrepareTransceiverStatsInfos-    |                        |
-  AndCallStats_s_w               |                        |
-       |                         |                        |
-       |----- (Post Task) ------>|                        |
-       |                         |                        |
-       |                  Call::GetStats                  |
-       |              MediaChannel::GetStats              |
-       |                         |                        |
-       |<---- (Post Task) -------|                        |
-       |                         |                        |
-ProducePartialResultsOnSig       |                        |
-       |                         |                        |
-       |----------------------------- (Post Task) ------->|
-       |                         |                        |
-       |                         |       ProducePartialResultsOnNetworkThread
-       |                         |           GetTransportStatsByNames
-       |                         |           GetDataChannelStats
-       |                         |           PrepareTransportCertStats
-       |                         |                        |
-       |<---------------------------- (Post Task) --------|
-       |                         |                        |
-ProcessResultsFromNetworkThread  |                        |
- (ProduceCertificateStats_s)     |                        |
- (ProduceTransportStats_s)       |                        |
- (ProduceRTPStreamStats_s)       |                        |
-       |                         |                        |
-OnNetworkReportReady             |                        |
- (Deliver Callback)              |                        |
-       v                         v                        v
+[Signaling Thread]                       [Network Thread]
+       |                                        |
+GetStatsReport                                  |
+       |                                        |
+GetStatsReportInternal                          |
+       |                                        |
+PrepareTransceiverStatsInfos-                   |
+  AndCallStats_s_n                              |
+       |                                        |
+       |----------- (Post Task) --------------->|
+       |                                        |
+       |                          ProducePartialResultsOnNetworkThread
+       |                              Call::GetStats
+       |                              MediaChannel::GetStats
+       |                              GetTransportStatsByNames
+       |                              GetDataChannelStats
+       |                              PrepareTransportCertStats
+       |                                        |
+       |<---------- (Post Task) ----------------|
+       |                                        |
+ProducePartialResultsOnSignalingThread          |
+ProcessResultsFromNetworkThread                 |
+ (ProduceCertificateStats_s)                    |
+ (ProduceTransportStats_s)                      |
+ (ProduceRTPStreamStats_s)                      |
+       |                                        |
+OnNetworkReportReady                            |
+ (Deliver Callback)                             |
+       v                                        v
 */
 void RTCStatsCollector::GetStatsReportInternal(
     RTCStatsCollector::RequestInfo request) {
@@ -1316,6 +1319,24 @@ void RTCStatsCollector::GetStatsReportInternal(
     return;
   }
 
+  if (is_unified_plan_ &&
+      request.filter_mode() != RequestInfo::FilterMode::kAll) {
+    bool by_sender =
+        request.filter_mode() == RequestInfo::FilterMode::kSenderSelector;
+    std::optional<std::string> mid;
+    for (const auto& transceiver_proxy : pc_->GetTransceiversInternal()) {
+      RtpTransceiver* transceiver = transceiver_proxy->internal();
+      if (by_sender
+              ? transceiver->sender_internal() == request.sender_selector()
+              : transceiver->receiver_internal() ==
+                    request.receiver_selector()) {
+        mid = transceiver->mid();
+        break;
+      }
+    }
+    request.set_mid(std::move(mid));
+  }
+
   // "Now" using a monotonically increasing timer.
   int64_t cache_now_us = env_.clock().TimeInMicroseconds();
   if (cached_report_ &&
@@ -1323,10 +1344,11 @@ void RTCStatsCollector::GetStatsReportInternal(
     // We have a fresh cached report to deliver. Deliver asynchronously, since
     // the caller may not be expecting a synchronous callback, and it avoids
     // reentrancy problems.
-    signaling_thread_->PostTask(
-        SafeTask(signaling_safety_, [this, request = std::move(request),
-                                     report = cached_report_]() mutable {
-          DeliverReport(request, report);
+    signaling_thread_->PostTask(SafeTask(
+        signaling_safety_,
+        [is_unified_plan = is_unified_plan_, request = std::move(request),
+         report = cached_report_]() mutable {
+          DeliverReport(is_unified_plan, request, report);
         }));
     return;
   }
@@ -1356,53 +1378,28 @@ void RTCStatsCollector::GetStatsReportInternal(
   collection_context_ = std::make_unique<CollectionContext>(
       RTCStatsReport::Create(timestamp), cache_now_us);
 
-  // Prepare `transceiver_stats_infos` and `call_stats` for use in
-  // `ProducePartialResultsOnNetworkThread` and
-  // `ProducePartialResultsOnSignalingThread`.
-  auto worker_task = PrepareTransceiverStatsInfosAndCallStats_s_w();
+  // The transport names are owned by the signaling thread, so they are
+  // collected here rather than as part of the stats gathering task.
+  std::set<std::string> transport_names;
+  std::optional<std::string> sctp_transport_name = pc_->sctp_transport_name();
+  if (sctp_transport_name) {
+    transport_names.emplace(std::move(*sctp_transport_name));
+  }
 
-  auto signaling_task = [this](WorkerThreadResult worker_result) mutable {
-    RTC_DCHECK_RUN_ON(signaling_thread_);
-    // Create the initial `partial_report_` for the gathering operation.
-    ProducePartialResultsOnSignalingThread(
-        worker_result.results.transceiver_stats_infos,
-        worker_result.transceiver_references,
-        worker_result.results.audio_device_stats);
+  // Prepare the stats that require the media channels, and gather them on the
+  // network thread together with the transport stats.
+  auto gather_task =
+      PrepareTransceiverStatsInfosAndCallStats_s_n(transport_names);
 
-    Timestamp timestamp = collection_context_->partial_report->timestamp();
-    std::set<std::string> transport_names;
-    auto sctp_transport_name = pc_->sctp_transport_name();
-    if (sctp_transport_name) {
-      transport_names.emplace(std::move(*sctp_transport_name));
-    }
-
-    for (const auto& info : worker_result.results.transceiver_stats_infos) {
-      if (info.transport_name)
-        transport_names.insert(*info.transport_name);
-    }
-
-    network_thread_->PostTask(SafeTask(
-        network_safety_,
-        [this, transport_names = std::move(transport_names), timestamp,
-         signaling_flag = signaling_safety_,
-         results = std::move(worker_result.results)]() mutable {
-          ProducePartialResultsOnNetworkThread(
-              std::move(signaling_flag), timestamp, std::move(transport_names),
-              std::move(results));
-        }));
-  };
-
-  worker_thread_->PostTask(SafeTask(
-      worker_safety_, [this, worker_task = std::move(worker_task),
-                       signaling_task = std::move(signaling_task)]() mutable {
-        auto worker_result = std::move(worker_task)();
-        signaling_thread_->PostTask(
-            SafeTask(signaling_safety_,
-                     [signaling_task = std::move(signaling_task),
-                      worker_result = std::move(worker_result)]() mutable {
-                       signaling_task(std::move(worker_result));
-                     }));
-      }));
+  network_thread_->PostTask(
+      SafeTask(network_safety_,
+               [this, timestamp, transport_names = std::move(transport_names),
+                gather_task = std::move(gather_task),
+                signaling_flag = signaling_safety_]() mutable {
+                 ProducePartialResultsOnNetworkThread(
+                     std::move(signaling_flag), timestamp,
+                     std::move(transport_names), std::move(gather_task));
+               }));
 }
 
 void RTCStatsCollector::ClearCachedStatsReport() {
@@ -1418,11 +1415,9 @@ void RTCStatsCollector::ClearCachedStatsReport() {
 }
 
 void RTCStatsCollector::CancelPendingRequestAndGetShutdownTasks(
-    ScopedOperationsBatcher& network_tasks,
-    ScopedOperationsBatcher& worker_tasks) {
+    ScopedOperationsBatcher& network_tasks) {
   RTC_DCHECK_RUN_ON(signaling_thread_);
   signaling_safety_->SetNotAlive();
-  worker_tasks.Add([flag = worker_safety_]() { flag->SetNotAlive(); });
   network_tasks.Add([flag = network_safety_]() { flag->SetNotAlive(); });
 }
 
@@ -1458,11 +1453,13 @@ void RTCStatsCollector::ProducePartialResultsOnNetworkThread(
     scoped_refptr<PendingTaskSafetyFlag> signaling_safety,
     Timestamp timestamp,
     std::set<std::string> transport_names,
-    StatsGatheringResults results) {
+    absl::AnyInvocable<MediaStatsResult()> gather_task) {
   RTC_DCHECK_RUN_ON(network_thread_);
   TRACE_EVENT0("webrtc",
                "RTCStatsCollector::ProducePartialResultsOnNetworkThread");
   Thread::ScopedDisallowBlockingCalls no_blocking_calls;
+
+  MediaStatsResult media_stats = std::move(gather_task)();
 
   std::vector<DataChannelStats> data_channel_stats = pc_->GetDataChannelStats();
 
@@ -1476,15 +1473,22 @@ void RTCStatsCollector::ProducePartialResultsOnNetworkThread(
       [this, timestamp,
        transport_stats_by_name = std::move(transport_stats_by_name),
        transport_cert_stats = std::move(transport_cert_stats),
-       transceiver_stats_infos = std::move(results.transceiver_stats_infos),
-       call_stats = results.call_stats,
-       audio_device_stats = results.audio_device_stats,
+       media_stats = std::move(media_stats),
        data_channel_stats = std::move(data_channel_stats)]() mutable {
+        RTC_DCHECK_RUN_ON(signaling_thread_);
+        // Create the initial `partial_report` for the gathering operation.
+        ProducePartialResultsOnSignalingThread(
+            media_stats.results.transceiver_stats_infos,
+            media_stats.transceiver_references,
+            media_stats.results.audio_device_stats);
+
         auto network_report = RTCStatsReport::Create(timestamp);
         ProcessResultsFromNetworkThread(
             timestamp, std::move(transport_stats_by_name),
-            std::move(transport_cert_stats), std::move(transceiver_stats_infos),
-            call_stats, audio_device_stats, network_report.get());
+            std::move(transport_cert_stats),
+            std::move(media_stats.results.transceiver_stats_infos),
+            media_stats.results.call_stats,
+            media_stats.results.audio_device_stats, network_report.get());
         OnNetworkReportReady(std::move(network_report),
                              std::move(data_channel_stats));
       }));
@@ -1534,34 +1538,40 @@ void RTCStatsCollector::OnNetworkReportReady(
   TRACE_EVENT_INSTANT1("webrtc_stats", "webrtc_stats", TRACE_EVENT_SCOPE_GLOBAL,
                        "report", cached_report_->ToJson());
 
+  // Keep local references to `cached_report_` and `signaling_safety_` in case
+  // `OnStatsDelivered` destroys `this` (e.g. by releasing the last reference to
+  // the PeerConnection).
+  scoped_refptr<const RTCStatsReport> cached_report = cached_report_;
+  scoped_refptr<PendingTaskSafetyFlag> signaling_safety = signaling_safety_;
   // Clear `requests_` before the loop in case a callback adds a request.
   auto requests = std::move(requests_);
   for (const RequestInfo& request : requests) {
-    DeliverReport(request, cached_report_);
+    if (!signaling_safety->alive()) {
+      break;
+    }
+    DeliverReport(is_unified_plan_, request, cached_report);
   }
 }
 
 void RTCStatsCollector::DeliverReport(
+    bool is_unified_plan,
     const RequestInfo& request,
     const scoped_refptr<const RTCStatsReport>& report) {
-  RTC_DCHECK_RUN_ON(signaling_thread_);
   if (request.filter_mode() == RequestInfo::FilterMode::kAll) {
     request.callback()->OnStatsDelivered(report);
   } else {
-    bool filter_by_sender_selector;
     scoped_refptr<RtpSenderInternal> sender_selector;
     scoped_refptr<RtpReceiverInternal> receiver_selector;
     if (request.filter_mode() == RequestInfo::FilterMode::kSenderSelector) {
-      filter_by_sender_selector = true;
       sender_selector = request.sender_selector();
     } else {
       RTC_DCHECK(request.filter_mode() ==
                  RequestInfo::FilterMode::kReceiverSelector);
-      filter_by_sender_selector = false;
       receiver_selector = request.receiver_selector();
     }
-    request.callback()->OnStatsDelivered(CreateReportFilteredBySelector(
-        filter_by_sender_selector, report, sender_selector, receiver_selector));
+    request.callback()->OnStatsDelivered(
+        CreateReportFilteredBySelector(is_unified_plan, request.mid(), report,
+                                       sender_selector, receiver_selector));
   }
 }
 
@@ -1923,7 +1933,7 @@ void RTCStatsCollector::ProduceAudioRTPStreamStats_s(
     AppendCallStats(call_stats, *inbound_audio);
     // TODO(hta): This lookup should look for the sender, not the track.
     auto track_id = stats.track_media_info_map->GetReceiverTrackIdBySsrc(
-        voice_receiver_info.ssrc(), MediaType::AUDIO);
+        *voice_receiver_info.ssrc(), MediaType::AUDIO);
     if (track_id.has_value()) {
       inbound_audio->track_identifier = *track_id;
     }
@@ -2041,7 +2051,7 @@ void RTCStatsCollector::ProduceVideoRTPStreamStats_s(
             video_receiver_info, timestamp, report);
     AppendCallStats(call_stats, *inbound_video);
     auto track_id = stats.track_media_info_map->GetReceiverTrackIdBySsrc(
-        video_receiver_info.ssrc(), MediaType::VIDEO);
+        *video_receiver_info.ssrc(), MediaType::VIDEO);
     if (track_id.has_value()) {
       inbound_video->track_identifier = *track_id;
     }
@@ -2224,6 +2234,8 @@ void RTCStatsCollector::ProduceTransportStats_s(
         channel_transport_stats->srtp_cipher =
             SrtpCryptoSuiteToName(channel_stats.srtp_crypto_suite);
       }
+      channel_transport_stats->ccfb_messages_sent =
+          call_stats.ccfb_messages_sent;
       channel_transport_stats->ccfb_messages_received =
           call_stats.ccfb_messages_received;
       report->AddStats(std::move(channel_transport_stats));
@@ -2273,8 +2285,9 @@ RTCStatsCollector::PrepareTransportCertificateStats_n(
   return transport_cert_stats;
 }
 
-absl::AnyInvocable<RTCStatsCollector::WorkerThreadResult()>
-RTCStatsCollector::PrepareTransceiverStatsInfosAndCallStats_s_w() {
+absl::AnyInvocable<RTCStatsCollector::MediaStatsResult()>
+RTCStatsCollector::PrepareTransceiverStatsInfosAndCallStats_s_n(
+    std::set<std::string>& transport_names) {
   RTC_DCHECK_RUN_ON(signaling_thread_);
   RTC_DCHECK_DISALLOW_THREAD_BLOCKING_CALLS();
 
@@ -2292,6 +2305,10 @@ RTCStatsCollector::PrepareTransceiverStatsInfosAndCallStats_s_w() {
         .transport_name = transceiver->transport_name(),
         .current_direction = transceiver->current_direction(),
         .has_channel = transceiver->HasChannel()};
+
+    if (stats.transport_name) {
+      transport_names.insert(*stats.transport_name);
+    }
 
     TransceiverReferences refs{.transceiver =
                                    scoped_refptr<RtpTransceiver>(transceiver)};
@@ -2345,28 +2362,28 @@ RTCStatsCollector::PrepareTransceiverStatsInfosAndCallStats_s_w() {
   }
 
   // Embed the collected information into this lambda which will run on the
-  // worker thread. There, we'll call GetStats() on each media channel as well
+  // network thread. There, we'll call GetStats() on each media channel as well
   // as GetCallStats(). At the same time we construct the TrackMediaInfoMaps,
-  // which also needs info from the worker thread.
+  // which also needs info from the network thread.
   return [this, transceiver_stats_infos = std::move(transceiver_stats_infos),
           transceiver_references =
               std::move(transceiver_references)]() mutable {
     Thread::ScopedDisallowBlockingCalls no_blocking_calls;
 
-    WorkerThreadResult worker_result;
-    worker_result.results.transceiver_stats_infos =
+    MediaStatsResult media_stats;
+    media_stats.results.transceiver_stats_infos =
         std::move(transceiver_stats_infos);
-    worker_result.transceiver_references = std::move(transceiver_references);
+    media_stats.transceiver_references = std::move(transceiver_references);
 
     // Create the TrackMediaInfoMap for each transceiver stats object and keep
     // track of whether audio is played out.
     bool has_audio_receiver = false;
-    RTC_DCHECK_EQ(worker_result.results.transceiver_stats_infos.size(),
-                  worker_result.transceiver_references.size());
-    for (size_t i = 0; i < worker_result.results.transceiver_stats_infos.size();
+    RTC_DCHECK_EQ(media_stats.results.transceiver_stats_infos.size(),
+                  media_stats.transceiver_references.size());
+    for (size_t i = 0; i < media_stats.results.transceiver_stats_infos.size();
          ++i) {
-      auto& stats = worker_result.results.transceiver_stats_infos[i];
-      auto& refs = worker_result.transceiver_references[i];
+      auto& stats = media_stats.results.transceiver_stats_infos[i];
+      auto& refs = media_stats.transceiver_references[i];
       // The transceiver will still exist but in a stopped state after
       // pc.close().
       if (stats.current_direction == RtpTransceiverDirection::kStopped) {
@@ -2424,10 +2441,10 @@ RTCStatsCollector::PrepareTransceiverStatsInfosAndCallStats_s_w() {
       }
     }
 
-    worker_result.results.call_stats = pc_->GetCallStats();
-    worker_result.results.audio_device_stats =
+    media_stats.results.call_stats = pc_->GetCallStats();
+    media_stats.results.audio_device_stats =
         has_audio_receiver ? pc_->GetAudioDeviceStats() : std::nullopt;
-    return worker_result;
+    return media_stats;
   };
 }
 

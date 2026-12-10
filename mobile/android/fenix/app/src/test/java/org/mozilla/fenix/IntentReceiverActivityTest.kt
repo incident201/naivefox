@@ -20,7 +20,6 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.spyk
 import io.mockk.verify
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlinx.coroutines.test.runTest
 import mozilla.components.feature.intent.processing.IntentProcessor
@@ -375,7 +374,9 @@ class IntentReceiverActivityTest {
         val snapshot = SyncAuth.pairingLinkOpened.testGetValue()
 
         assertEquals(1, snapshot?.size)
-        assertEquals("false", snapshot?.single()?.extra?.get("campaign_attributed"))
+        val event = snapshot?.single()
+        assertEquals("false", event?.extra?.get("campaign_attributed"))
+        assertEquals("intent", event?.extra?.get("entrypoint"))
     }
 
     @Test
@@ -400,23 +401,6 @@ class IntentReceiverActivityTest {
             assertNull(Events.openedLink.testGetValue())
             coVerify(exactly = 0) { intentProcessors.intentProcessor.process(any()) }
             coVerify(exactly = 0) { intentProcessors.customTabIntentProcessor.process(any()) }
-        }
-
-    @Test
-    fun `GIVEN a pairing link with a query WHEN processing the intent THEN the embed parameter is appended after the existing query`() =
-        runTest {
-            val url = "https://accounts.firefox.com/pair?test=value#channel_id=test_id&channel_key=test_key&v=2"
-            val intent = Intent(Intent.ACTION_VIEW, url.toUri())
-
-            val activity = Robolectric.buildActivity(IntentReceiverActivity::class.java, intent).get()
-            attachMocks(activity)
-            activity.processIntent(intent)
-
-            val actualIntent = shadowOf(activity).peekNextStartedActivity()
-            assertEquals(
-                "https://accounts.firefox.com/pair?test=value&embed=customtab#channel_id=test_id&channel_key=test_key&v=2",
-                actualIntent.dataString,
-            )
         }
 
     @Test
@@ -546,85 +530,6 @@ class IntentReceiverActivityTest {
             coVerify { intentProcessors.intentProcessor.process(any()) }
         }
 
-    @Test
-    fun `WHEN the uri is on the given fxaServerUrl THEN isFxaPairingLink returns true`() {
-        assertTrue(isFxaPairingLink("$FXA_SERVER_URL$PAIRING_PATH_WITH_CHANNEL".toUri(), FXA_SERVER_URL))
-    }
-
-    @Test
-    fun `WHEN the uri is on a different server to fxaServerUrl THEN isFxaPairingLink returns false`() {
-        assertFalse(
-            isFxaPairingLink("https://accounts.stage.mozaws.net$PAIRING_PATH_WITH_CHANNEL".toUri(), FXA_SERVER_URL)
-        )
-        assertFalse(
-            isFxaPairingLink(
-                "https://accounts.firefox.com.example.com$PAIRING_PATH_WITH_CHANNEL".toUri(),
-                FXA_SERVER_URL,
-            )
-        )
-    }
-
-    @Test
-    fun `WHEN fxaServerUrl has a trailing slash THEN isFxaPairingLink still returns true`() {
-        assertTrue(isFxaPairingLink("$FXA_SERVER_URL$PAIRING_PATH_WITH_CHANNEL".toUri(), "$FXA_SERVER_URL/"))
-    }
-
-    @Test
-    fun `WHEN the uri host differs from fxaServerUrl only in case THEN isFxaPairingLink returns true`() {
-        assertTrue(
-            isFxaPairingLink(
-                "https://Accounts.Firefox.com/pair#channel_id=test_id&channel_key=test_key&v=2".toUri(),
-                FXA_SERVER_URL,
-            )
-        )
-    }
-
-    @Test
-    fun `WHEN the uri scheme differs from fxaServerUrl only in case THEN isFxaPairingLink returns true`() {
-        assertTrue(isFxaPairingLink("HTTPS://accounts.firefox.com/pair".toUri(), FXA_SERVER_URL))
-    }
-
-    @Test
-    fun `WHEN the uri has query parameters THEN isFxaPairingLink returns true`() {
-        assertTrue(isFxaPairingLink("https://accounts.firefox.com/pair?test=value".toUri(), FXA_SERVER_URL))
-    }
-
-    @Test
-    fun `WHEN the uri port differs from fxaServerUrl THEN isFxaPairingLink returns false`() {
-        assertFalse(isFxaPairingLink("https://accounts.firefox.com:8443/pair".toUri(), FXA_SERVER_URL))
-    }
-
-    @Test
-    fun `WHEN the uri or fxaServerUrl spells out the default port THEN isFxaPairingLink returns true`() {
-        assertTrue(isFxaPairingLink("https://accounts.firefox.com:443/pair".toUri(), FXA_SERVER_URL))
-        assertTrue(isFxaPairingLink("https://accounts.firefox.com/pair".toUri(), "$FXA_SERVER_URL:443"))
-    }
-
-    @Test
-    fun `WHEN the uri has no host THEN isFxaPairingLink returns false`() {
-        assertFalse(isFxaPairingLink("/pair".toUri(), FXA_SERVER_URL))
-    }
-
-    @Test
-    fun `WHEN the uri scheme differs from fxaServerUrl THEN isFxaPairingLink returns false`() {
-        assertFalse(
-            isFxaPairingLink(
-                "http://accounts.firefox.com/pair#channel_id=test_id&channel_key=test_key&v=2".toUri(),
-                FXA_SERVER_URL,
-            )
-        )
-    }
-
-    @Test
-    fun `WHEN the uri path is not exactly the pairing path THEN isFxaPairingLink returns false`() {
-        assertFalse(isFxaPairingLink("https://accounts.firefox.com".toUri(), FXA_SERVER_URL))
-        assertFalse(isFxaPairingLink("https://accounts.firefox.com/pair/supp".toUri(), FXA_SERVER_URL))
-        assertFalse(isFxaPairingLink("https://accounts.firefox.com/pairing".toUri(), FXA_SERVER_URL))
-        assertFalse(isFxaPairingLink("https://accounts.firefox.com/pair/".toUri(), FXA_SERVER_URL))
-        assertFalse(isFxaPairingLink("https://accounts.firefox.com/Pair".toUri(), FXA_SERVER_URL))
-        assertFalse(isFxaPairingLink("https://accounts.firefox.com/signin".toUri(), FXA_SERVER_URL))
-    }
-
     private fun attachMocks(activity: Activity) {
         every { activity.components.settings } returns settings
         every { activity.components.analytics } returns mockk(relaxed = true)
@@ -638,10 +543,5 @@ class IntentReceiverActivityTest {
         return mockk {
             coEvery { process(any()) } returns false
         }
-    }
-
-    companion object {
-        private const val FXA_SERVER_URL = "https://accounts.firefox.com"
-        private const val PAIRING_PATH_WITH_CHANNEL = "/pair#channel_id=test_id&channel_key=test_key&v=2"
     }
 }

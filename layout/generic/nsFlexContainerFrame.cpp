@@ -664,12 +664,11 @@ class nsFlexContainerFrame::FlexItem final {
         mMainMaxSize == NS_UNCONSTRAINEDSIZE || mMainMaxSize >= aNewMinSize,
         "Should only use this function for resolving min-size:auto, "
         "and main max-size should be an upper-bound for resolved val");
-    MOZ_ASSERT(
-        mNeedsMinSizeAutoResolution &&
-            (mMainMinSize == 0 || mFrame->IsThemed(mFrame->StyleDisplay())),
-        "Should only use this function for resolving min-size:auto, "
-        "so we shouldn't already have a nonzero min-size established "
-        "(unless it's a themed-widget-imposed minimum size)");
+    MOZ_ASSERT(mNeedsMinSizeAutoResolution &&
+                   (mMainMinSize == 0 || mFrame->IsThemed()),
+               "Should only use this function for resolving min-size:auto, "
+               "so we shouldn't already have a nonzero min-size established "
+               "(unless it's a themed-widget-imposed minimum size)");
 
     if (aNewMinSize > mMainMinSize) {
       mMainMinSize = aNewMinSize;
@@ -5741,7 +5740,8 @@ std::tuple<nscoord, nsReflowStatus> nsFlexContainerFrame::ReflowChildren(
       // the outer loop.
       Maybe<nscoord> frameBPosBeforePerItemShift;
 
-      if (item.Frame()->GetPrevInFlow()) {
+      const bool itemIsFirstInFlow = !item.Frame()->GetPrevInFlow();
+      if (!itemIsFirstInFlow) {
         // The item is a continuation. Lay it out at the beginning of the
         // available space.
         framePos.B(flexWM) = 0;
@@ -5823,7 +5823,7 @@ std::tuple<nscoord, nsReflowStatus> nsFlexContainerFrame::ReflowChildren(
       // our next-in-flow -- i.e. if there was a forced break before it, or its
       // position is beyond the available space's block-end.
       bool itemInPushedItems = false;
-      if (shouldPushRemainingItems) {
+      if (shouldPushRemainingItems && itemIsFirstInFlow) {
         FLEX_ITEM_LOG(
             item.Frame(),
             "[frag] Item needed to be pushed to container's next-in-flow due "
@@ -5872,7 +5872,7 @@ std::tuple<nscoord, nsReflowStatus> nsFlexContainerFrame::ReflowChildren(
               lineHasBreakBefore = true;
             } else if (isSingleLine) {
               if (&item == startmostItem) {
-                if (!GetPrevInFlow() && !aReflowInput.mFlags.mIsTopOfPage) {
+                if (CanBreakBefore(aReflowInput)) {
                   // If we are first-in-flow and not at top-of-page, early
                   // return here to propagate forced break-before from the
                   // startmost item to the flex container.
@@ -5892,7 +5892,7 @@ std::tuple<nscoord, nsReflowStatus> nsFlexContainerFrame::ReflowChildren(
         }
 
         const bool shouldPushItem = [&]() {
-          if (shouldPushRemainingItems) {
+          if (shouldPushRemainingItems && itemIsFirstInFlow) {
             return true;
           }
           if (availableBSizeForItem == NS_UNCONSTRAINEDSIZE) {
@@ -5931,7 +5931,8 @@ std::tuple<nscoord, nsReflowStatus> nsFlexContainerFrame::ReflowChildren(
 
         if (shouldHonorForcedBreaks) {
           const bool itemHasBreakAfter =
-              item.Frame()->ShouldBreakAfter(aReflowInput.mBreakType) ||
+              (!childStatus.IsIncomplete() &&
+               item.Frame()->ShouldBreakAfter(aReflowInput.mBreakType)) ||
               childStatus.IsInlineBreakAfter();
           if (itemHasBreakAfter) {
             if (aAxisTracker.IsRowOriented()) {
@@ -6042,7 +6043,7 @@ std::tuple<nscoord, nsReflowStatus> nsFlexContainerFrame::ReflowChildren(
       // Propagate forced break values from the flex items to its flex line.
       if (lineHasBreakBefore) {
         if (&line == &startmostLine) {
-          if (!GetPrevInFlow() && !aReflowInput.mFlags.mIsTopOfPage) {
+          if (CanBreakBefore(aReflowInput)) {
             // If we are first-in-flow and not at top-of-page, early return here
             // to propagate forced break-before from the startmost line to the
             // flex container.
@@ -6052,8 +6053,11 @@ std::tuple<nscoord, nsReflowStatus> nsFlexContainerFrame::ReflowChildren(
           }
         } else {
           // Current non-startmost line has forced break-before, so push all the
-          // items in this line.
+          // non-continuation items in this line.
           for (const FlexItem& item : line.Items()) {
+            if (item.Frame()->GetPrevInFlow()) {
+              continue;
+            }
             pushedItems.Insert(item.Frame());
             incompleteItems.Remove(item.Frame());
             overflowIncompleteItems.Remove(item.Frame());
@@ -6221,7 +6225,9 @@ void nsFlexContainerFrame::PopulateReflowOutput(
   // to add it in.
   desiredSizeInFlexWM.BSize(flexWM) += blockEndContainerBP;
 
-  if (aStatus.IsComplete() && !aChildrenStatus.IsFullyComplete()) {
+  if ((aStatus.IsComplete() && !aChildrenStatus.IsFullyComplete()) ||
+      (aStatus.IsIncomplete() &&
+       HasAnyStateBits(NS_FRAME_IS_OVERFLOW_CONTAINER))) {
     aStatus.SetOverflowIncomplete();
     aStatus.SetNextInFlowNeedsReflow();
   }

@@ -283,6 +283,8 @@ class MOZ_STATIC_CLASS OpToFallbackKindTable {
     setKind(JSOp::NewObject, BaselineICFallbackKind::NewObject);
     setKind(JSOp::NewInit, BaselineICFallbackKind::NewObject);
 
+    setKind(JSOp::CloneObject, BaselineICFallbackKind::CloneObject);
+
     setKind(JSOp::Lambda, BaselineICFallbackKind::Lambda);
 
     setKind(JSOp::InitElem, BaselineICFallbackKind::SetElem);
@@ -545,7 +547,8 @@ static void TryAttachStub(const char* name, JSContext* cx, BaselineFrame* frame,
 }
 
 void ICFallbackStub::unlinkStub(Zone* zone, ICEntry* icEntry,
-                                ICCacheIRStub* prev, ICCacheIRStub* stub) {
+                                ICCacheIRStub* prev, ICCacheIRStub* stub,
+                                const gc::AutoMarkingLock& lock) {
   // We are removing edges from ICStub to gcthings. Perform a barrier to let the
   // GC know about those edges.
   PreWriteBarrier(zone, stub);
@@ -584,7 +587,8 @@ void ICFallbackStub::discardStubs(Zone* zone, ICEntry* icEntry,
                                   const gc::AutoMarkingLock& lock) {
   ICStub* stub = icEntry->firstStub();
   while (stub != this) {
-    unlinkStub(zone, icEntry, /* prev = */ nullptr, stub->toCacheIRStub());
+    unlinkStub(zone, icEntry, /* prev = */ nullptr, stub->toCacheIRStub(),
+               lock);
     stub = stub->toCacheIRStub()->next();
   }
   clearMayHaveFoldedStub();
@@ -606,6 +610,7 @@ bool FallbackICCodeCompiler::tailCallVMInternal(MacroAssembler& masm,
   TrampolinePtr code = cx->runtime()->jitRuntime()->getVMWrapper(id);
   const VMFunctionData& fun = GetVMFunction(id);
   uint32_t argSize = fun.explicitStackSlots() * sizeof(void*);
+  masm.storeProfilerCallSiteIfEnabled(ICTailCallReg);
   EmitBaselineTailCallVM(code, masm, argSize);
   return true;
 }
@@ -635,6 +640,9 @@ bool FallbackICCodeCompiler::tailCallVM(MacroAssembler& masm) {
 void FallbackICCodeCompiler::enterStubFrame(MacroAssembler& masm,
                                             Register scratch) {
   EmitBaselineEnterStubFrame(masm, scratch);
+  masm.storeProfilerCallSiteIfEnabled(
+      Address(FramePointer, CommonFrameLayout::offsetOfReturnAddress()),
+      scratch);
 #ifdef DEBUG
   framePushedAtEnterStubFrame_ = masm.framePushed();
 #endif
@@ -2182,6 +2190,41 @@ bool FallbackICCodeCompiler::emit_ToPropertyKey() {
   using Fn = bool (*)(JSContext*, BaselineFrame*, ICFallbackStub*, HandleValue,
                       MutableHandleValue);
   return tailCallVM<Fn, DoToPropertyKeyFallback>(masm);
+}
+
+//
+// CloneObject_Fallback
+//
+
+bool DoCloneObjectFallback(JSContext* cx, BaselineFrame* frame,
+                           ICFallbackStub* stub, HandleValue val,
+                           MutableHandleValue res) {
+  stub->incrementEnteredCount();
+  MaybeNotifyWarp(frame->outerScript(), stub);
+  FallbackICSpew(cx, stub, "CloneObject");
+
+  TryAttachStub<CloneObjectIRGenerator>("CloneObject", cx, frame, stub, val,
+                                        frame);
+
+  jsbytecode* pc = StubOffsetToPc(stub, frame->script());
+  JSObject* obj = CloneObjectOperation(cx, val, GET_UINT8(pc));
+  if (!obj) {
+    return false;
+  }
+  res.setObject(*obj);
+  return true;
+}
+
+bool FallbackICCodeCompiler::emit_CloneObject() {
+  EmitRestoreTailCallReg(masm);
+
+  masm.pushValue(R0);
+  masm.push(ICStubReg);
+  pushStubPayload(masm, R0.scratchReg());
+
+  using Fn = bool (*)(JSContext*, BaselineFrame*, ICFallbackStub*, HandleValue,
+                      MutableHandleValue);
+  return tailCallVM<Fn, DoCloneObjectFallback>(masm);
 }
 
 //

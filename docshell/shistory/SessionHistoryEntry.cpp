@@ -28,6 +28,7 @@
 #include "mozilla/dom/ContentParent.h"
 #include "mozilla/dom/CSPMessageUtils.h"
 #include "mozilla/dom/PolicyContainerMessageUtils.h"
+#include "mozilla/dom/Document.h"
 #include "mozilla/dom/DocumentBinding.h"
 #include "mozilla/dom/DOMTypes.h"
 #include "mozilla/dom/NavigationAPIIPCUtils.h"
@@ -414,7 +415,6 @@ LoadingSessionHistoryInfo::LoadingSessionHistoryInfo(
 LoadingSessionHistoryInfo::LoadingSessionHistoryInfo(
     SessionHistoryEntry* aEntry, const LoadingSessionHistoryInfo* aInfo)
     : mInfo(aEntry->Info()),
-      mPreviousEntry(aInfo->mPreviousEntry),
       mTriggeringNavigationType(aInfo->mTriggeringNavigationType),
       mLoadId(aInfo->mLoadId),
       mLoadIsFromSessionHistory(aInfo->mLoadIsFromSessionHistory),
@@ -995,8 +995,10 @@ SessionHistoryEntry::GetShistory(nsISHistory** aShistory) {
 NS_IMETHODIMP
 SessionHistoryEntry::SetShistory(nsISHistory* aShistory) {
   nsWeakPtr shistory = do_GetWeakReference(aShistory);
-  // mSHistory can not be changed once it's set
-  MOZ_ASSERT(!SharedInfo()->mSHistory || (SharedInfo()->mSHistory == shistory));
+  if (SharedInfo()->mSHistory && (SharedInfo()->mSHistory != shistory)) {
+    MOZ_DIAGNOSTIC_CRASH("mSHistory cannot be changed once it's set");
+    return NS_ERROR_FAILURE;
+  }
   SharedInfo()->mSHistory = shistory;
   return NS_OK;
 }
@@ -1429,20 +1431,16 @@ nsFrameLoader* SessionHistoryEntry::GetFrameLoader() {
   return SharedInfo()->mFrameLoader;
 }
 
-void SessionHistoryEntry::SetInfo(SessionHistoryInfo* aInfo) {
-  // FIXME Assert that we're not changing shared state!
-  mInfo = std::make_unique<SessionHistoryInfo>(*aInfo);
-}
-
 void SessionHistoryEntry::ReplaceInfo(SessionHistoryInfo* aInfo) {
   const RefPtr<SHEntrySharedParentState> oldState = SharedInfo();
-  SetInfo(aInfo);
+  mInfo = std::make_unique<SessionHistoryInfo>(*aInfo);
   SHEntrySharedParentState* newState = SharedInfo();
   if (newState == oldState) {
     return;
   }
+  nsCOMPtr<nsISHistory> shistory = do_QueryReferent(oldState->mSHistory);
+  NS_ENSURE_SUCCESS_VOID(SetShistory(shistory));
   newState->mDocShellID = oldState->mDocShellID;
-  newState->mSHistory = oldState->mSHistory;
   newState->mIsFrameNavigation = oldState->mIsFrameNavigation;
   newState->mDynamicallyCreated = oldState->mDynamicallyCreated;
   mChildren.Clear();
@@ -1475,18 +1473,22 @@ already_AddRefed<nsSHistory> SessionHistoryEntry::GetSessionHistory() {
 /* static */
 Maybe<PreviousSessionHistoryInfo>
 PreviousSessionHistoryInfo::CreateValidatedPreviousEntry(
-    const SessionHistoryInfo& aCurrentEntry,
-    const Maybe<SessionHistoryInfo>& aPreviousEntryForActivation,
-    Maybe<NavigationType> aNavigationType) {
+    SessionHistoryEntry* aCurrentEntry,
+    SessionHistoryEntry* aPreviousEntryForActivation,
+    Maybe<NavigationType> aNavigationType,
+    nsIPrincipal* aPreviousDocumentPrincipal) {
   // https://html.spec.whatwg.org/#update-document-for-history-step-application
   // Step 7 If all the following are true:
   // * previousEntryForActivation is given;
   // * navigationType is non-null; and
   // * navigationType is "reload" or previousEntryForActivation's document is
   //   not document,
-  if (!aPreviousEntryForActivation || !aNavigationType ||
-      (*aNavigationType != NavigationType::Reload &&
-       aCurrentEntry.SharesDocumentWith(*aPreviousEntryForActivation))) {
+  if (!aPreviousEntryForActivation || !aNavigationType) {
+    return Nothing();
+  }
+  bool isReload = *aNavigationType == NavigationType::Reload;
+  if (!isReload && aCurrentEntry->Info().SharesDocumentWith(
+                       aPreviousEntryForActivation->Info())) {
     return Nothing();
   }
 
@@ -1498,15 +1500,36 @@ PreviousSessionHistoryInfo::CreateValidatedPreviousEntry(
   // then set activation's old entry to a new NavigationHistoryEntry in
   // navigation's relevant realm, whose session history entry is
   // previousEntryForActivation.
-  nsCOMPtr previousURI =
-      aPreviousEntryForActivation->GetURIOrInheritedForAboutBlankOrSrcdoc();
-  nsCOMPtr currentURI = aCurrentEntry.GetURIOrInheritedForAboutBlankOrSrcdoc();
-  if (NS_FAILED(nsContentUtils::GetSecurityManager()->CheckSameOriginURI(
-          currentURI, previousURI, false, false))) {
-    return Some(PreviousSessionHistoryInfo{});
+  // Content also needs this entry for step 7.3; on reload, it is the current
+  // entry. The replace-only conditions in step 7.4 are checked in content.
+  nsCOMPtr currentURI = aCurrentEntry->GetURIOrInheritedForAboutBlankOrSrcdoc();
+  if (isReload || (aPreviousDocumentPrincipal &&
+                   aPreviousDocumentPrincipal->IsSameOrigin(currentURI))) {
+    return Some(
+        PreviousSessionHistoryInfo(aPreviousEntryForActivation->Info()));
   }
 
-  return Some(PreviousSessionHistoryInfo(aPreviousEntryForActivation));
+  return Some(PreviousSessionHistoryInfo{});
+}
+
+/* static */
+Maybe<PreviousSessionHistoryInfo>
+PreviousSessionHistoryInfo::CreateValidatedPreviousEntry(
+    const Document& aCurrentDocument, const Document& aPreviousDocument,
+    const SessionHistoryInfo* aPreviousEntryForActivation) {
+  // https://html.spec.whatwg.org/#update-document-for-history-step-application
+  if (&aCurrentDocument == &aPreviousDocument) {
+    return Nothing();
+  }
+
+  // Expose the replaced entry if the documents are same-origin and the
+  // previous document is past initial about:blank.
+  if (aPreviousEntryForActivation && !aPreviousDocument.IsInitialDocument() &&
+      aPreviousDocument.NodePrincipal()->Equals(
+          aCurrentDocument.NodePrincipal())) {
+    return Some(PreviousSessionHistoryInfo(*aPreviousEntryForActivation));
+  }
+  return Some(PreviousSessionHistoryInfo{});
 }
 
 SessionHistoryEntry* SessionHistoryEntry::GetAsSessionHistoryEntry() {

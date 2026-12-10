@@ -41,6 +41,7 @@ describe("<CustomizeMenu>", () => {
     HTMLDialogElement.prototype.showModal = originalShowModal;
     HTMLDialogElement.prototype.close = originalClose;
     jest.useRealTimers();
+    jest.restoreAllMocks();
   });
 
   beforeEach(() => {
@@ -80,20 +81,6 @@ describe("<CustomizeMenu>", () => {
       // Supplied here because the unconnected component reads Prefs from props.
       Prefs: { values: {} },
     };
-  });
-
-  it("renders the legacy personalize button when nova is not enabled", () => {
-    const { container } = render(
-      <WrapWithProvider state={DEFAULT_STATE}>
-        <CustomizeMenu {...DEFAULT_PROPS} />
-      </WrapWithProvider>
-    );
-    expect(
-      container.querySelector("moz-button.open-customization-button")
-    ).not.toBeInTheDocument();
-    expect(
-      container.querySelector("button.personalize-button")
-    ).toBeInTheDocument();
   });
 
   it("renders a moz-button when nova is enabled", () => {
@@ -137,7 +124,9 @@ describe("<CustomizeMenu>", () => {
       </WrapWithProvider>
     );
 
-    const personalizeButton = container.querySelector(".personalize-button");
+    const personalizeButton = container.querySelector(
+      "moz-button.open-customization-button"
+    );
     expect(personalizeButton).toBeInTheDocument();
     fireEvent.click(personalizeButton);
     expect(DEFAULT_PROPS.onOpen).toHaveBeenCalledTimes(1);
@@ -150,7 +139,9 @@ describe("<CustomizeMenu>", () => {
       </WrapWithProvider>
     );
 
-    fireEvent.click(container.querySelector(".personalize-button"));
+    fireEvent.click(
+      container.querySelector("moz-button.open-customization-button")
+    );
     expect(DEFAULT_PROPS.onOpen).toHaveBeenCalledTimes(1);
   });
 
@@ -253,6 +244,35 @@ describe("<CustomizeMenu>", () => {
     const mockFocus = jest.fn();
     instance.personalizeButtonRef.current = { focus: mockFocus };
     instance.dialogRef.current = { open: false };
+    act(() => {
+      instance.onExited();
+    });
+    expect(mockFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not focus the personalize button after closing for the Custom Widgets sidebar", () => {
+    const customizeMenuRef = React.createRef();
+    render(
+      <WrapWithProvider state={DEFAULT_STATE}>
+        <CustomizeMenu
+          ref={customizeMenuRef}
+          {...DEFAULT_PROPS}
+          showing={false}
+        />
+      </WrapWithProvider>
+    );
+    const instance = customizeMenuRef.current;
+    const mockFocus = jest.fn();
+    instance.personalizeButtonRef.current = { focus: mockFocus };
+    instance.dialogRef.current = { open: false };
+    act(() => {
+      instance.closeWithoutRestoringFocus();
+    });
+    expect(DEFAULT_PROPS.onClose).toHaveBeenCalledTimes(1);
+    act(() => {
+      instance.onExited();
+    });
+    expect(mockFocus).not.toHaveBeenCalled();
     act(() => {
       instance.onExited();
     });
@@ -570,20 +590,8 @@ describe("<CustomizeMenu> Nova", () => {
         <CustomizeMenu {...DEFAULT_PROPS} />
       </WrapWithProvider>
     );
-    expect(container.querySelector(".personalize-button")).toBeInTheDocument();
-  });
-
-  it("renders the legacy button when nova is not enabled", () => {
-    const { container } = render(
-      <WrapWithProvider>
-        <CustomizeMenu {...DEFAULT_PROPS} />
-      </WrapWithProvider>
-    );
     expect(
       container.querySelector("moz-button.open-customization-button")
-    ).not.toBeInTheDocument();
-    expect(
-      container.querySelector("button.personalize-button")
     ).toBeInTheDocument();
   });
 

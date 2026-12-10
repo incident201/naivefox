@@ -150,10 +150,8 @@ RTCError JsepTransport::SetLocalJsepTransportDescription(
     dtls_srtp_transport->UpdateRecvEncryptedHeaderExtensionIds(
         jsep_description.encrypted_header_extension_ids);
     dtls_srtp_transport->UseCryptex(
-        (cryptex_policy_ != CryptoOptions::Srtp::CryptexPolicy::kDisabled) &&
-            (remote_description_ != nullptr &&
-             remote_description_->transport_desc.cryptex),
-        cryptex_policy_ == CryptoOptions::Srtp::CryptexPolicy::kRequire);
+        cryptex_policy_, remote_description_ != nullptr &&
+                             remote_description_->transport_desc.cryptex);
   }
   bool ice_restarting =
       local_description_ != nullptr &&
@@ -226,10 +224,8 @@ RTCError JsepTransport::SetRemoteJsepTransportDescription(
   if (auto* dtls_srtp_transport = rtp_transport_->AsDtlsSrtpTransport()) {
     dtls_srtp_transport->UpdateSendEncryptedHeaderExtensionIds(
         jsep_description.encrypted_header_extension_ids);
-    dtls_srtp_transport->UseCryptex(
-        (cryptex_policy_ != CryptoOptions::Srtp::CryptexPolicy::kDisabled) &&
-            jsep_description.transport_desc.cryptex,
-        cryptex_policy_ == CryptoOptions::Srtp::CryptexPolicy::kRequire);
+    dtls_srtp_transport->UseCryptex(cryptex_policy_,
+                                    jsep_description.transport_desc.cryptex);
   }
 
   remote_description_.reset(new JsepTransportDescription(jsep_description));
@@ -430,7 +426,7 @@ RTCError JsepTransport::NegotiateAndSetDtlsParameters(
       local_description_->transport_desc.identity_fingerprint.get();
   SSLFingerprint* remote_fp =
       remote_description_->transport_desc.identity_fingerprint.get();
-  if (remote_fp && local_fp) {
+  if (remote_fp != nullptr && local_fp != nullptr) {
     remote_fingerprint = std::make_unique<SSLFingerprint>(*remote_fp);
     RTCError error =
         NegotiateDtlsRole(local_description_type,
@@ -440,10 +436,17 @@ RTCError JsepTransport::NegotiateAndSetDtlsParameters(
     if (!error.ok()) {
       return error;
     }
-  } else if (local_fp && (local_description_type == SdpType::kAnswer)) {
+  } else if (local_fp != nullptr) {
     return RTCError(
         RTCErrorType::INVALID_PARAMETER,
-        "Local fingerprint supplied when caller didn't offer DTLS.");
+        local_description_type == SdpType::kOffer
+            ? "Remote description missing DTLS fingerprint."
+            : "Local fingerprint supplied when caller didn't offer DTLS.");
+  } else if (remote_fp != nullptr) {
+    return RTCError(
+        RTCErrorType::INVALID_PARAMETER,
+        "Remote fingerprint supplied when local description has no DTLS "
+        "fingerprint.");
   } else {
     // We are not doing DTLS
     remote_fingerprint =

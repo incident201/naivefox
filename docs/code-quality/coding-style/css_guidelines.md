@@ -4,6 +4,10 @@ This document contains guidelines defining how CSS inside the Firefox
 codebase should be written, it is notably relevant for Firefox front-end
 engineers.
 
+:::{note}
+If you work with an AI agent, the in-tree {doc}`desktop-theme </ai-agent-tools/skills/desktop-theme/SKILL>` skill applies these guidelines when it writes, reviews or debugs CSS.
+:::
+
 ## Basics
 
 Here are some basic tips that can optimize reviews if you are changing
@@ -165,6 +169,18 @@ directly in it; it needs no `& {}`.
 }
 ```
 
+Exception: keep the `@media` block at the top level when the rule would hold
+nothing outside it. Nesting it there creates a more complex rule structure than
+needed, which costs more than a top-level `@media` block.
+
+```css
+@media -moz-pref("browser.example.enabled") {
+  .legacy-panel {
+    display: none;
+  }
+}
+```
+
 ### Other formatting
 
 - Put declarations before nested rules.
@@ -246,8 +262,8 @@ forced colors is the regime there, while on Linux and macOS, where
 contrast entirely.
 
 [Scoping token overrides](/accessible/HCMMediaQueries.md#scoping-token-overrides-with-media-not-forced-colors)
-covers the companion case: an override that does sit in a layer still needs
-`@media (not (forced-colors))` to leave the token layer's system color in place.
+covers the companion case: an override that does sit in a layer still needs a
+guard so that the token layer's value stays in place.
 
 ### Overriding across a shadow boundary
 
@@ -294,6 +310,17 @@ anything fails the test too, on the platforms the entry applies to.
 
 ### Using variables
 
+#### Prefer design tokens over hard-coded values
+
+Use a token from the design system (`toolkit/themes/shared/design-system`) for
+a color, size, space, border radius or font size wherever one fits. Tokens keep
+the UI consistent and let a style change across the board.
+The
+[design tokens page](https://firefoxux.github.io/firefox-desktop-components/?path=/docs/docs-design-tokens--docs)
+in Storybook lists them and says how they are generated. The
+[stylelint-plugin-mozilla/use-design-tokens](../lint/linters/stylelint-plugin-mozilla/rules/use-design-tokens.md)
+rule reports a literal value where a token is expected.
+
 #### Use the variable according to its naming
 
 Do this:
@@ -316,8 +343,11 @@ Not this:
 
 ### Text Direction
 
-Use logical properties, and `:dir()` or `:-moz-locale-dir()` where no logical
-property fits, as the [RTL guidelines](rtl_guidelines.md) describe.
+Use logical properties for the inline axis, and `:dir()` or
+`:-moz-locale-dir()` where no logical property fits, as the
+[RTL guidelines](rtl_guidelines.md) describe. Physical properties are fine
+for the block axis, since Firefox's UI doesn't support vertical writing
+modes.
 
 ## Writing cross-platform CSS
 
@@ -511,8 +541,12 @@ Forced colors has three states rather than two
 
 A bare `@media (forced-colors)` therefore matches in both the `active` and the
 `requested` state, so the query matching does not mean the adjustment is
-running. Ask for `(forced-colors: active)` where that difference matters;
-`forced-colors: requested` only parses in a chrome stylesheet.
+running. Write the bare query all the same: in content it is equivalent to
+`(forced-colors: active)`, and in chrome only the bare query honors Windows
+high contrast mode. The
+[use-boolean-forced-colors-query](/code-quality/lint/linters/stylelint-plugin-mozilla/rules/use-boolean-forced-colors-query.md)
+stylelint rule enforces it. `forced-colors: requested` only parses in a chrome
+stylesheet.
 
 `prefers-contrast` has no such split. It tracks
 `LookAndFeel::IntID::UseAccessibilityTheme` in both realms, which is Windows high
@@ -667,7 +701,7 @@ The filter therefore fails in both directions, and both shapes exist in the tree
   `border: Npx solid transparent` idiom with `background-clip: padding-box`,
   which insets a background while keeping the full-height hit area, paints an
   `Npx` `CanvasText` box around every element that uses it. Give it a system
-  color matching the surface behind it under `@media (forced-colors: active)`,
+  color matching the surface behind it under `@media (forced-colors)`,
   and check what that surface actually computes to rather than assuming it is
   `Canvas`.
 
@@ -768,6 +802,101 @@ have the `--lwt-` prefix.
 See {doc}`/performance/bestpractices`
 for more information about this.
 
+### Animations and transitions
+
+- `opacity`, `transform`, `translate`, `rotate`, `scale`, the `offset-*`
+  properties and `background-color` can be animated on the compositor,
+  which keeps the animation smooth while the main thread is busy. Other
+  properties are animated on the main thread, where every frame competes
+  with script, style and layout. `background-color` stays on the main
+  thread when a keyframe value is `currentColor` or when it's set on the
+  root element or `<body>`.
+
+- Animating a property that affects layout, such as `width`, `height`,
+  `margin`, `padding`, `top`, `font-size` or `gap`, causes a reflow on
+  every frame. To make something grow or slide in, it's usually better to
+  animate `transform` or `scale`. If a layout property really is needed,
+  add a comment explaining why.
+
+- `transition: all` also animates any property that a later change
+  happens to touch, so it's better to list the intended properties in
+  `transition-property`.
+
+- Transform animations fall back to the main thread for very large
+  elements that are partly outside the visible area, and in some SVG
+  cases. See {doc}`/performance/bestpractices` for the details.
+
+- Frame-by-frame icon animations work well as a film strip: all frames
+  side by side in one SVG image, moved with `translateX` under `steps()`,
+  with the last frame matching the icon's static state. The tab throbber
+  in `tabs.css` is an example, and
+  {doc}`css_guidelines/film_strip_animations` shows the technique step by
+  step.
+
+- An effect that moves or morphs several elements between two states is
+  often simpler as a view transition (`document.startViewTransition()`)
+  than as a set of coordinated transitions. The sidebar's open and close
+  animations in `sidebar.css` are an example, with one style per
+  `:active-view-transition-type()`.
+
+- Animations that are purely decorative should only run under
+  `@media (prefers-reduced-motion: no-preference)`. If script starts the
+  animation by setting an attribute, it should check
+  `matchMedia("(prefers-reduced-motion: no-preference)")` first. In the
+  browser window, `window.gReduceMotion` is available as a proxy that
+  also reduces motion during startup as a performance optimization, and
+  can be overridden by tests via `gReduceMotionOverride`.
+
+- The `--motion-easing-*` tokens provide the standard easing curves, and
+  some components have motion tokens for durations (e.g.
+  `--panel-motion-duration-enter`), so it's a good idea to use them.
+
+- `will-change` only helps for properties the compositor can animate, and
+  only on elements that are about to animate. Setting it on a layout
+  property suggests an optimization that doesn't exist.
+
+- `@keyframes` rules should define explicit `from` and `to` (or `0%` and
+  `100%`) keyframes. See {doc}`/performance/bestpractices` for why.
+
+- `@keyframes`, `@counter-style` and `@property` names are global to the
+  document, so every stylesheet loaded into the browser window shares
+  them. A name meant for a single feature should be prefixed with that
+  feature's name, as in `tab-throbber-animation`. `@keyframes` declared
+  in a shadow root only apply within that shadow tree. `@property` and
+  `@counter-style` rules have no effect in a shadow root, so they need to
+  go in a document-level stylesheet.
+
+### Avoid `:has()`
+
+`:has()` makes the style of an element depend on its subtree. Its cost grows
+with the size of that subtree, with the number of elements the selector can
+match, and with how often their subtrees change, since a change can make the
+style engine re-check every element up the tree that `:has()` might apply to.
+Instead, set an attribute or class on the element you want to style from
+the code that changes the state, and select on that.
+
+A `:has()` on tabs, for example, puts work on every tab. Even though a tab's
+subtree is small, windows may contain lots of tabs, and websites change their
+tab titles, favicons and loading state all the time.
+
+In the following example, `:root:has()` searches the whole document, which
+grows with every open tab. In a window with thousands of tabs it made tab
+switching and hovering the extensions panel lag for seconds
+([bug 2054065](https://bugzilla.mozilla.org/show_bug.cgi?id=2054065)):
+
+```css
+/* Avoid */
+:root:has(#tabbrowser-tabpanels[splitview]) #sidebar-launcher-splitter {}
+
+/* Prefer */
+:root[splitview] #sidebar-launcher-splitter {}
+```
+
+The [stylelint-plugin-mozilla/no-has-selector](../lint/linters/stylelint-plugin-mozilla/rules/no-has-selector.md)
+rule enforces this. Disable it only where the selector matches few elements
+with small subtrees that rarely change, such as a label wrapping a checkbox,
+and add a comment explaining why it's acceptable and not easy to avoid.
+
 ## Misc
 
 ### Text aliasing
@@ -829,3 +958,9 @@ value, the declaration behaves as `unset`:
 a `padding` or a `margin` computes to 0, a `border` shorthand loses its style
 and reads 0px, and a `border-width` longhand with its style declared separately
 falls back to `medium` (3px).
+
+```{toctree}
+:hidden: true
+
+css_guidelines/film_strip_animations
+```

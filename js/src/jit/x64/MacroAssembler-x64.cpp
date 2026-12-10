@@ -544,13 +544,14 @@ void MacroAssemblerX64::tagValue(JSValueType type, Register payload,
   MOZ_ASSERT(type != JSVAL_TYPE_UNDEFINED && type != JSVAL_TYPE_NULL);
 
   if (payload == dest.valueReg()) {
-    ScratchRegisterScope scratch(asMasm());
-    MOZ_ASSERT(dest.valueReg() != scratch);
+    {
+      ScratchRegisterScope scratch(asMasm());
+      MOZ_ASSERT(dest.valueReg() != scratch);
 
-    AssertValidPayload(asMasm(), type, payload, scratch);
+      AssertValidPayload(asMasm(), type, payload, scratch);
+    }
 
-    mov(ImmShiftedTag(type), scratch);
-    orq(scratch, dest.valueReg());
+    orShiftedTag(type, dest.valueReg());
   } else {
     boxNonDouble(type, payload, dest);
   }
@@ -563,8 +564,60 @@ void MacroAssemblerX64::boxValue(JSValueType type, Register src,
 
   AssertValidPayload(asMasm(), type, src, dest);
 
-  mov(ImmShiftedTag(type), dest);
+  movShiftedTag(type, dest);
   orq(src, dest);
+}
+
+MacroAssemblerX64::Double* MacroAssemblerX64::getShiftedTag(JSValueType type) {
+  // The double pool is keyed and emitted by bit pattern, so it can hold the
+  // tag.
+  return getDouble(
+      mozilla::BitwiseCast<double>(uint64_t(ImmShiftedTag(type).value)));
+}
+
+void MacroAssemblerX64::movShiftedTag(JSValueType type, Register dest) {
+  if (!tagPoolAllowed_) {
+    mov(ImmShiftedTag(type), dest);
+    return;
+  }
+  Double* tag = getShiftedTag(type);
+  if (!tag) {
+    return;
+  }
+  JmpSrc j = masm.movq_ripr(dest.encoding());
+  propagateOOM(tag->uses.append(j));
+}
+
+void MacroAssemblerX64::xorShiftedTag(JSValueType type, Register dest) {
+  if (!tagPoolAllowed_) {
+    ScratchRegisterScope scratch(asMasm());
+    MOZ_ASSERT(dest != scratch);
+    mov(ImmShiftedTag(type), scratch);
+    xorq(scratch, dest);
+    return;
+  }
+  Double* tag = getShiftedTag(type);
+  if (!tag) {
+    return;
+  }
+  JmpSrc j = masm.xorq_ripr(dest.encoding());
+  propagateOOM(tag->uses.append(j));
+}
+
+void MacroAssemblerX64::orShiftedTag(JSValueType type, Register dest) {
+  if (!tagPoolAllowed_) {
+    ScratchRegisterScope scratch(asMasm());
+    MOZ_ASSERT(dest != scratch);
+    mov(ImmShiftedTag(type), scratch);
+    orq(scratch, dest);
+    return;
+  }
+  Double* tag = getShiftedTag(type);
+  if (!tag) {
+    return;
+  }
+  JmpSrc j = masm.orq_ripr(dest.encoding());
+  propagateOOM(tag->uses.append(j));
 }
 
 void MacroAssemblerX64::boxValue(Register type, Register src, Register dest) {
@@ -784,7 +837,7 @@ void MacroAssemblerX64::handleFailureWithHandlerTail(
   asMasm().branch32(Assembler::Equal, rax,
                     Imm32(ExceptionResumeKind::WasmCatch), &wasmCatch);
 
-  breakpoint();  // Invalid kind.
+  crash();  // Invalid kind.
 
   // No exception handler. Load the error value, restore state and return from
   // the entry frame.

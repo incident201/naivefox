@@ -54,9 +54,9 @@ already_AddRefed<gfx::SourceSurface> GetAndroidImageReaderSurfaceForCanvas(
 
 class AndroidHardwareBuffer;
 class AndroidImageConsumer;
+class AndroidImageReader;
 class SurfaceDescriptorAndroidHardwareBuffer;
 class TextureImageTextureSourceOGL;
-class GLTextureSource;
 
 void ApplySamplingFilterToBoundTexture(gl::GLContext* aGL,
                                        gfx::SamplingFilter aSamplingFilter,
@@ -110,8 +110,6 @@ class TextureSourceOGL {
     return nullptr;
   }
 
-  virtual GLTextureSource* AsGLTextureSource() { return nullptr; }
-
   void SetSamplingFilter(gl::GLContext* aGL,
                          gfx::SamplingFilter aSamplingFilter) {
     if (mHasCachedSamplingFilter && mCachedSamplingFilter == aSamplingFilter) {
@@ -132,15 +130,11 @@ class TextureSourceOGL {
 /**
  * A TextureSource backed by a TextureImage.
  *
- * Depending on the underlying TextureImage, may support texture tiling, so
- * make sure to check AsBigImageIterator() and use the texture accordingly.
- *
  * This TextureSource can be used without a TextureHost and manage it's own
  * GL texture(s).
  */
 class TextureImageTextureSourceOGL final : public DataTextureSource,
-                                           public TextureSourceOGL,
-                                           public BigImageIterator {
+                                           public TextureSourceOGL {
  public:
   explicit TextureImageTextureSourceOGL(
       CompositorOGL* aCompositor, TextureFlags aFlags = TextureFlags::DEFAULT);
@@ -176,23 +170,6 @@ class TextureImageTextureSourceOGL final : public DataTextureSource,
 
   GLenum GetWrapMode() const override { return mTexImage->GetWrapMode(); }
 
-  // BigImageIterator
-
-  BigImageIterator* AsBigImageIterator() override { return this; }
-
-  void BeginBigImageIteration() override {
-    mTexImage->BeginBigImageIteration();
-    mIterating = true;
-  }
-
-  void EndBigImageIteration() override { mIterating = false; }
-
-  gfx::IntRect GetTileRect() override;
-
-  size_t GetTileCount() override { return mTexImage->GetTileCount(); }
-
-  bool NextTile() override { return mTexImage->NextTile(); }
-
   gl::GLContext* gl() const { return mGL; }
 
  protected:
@@ -202,105 +179,6 @@ class TextureImageTextureSourceOGL final : public DataTextureSource,
   RefPtr<gl::GLContext> mGL;
   RefPtr<CompositorOGL> mCompositor;
   TextureFlags mFlags;
-  bool mIterating;
-};
-
-/**
- * A texture source for GL textures.
- *
- * It does not own any GL texture, and attaches its shared handle to one of
- * the compositor's temporary textures when binding.
- *
- * The shared texture handle is owned by the TextureHost.
- */
-class GLTextureSource : public DataTextureSource, public TextureSourceOGL {
- public:
-  GLTextureSource(TextureSourceProvider* aProvider, GLuint aTextureHandle,
-                  GLenum aTarget, gfx::IntSize aSize,
-                  gfx::SurfaceFormat aFormat);
-
-  GLTextureSource(gl::GLContext* aGL, GLuint aTextureHandle, GLenum aTarget,
-                  gfx::IntSize aSize, gfx::SurfaceFormat aFormat);
-
-  virtual ~GLTextureSource();
-
-  const char* Name() const override { return "GLTextureSource"; }
-
-  GLTextureSource* AsGLTextureSource() override { return this; }
-
-  TextureSourceOGL* AsSourceOGL() override { return this; }
-
-  void BindTexture(GLenum activetex,
-                   gfx::SamplingFilter aSamplingFilter) override;
-
-  bool IsValid() const override;
-
-  gfx::IntSize GetSize() const override { return mSize; }
-
-  gfx::SurfaceFormat GetFormat() const override { return mFormat; }
-
-  GLenum GetTextureTarget() const override { return mTextureTarget; }
-
-  GLenum GetWrapMode() const override { return LOCAL_GL_CLAMP_TO_EDGE; }
-
-  void DeallocateDeviceData() override;
-
-  void SetSize(gfx::IntSize aSize) { mSize = aSize; }
-
-  void SetFormat(gfx::SurfaceFormat aFormat) { mFormat = aFormat; }
-
-  GLuint GetTextureHandle() const { return mTextureHandle; }
-
-  gl::GLContext* gl() const { return mGL; }
-
-  bool Update(gfx::DataSourceSurface* aSurface,
-              nsIntRegion* aDestRegion = nullptr,
-              gfx::IntPoint* aSrcOffset = nullptr,
-              gfx::IntPoint* aDstOffset = nullptr) override {
-    return false;
-  }
-
- protected:
-  void DeleteTextureHandle();
-
-  RefPtr<gl::GLContext> mGL;
-  RefPtr<CompositorOGL> mCompositor;
-  GLuint mTextureHandle;
-  GLenum mTextureTarget;
-  gfx::IntSize mSize;
-  gfx::SurfaceFormat mFormat;
-};
-
-class GLTextureHost : public TextureHost {
- public:
-  GLTextureHost(TextureFlags aFlags, GLuint aTextureHandle, GLenum aTarget,
-                GLsync aSync, gfx::IntSize aSize, bool aHasAlpha);
-
-  virtual ~GLTextureHost();
-
-  // We don't own anything.
-  void DeallocateDeviceData() override {}
-
-  gfx::SurfaceFormat GetFormat() const override;
-
-  already_AddRefed<gfx::DataSourceSurface> GetAsSurface(
-      gfx::DataSourceSurface* aSurface) override {
-    return nullptr;  // XXX - implement this (for MOZ_DUMP_PAINTING)
-  }
-
-  gl::GLContext* gl() const;
-
-  gfx::IntSize GetSize() const override { return mSize; }
-
-  const char* Name() override { return "GLTextureHost"; }
-
- protected:
-  const GLuint mTexture;
-  const GLenum mTarget;
-  GLsync mSync;
-  const gfx::IntSize mSize;
-  const bool mHasAlpha;
-  RefPtr<GLTextureSource> mTextureSource;
 };
 
 ////////////////////////////////////////////////////////////////////////
@@ -417,10 +295,10 @@ class SurfaceTextureHost : public TextureHost {
 class AndroidHardwareBufferTextureSource : public TextureSource,
                                            public TextureSourceOGL {
  public:
-  AndroidHardwareBufferTextureSource(
+  static already_AddRefed<AndroidHardwareBufferTextureSource> Create(
       TextureSourceProvider* aProvider,
       AndroidHardwareBuffer* aAndroidHardwareBuffer, gfx::SurfaceFormat aFormat,
-      GLenum aTarget, GLenum aWrapMode, gfx::IntSize aSize);
+      GLenum aWrapMode, gfx::IntSize aSize);
 
   const char* Name() const override { return "SurfaceTextureSource"; }
 
@@ -435,7 +313,7 @@ class AndroidHardwareBufferTextureSource : public TextureSource,
 
   gfx::SurfaceFormat GetFormat() const override { return mFormat; }
 
-  GLenum GetTextureTarget() const override { return mTextureTarget; }
+  GLenum GetTextureTarget() const override { return LOCAL_GL_TEXTURE_2D; }
 
   GLenum GetWrapMode() const override { return mWrapMode; }
 
@@ -443,8 +321,12 @@ class AndroidHardwareBufferTextureSource : public TextureSource,
 
   gl::GLContext* gl() const { return mGL; }
 
- protected:
-  virtual ~AndroidHardwareBufferTextureSource();
+ private:
+  AndroidHardwareBufferTextureSource(
+      TextureSourceProvider* aProvider,
+      AndroidHardwareBuffer* aAndroidHardwareBuffer, gfx::SurfaceFormat aFormat,
+      GLenum aWrapMode, gfx::IntSize aSize);
+  ~AndroidHardwareBufferTextureSource() override;
 
   bool EnsureEGLImage();
   void DestroyEGLImage();
@@ -453,7 +335,6 @@ class AndroidHardwareBufferTextureSource : public TextureSource,
   RefPtr<gl::GLContext> mGL;
   RefPtr<AndroidHardwareBuffer> mAndroidHardwareBuffer;
   const gfx::SurfaceFormat mFormat;
-  const GLenum mTextureTarget;
   const GLenum mWrapMode;
   const gfx::IntSize mSize;
 
@@ -487,11 +368,6 @@ class AndroidHardwareBufferTextureHost : public TextureHost {
   gl::GLContext* gl() const;
 
   const char* Name() override { return "AndroidHardwareBufferTextureHost"; }
-
-  AndroidHardwareBufferTextureHost* AsAndroidHardwareBufferTextureHost()
-      override {
-    return this;
-  }
 
   void CreateRenderTexture(
       const wr::ExternalImageId& aExternalImageId) override;
@@ -614,10 +490,14 @@ class AndroidImageReaderImageTextureHost : public TextureHost {
   SurfaceDescriptor GetSurfaceDescriptor() override;
 
   const AndroidImageReaderImageDescriptor mDescriptor;
-  const layers::GpuProcessAndroidImageReaderId mImageReaderId;
   const layers::AndroidMediaCodecFrameId mFrameId;
   const gfx::IntSize mSize;
   const gfx::SurfaceFormat mFormat;
+
+ private:
+  // Taken when the descriptor arrives, so the reader and its cached frame
+  // stay alive after decoder shutdown. The render texture host shares it.
+  const RefPtr<AndroidImageReader> mImageReader;
 };
 
 #endif  // MOZ_WIDGET_ANDROID

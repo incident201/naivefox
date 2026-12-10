@@ -6,6 +6,9 @@
 /* globals user_pref */
 /* eslint quotes: 0 */
 user_pref("browser.safebrowsing.downloads.remote.url", "https://%(server)s/safebrowsing-dummy");
+// Port 1 is blocked by necko, so the captive portal HTTPS check fails without
+// making a connection.
+user_pref("captivedetect.httpsCheck.url", "https://localhost:1/captive-detect/https-check");
 user_pref("extensions.systemAddon.update.url", "http://%(server)s/dummy-system-addons.xml");
 // Treat WebExtension API/schema warnings as errors.
 user_pref("extensions.webextensions.warnings-as-errors", true);
@@ -18,7 +21,7 @@ user_pref("media.gmp-manager.url.override", "http://%(server)s/dummy-gmp-manager
 user_pref("toolkit.telemetry.server", "https://%(server)s/telemetry-dummy");
 // Default Glean to "record but don't report" mode, and to never trigger
 // activity-based ping submission. Docs:
-// https://firefox-source-docs.mozilla.org/toolkit/components/glean/dev/preferences.html
+// https://source.firefox.dev/docs/toolkit/components/glean/dev/preferences.html
 user_pref("telemetry.fog.test.localhost_port", -1);
 user_pref("telemetry.fog.test.activity_limit", -1);
 user_pref("telemetry.fog.test.inactivity_limit", -1);

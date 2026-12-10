@@ -57,8 +57,8 @@
  * `forwardOffset` or `defaultOffset` must be positive.
  *
  * Forward jumps must jump to a `JSOp::JumpTarget` instruction.  Backward jumps,
- * indicated by negative offsets, must jump to a `JSOp::LoopHead` instruction.
- * Jump offsets can't be zero.
+ * indicated by negative offsets, must be a `JSOp::Goto` to a `JSOp::LoopHead`
+ * instruction. Jump offsets can't be zero.
  *
  * Needless to say, scripts must not contain overlapping instruction sequences
  * (in the sense of <https://en.wikipedia.org/wiki/Overlapping_gene>).
@@ -873,6 +873,23 @@
      *   Stack: => obj
      */ \
     MACRO(NewInit, new_init, NULL, 2, 0, 1, JOF_UINT8|JOF_IC) \
+    /*
+     * Create and push a new plain object, copying own enumerable properties
+     * from `val` if it has any.
+     *
+     * This is used to implement object literals beginning with spread properties
+     * (e.g. `{...other, x, y}`).
+     *
+     * `propertyCount` is an estimate of the number of additional properties
+     * that will be added, to be used when deciding how many slots to allocate.
+     * It does not include `val`.
+     *
+     *   Category: Objects
+     *   Type: Creating objects
+     *   Operands: uint8_t propertyCount
+     *   Stack: val => obj
+     */ \
+    MACRO(CloneObject, clone_object, NULL, 2, 1, 1, JOF_UINT8|JOF_IC) \
     /*
      * Create and push a new object of a predetermined shape.
      *
@@ -1995,13 +2012,12 @@
     MACRO(InitialYield, initial_yield, NULL, 4, 1, 2, JOF_RESUMEINDEX) \
     /*
      * Bytecode emitted after `yield` expressions. This is useful for the
-     * Debugger and `AbstractGeneratorObject::isAfterYieldOrAwait`. It's
-     * treated as jump target op so that the Baseline Interpreter can
-     * efficiently restore the frame's interpreterICEntry when resuming a
-     * generator.
+     * Debugger and `AbstractGeneratorObject::suspendOp`. It's treated as jump
+     * target op so that the Baseline Interpreter can efficiently restore the
+     * frame's interpreterICEntry when resuming a generator.
      *
-     * The preceding instruction in the script must be `Yield`, `InitialYield`,
-     * or `Await`.
+     * The preceding instruction in the script must be `Yield`,
+     * `AwaitThenYield`, `InitialYield`, or `Await`.
      *
      *   Category: Functions
      *   Type: Generators and async functions
@@ -2019,9 +2035,10 @@
      * frame's return value slot is returned to the caller. It should be an
      * object of the form `{value: returnValue, done: true}`.
      *
-     * If the current function is an async function or async generator, the
+     * If the current script is an async function or async generator, the
      * frame's return value slot must contain the current frame's result
-     * promise, which must already be resolved or rejected.
+     * promise, which must already be resolved or rejected. This doesn't apply
+     * to async modules because they're compiled with `noScriptRval`.
      *
      *   Category: Functions
      *   Type: Generators and async functions
@@ -2057,6 +2074,30 @@
      *   Stack: rval1, gen => rval2, resumeKind
      */ \
     MACRO(Yield, yield, NULL, 4, 2, 2, JOF_RESUMEINDEX) \
+    /*
+     * Suspend the current async generator and return to the caller. The runtime
+     * then awaits `rval1`. If the await is fulfilled, the runtime yields the
+     * result. If it's rejected, the generator is resumed with a throw
+     * completion.
+     *
+     * This instruction must appear only in scripts for async generators. `gen`
+     * must be the generator object for the current stack frame. The resume
+     * point indicated by `resumeIndex` must be the next instruction in the
+     * script, which must be `AfterYield`.
+     *
+     * When AsyncGeneratorResume resumes the generator, `rval2` and `resumeKind`
+     * receive the value and resume kind it passes to js::ResumeGenerator.
+     *
+     * Implements: [Yield][1] for async generators.
+     *
+     * [1]: https://tc39.es/ecma262/#sec-yield
+     *
+     *   Category: Functions
+     *   Type: Generators and async functions
+     *   Operands: uint24_t resumeIndex
+     *   Stack: rval1, gen => rval2, resumeKind
+     */ \
+    MACRO(AwaitThenYield, await_then_yield, NULL, 4, 2, 2, JOF_RESUMEINDEX) \
     /*
      * Arrange for this async function to resume asynchronously when `value`
      * becomes resolved.
@@ -2299,12 +2340,9 @@
      * If ToBoolean(`cond`) is true, jump to a 32-bit offset from the current
      * instruction.
      *
-     * `offset` may be positive or negative. This is the instruction used at the
-     * end of a do-while loop to jump back to the top.
-     *
      *   Category: Control flow
      *   Type: Jumps
-     *   Operands: int32_t offset
+     *   Operands: int32_t forwardOffset
      *   Stack: cond =>
      */ \
     MACRO(JumpIfTrue, jump_if_true, NULL, 5, 1, 0, JOF_JUMP|JOF_IC) \
@@ -2435,6 +2473,9 @@
      * Every stack frame has a `returnValue` slot, used by top-level scripts,
      * generators, async functions, and derived class constructors. Plain
      * functions usually use `JSOp::Return` instead.
+     *
+     * This instruction must not be used in a toplevel script compiled with the
+     * `noScriptRval` option.
      *
      *   Category: Control flow
      *   Type: Return
@@ -3593,8 +3634,6 @@
  */
 
 #define FOR_EACH_TRAILING_UNUSED_OPCODE(MACRO) \
-  MACRO(239)                                   \
-  MACRO(240)                                   \
   MACRO(241)                                   \
   MACRO(242)                                   \
   MACRO(243)                                   \

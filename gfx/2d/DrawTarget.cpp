@@ -7,6 +7,7 @@
 #include "BufferEdgePad.h"
 #include "BufferUnrotate.h"
 #include "FilterSupport.h"
+#include "Filters.h"
 #include "Logging.h"
 #include "PathHelpers.h"
 #include "SourceSurfaceRawData.h"
@@ -15,6 +16,11 @@
 #ifdef USE_NEON
 #  include "LuminanceNEON.h"
 #  include "mozilla/arm.h"
+#endif
+
+#ifdef USE_LSX
+#  include "LuminanceLSX.h"
+#  include "mozilla/LSX.h"
 #endif
 
 namespace mozilla {
@@ -65,6 +71,13 @@ static void ComputesRGBLuminanceMask(const uint8_t* aSourceData,
   if (mozilla::supports_neon()) {
     ComputesRGBLuminanceMask_NEON(aSourceData, aSourceStride, aDestData,
                                   aDestStride, aSize, aOpacity);
+    return;
+  }
+#endif
+#ifdef USE_LSX
+  if (mozilla::supports_lsx()) {
+    ComputesRGBLuminanceMask_LSX(aSourceData, aSourceStride, aDestData,
+                                 aDestStride, aSize, aOpacity);
     return;
   }
 #endif
@@ -162,6 +175,54 @@ RefPtr<DrawTarget> DrawTarget::CreateClippedDrawTargetForRect(
     return nullptr;
   }
   return Factory::CreateOffsetDrawTarget(similar, aRect.TopLeft());
+}
+
+already_AddRefed<DrawTarget> DrawTarget::CreateSimilarDrawTargetForFilter(
+    const IntSize& aSize, SurfaceFormat aFormat, FilterNode* aFilter,
+    FilterNode* aSource, const Rect& aSourceRect, const Point& aDestPoint) {
+  IntRect baseRect = GetRect();
+
+  auto maxRect = IntRect(IntPoint(0, 0), aSize);
+
+  auto clone = GetTransform();
+  bool invertible = clone.Invert();
+  // aSourceRect is in filter space. The filter outputs from aSourceRect need
+  // to be drawn at aDestPoint in user space.
+  Rect userSpaceSource = Rect(aDestPoint, aSourceRect.Size());
+  if (invertible) {
+    // Try to reduce the source rect so that it's not much bigger
+    // than the draw target. The result is not minimal. Examples
+    // are left as an exercise for the reader.
+    auto destRect = IntRectToRect(baseRect);
+    Rect userSpaceBounds = clone.TransformBounds(destRect);
+    userSpaceSource = userSpaceSource.Intersect(userSpaceBounds);
+  }
+
+  // Compute how much we moved the top-left of the source rect by, and use that
+  // to compute the new dest point, and move our intersected source rect back
+  // into the (new) filter space.
+  Point shift = userSpaceSource.TopLeft() - aDestPoint;
+  Rect filterSpaceSource =
+      Rect(aSourceRect.TopLeft() + shift, userSpaceSource.Size());
+
+  baseRect = RoundedOut(filterSpaceSource);
+  IntRect transformedRect =
+      aFilter->MapRectToSource(baseRect, maxRect, aSource);
+
+  // Intersect with maxRect to make sure we didn't end up with something bigger
+  transformedRect = transformedRect.Intersect(maxRect);
+
+  // If we end up with an empty rect make it 1x1 so that things don't break.
+  if (transformedRect.IsEmpty()) {
+    transformedRect = IntRect(0, 0, 1, 1);
+  }
+
+  RefPtr<DrawTarget> similar =
+      CreateSimilarDrawTarget(transformedRect.Size(), aFormat);
+  if (!similar) {
+    return nullptr;
+  }
+  return Factory::CreateOffsetDrawTarget(similar, transformedRect.TopLeft());
 }
 
 void DrawTarget::PushDeviceSpaceClipRects(const IntRect* aRects,

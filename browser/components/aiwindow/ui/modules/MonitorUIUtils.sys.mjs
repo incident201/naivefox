@@ -2,8 +2,18 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-const lazy = {};
-ChromeUtils.defineESModuleGetters(lazy, {
+const localization = new Localization(
+  [
+    "preview/aiWindow.ftl",
+    "branding/brand.ftl",
+    "toolkit/branding/brandings.ftl",
+  ],
+  true
+);
+
+import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
+
+const lazy = XPCOMUtils.declareLazy({
   AGENT_UI_TYPES:
     "moz-src:///browser/components/aiwindow/ui/modules/AgentUI.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
@@ -24,43 +34,12 @@ ChromeUtils.defineESModuleGetters(lazy, {
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   TOTAL_NUM_URLS_IN_MONITOR:
     "moz-src:///browser/components/aiwindow/models/agents/Monitor.sys.mjs",
-  Region: "resource://gre/modules/Region.sys.mjs",
-  RegionLocaleMap: "moz-src:///toolkit/modules/RegionLocaleMap.sys.mjs",
   SCHEDULE_TYPES:
     "moz-src:///browser/components/aiwindow/models/agents/Schedule.sys.mjs",
+  SmartWindowAvailability:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartWindowAvailability.sys.mjs",
   URILoadingHelper: "resource:///modules/URILoadingHelper.sys.mjs",
 });
-
-const localization = new Localization(
-  [
-    "preview/aiWindow.ftl",
-    "branding/brand.ftl",
-    "toolkit/branding/brandings.ftl",
-  ],
-  true
-);
-
-import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
-
-const SUPPORTED_REGIONS_DEFAULT = [
-  ["US", ["*"]],
-  ["CA", ["en-*"]],
-  ["GB", ["en-*"]],
-];
-
-XPCOMUtils.defineLazyPreferenceGetter(
-  lazy,
-  "monitorSupportedRegions",
-  "browser.smartwindow.agent.supportedRegions",
-  JSON.stringify(SUPPORTED_REGIONS_DEFAULT),
-  null,
-  json =>
-    lazy.RegionLocaleMap.fromJSON(json, {
-      fallback: SUPPORTED_REGIONS_DEFAULT,
-      onInvalid: value =>
-        console.warn("Invalid JSON in supportedRegions pref:", value),
-    })
-);
 
 /**
  * Titles of the pages open in non-private windows.
@@ -563,16 +542,14 @@ export const MonitorUIUtils = {
   },
 
   /**
-   * Check whether the user's region is allowed to use monitors. The
-   * 'browser.smartwindow.agent.supportedRegions' pref pairs each region with
-   * the app locales it covers, so a supported region on its own is not enough.
+   * Check whether the user's home region and locale are allowed to use
+   * monitors, whether or not the agent is enabled, so that the tasks page can
+   * explain why monitors are unavailable. Gate the feature itself on
+   * `SmartWindowAvailability.isAvailable("agent")`.
    *
    * @returns {boolean} True if the home region and app locale are supported
    */
   isMonitorRegionSupported() {
-    return lazy.monitorSupportedRegions.matches(
-      lazy.Region.home,
-      Services.locale.appLocaleAsBCP47
-    );
+    return lazy.SmartWindowAvailability.isRegionSupported("agent");
   },
 };

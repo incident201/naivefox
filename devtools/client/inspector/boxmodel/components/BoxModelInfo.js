@@ -9,15 +9,10 @@ const {
 } = require("resource://devtools/client/shared/vendor/react.mjs");
 const dom = require("resource://devtools/client/shared/vendor/react-dom-factories.js");
 const PropTypes = require("resource://devtools/client/shared/vendor/react-prop-types.mjs");
-const { LocalizationHelper } = require("resource://devtools/shared/l10n.js");
 
 const Types = require("resource://devtools/client/inspector/boxmodel/types.js");
 
-const BOXMODEL_STRINGS_URI = "devtools/client/locales/boxmodel.properties";
-const BOXMODEL_L10N = new LocalizationHelper(BOXMODEL_STRINGS_URI);
-
-const SHARED_STRINGS_URI = "devtools/client/locales/shared.properties";
-const SHARED_L10N = new LocalizationHelper(SHARED_STRINGS_URI);
+const BOXMODEL_L10N = require("resource://devtools/client/inspector/boxmodel/utils/l10n.js");
 
 class BoxModelInfo extends PureComponent {
   static get propTypes() {
@@ -41,6 +36,8 @@ class BoxModelInfo extends PureComponent {
     const { geometryEditorEnabled, layout } = boxModel;
     const { height = "-", isPositionEditable, position, width = "-" } = layout;
 
+    const dimensions = { width: String(width), height: String(height) };
+
     let buttonClass = "layout-geometry-editor devtools-button";
     if (geometryEditorEnabled) {
       buttonClass += " checked";
@@ -50,23 +47,21 @@ class BoxModelInfo extends PureComponent {
       {
         className: "boxmodel-info",
         role: "region",
-        "aria-label": SHARED_L10N.getFormatStr(
-          "boxModelInfo.accessibleLabel",
-          width,
-          height,
-          position
-        ),
+        "aria-label": BOXMODEL_L10N.getStr("boxmodel-info-label", {
+          ...dimensions,
+          position: String(position),
+        }),
       },
       dom.span(
         { className: "boxmodel-element-size" },
-        SHARED_L10N.getFormatStr("dimensions", width, height)
+        BOXMODEL_L10N.getStr("boxmodel-dimensions", dimensions)
       ),
       dom.section(
         { className: "boxmodel-position-group" },
         isPositionEditable
           ? dom.button({
               className: buttonClass,
-              title: BOXMODEL_L10N.getStr("boxmodel.geometryButton.tooltip"),
+              title: BOXMODEL_L10N.getStr("boxmodel-geometry-button-title"),
               onClick: this.onToggleGeometryEditor,
             })
           : null,

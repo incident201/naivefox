@@ -22,7 +22,7 @@ import { Utils } from "resource://services-settings/Utils.sys.mjs";
  * This is only intended to be passed to Rust code. If you want a
  * general-purpose Remote settings client, use the JS one:
  *
- * - https://firefox-source-docs.mozilla.org/services/settings/index.html
+ * - https://source.firefox.dev/docs/services/settings/index.html
  * - https://searchfox.org/firefox-main/source/services/settings/remote-settings.sys.mjs
  */
 class _SharedRemoteSettingsService {
@@ -43,7 +43,7 @@ class _SharedRemoteSettingsService {
         appId: Services.appinfo.ID || "",
         channel: AppConstants.IS_ESR ? "esr" : AppConstants.MOZ_UPDATE_CHANNEL,
         appVersion: Services.appinfo.version,
-        locale: Services.locale.appLocaleAsBCP47,
+        locale: Services.locale.appLocale,
         os: AppConstants.platform,
         osVersion: Services.sysinfo.get("version"),
         country: Region.home ?? undefined,
@@ -129,7 +129,7 @@ class _SharedRemoteSettingsService {
         break;
       }
       case "intl:app-locales-changed": {
-        const newLocale = Services.locale.appLocaleAsBCP47;
+        const newLocale = Services.locale.appLocale;
         if (newLocale != this.#config.appContext.locale) {
           this.#config.appContext.locale = newLocale;
           this.#updateConfig();

@@ -3,27 +3,24 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import {
+  DIGEST_LENGTH,
   DIGEST_SCHEDULE_TYPE,
   DIGEST_STATUS,
 } from "moz-src:///browser/components/aiwindow/models/memories/digests/DigestConstants.sys.mjs";
 import { DIGEST_FILTERS } from "moz-src:///browser/components/aiwindow/models/memories/digests/DigestStoreConstants.sys.mjs";
+import { JSONFileStoreBase } from "moz-src:///browser/components/aiwindow/models/memories/JSONFileStoreBase.sys.mjs";
+import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
-const lazy = {};
-ChromeUtils.defineESModuleGetters(lazy, {
-  JSONFile: "resource://gre/modules/JSONFile.sys.mjs",
+const lazy = XPCOMUtils.declareLazy({
+  console: () =>
+    console.createInstance({
+      logModule: "DigestStore",
+      maxLogLevelPref: "browser.smartwindow.memories.logLevel",
+    }),
 });
-ChromeUtils.defineLazyGetter(lazy, "console", () =>
-  console.createInstance({
-    logModule: "DigestStore",
-    maxLogLevelPref: "browser.smartwindow.memories.logLevel",
-  })
-);
 
 const DIGEST_STORE_FILE = "digests.json.lz4";
 const DIGEST_STORE_VERSION = 1;
-
-let gFile;
-let gInitPromise;
 
 /**
  * DigestSchedule schema
@@ -50,7 +47,8 @@ let gInitPromise;
  * @property {string} title - Title of the digest.
  * @property {string} description - Description of the digest.
  * @property {string[]} domains - Domains the digest draws from; empty if none.
- * @property {DigestSchedule} schedule - When the digest should run.
+ * @property {DigestSchedule|null} schedule - When the digest should run, or null if no schedule has been chosen yet, as for a new suggestion.
+ * @property {string|null} length - One of {@link DIGEST_LENGTH}, or null if no length has been chosen yet.
  * @property {number|null} last_run_time - When the digest last ran, in milliseconds since Unix epoch or null if it has never run.
  * @property {number|null} last_read_time - When unread last changed from true to false, in milliseconds since Unix epoch or null if the user has never read the digest.
  * @property {number|null} next_run_time - When the digest is next due to run, in milliseconds since Unix epoch or null if it has no scheduled run.
@@ -114,7 +112,11 @@ const FIELD_VALIDATORS = new Map([
   ["title", nonblankString],
   ["description", nonblankString],
   ["domains", value => Array.isArray(value) && value.every(nonblankString)],
-  ["schedule", isValidSchedule],
+  ["schedule", value => value === null || isValidSchedule(value)],
+  [
+    "length",
+    value => value === null || Object.values(DIGEST_LENGTH).includes(value),
+  ],
   ["last_run_time", value => value === null || timestamp(value)],
   ["last_read_time", value => value === null || timestamp(value)],
   ["next_run_time", value => value === null || timestamp(value)],
@@ -122,8 +124,12 @@ const FIELD_VALIDATORS = new Map([
   ["updated_at", timestamp],
 ]);
 
+// Values for fields added after DIGEST_STORE_VERSION 1, for saved digests
+// that predate them
+const LOAD_DEFAULTS = new Map([["length", null]]);
+
 // Fields addDigest requires when creating a new digest
-const REQUIRED_FIELDS = ["memory_id", "title", "description", "schedule"];
+const REQUIRED_FIELDS = ["memory_id", "title", "description"];
 
 /**
  * Throws if digestPartial is not an object or has an unknown or invalid field.
@@ -191,7 +197,8 @@ function validateGetDigestsOptions(digestIds, attributeFilters) {
 
 /**
  * Resolves a filter field against a digest. Plain fields return
- * `digest[field]`; "schedule.type" returns the schedule's type.
+ * `digest[field]`; "schedule.type" returns the schedule's type or null for a
+ * digest without a schedule.
  *
  * @param {Digest} digest
  * @param {string} field
@@ -199,7 +206,7 @@ function validateGetDigestsOptions(digestIds, attributeFilters) {
  */
 function resolveFilterField(digest, field) {
   if (field === "schedule.type") {
-    return digest.schedule.type;
+    return digest.schedule?.type ?? null;
   }
   return digest[field];
 }
@@ -238,10 +245,13 @@ function sanitizeDigest(record) {
   }
   const clean = {};
   for (const [field, validate] of FIELD_VALIDATORS) {
-    if (!Object.hasOwn(record, field) || !validate(record[field])) {
+    const value = Object.hasOwn(record, field)
+      ? record[field]
+      : LOAD_DEFAULTS.get(field);
+    if (value === undefined || !validate(value)) {
       return null;
     }
-    clean[field] = record[field];
+    clean[field] = value;
   }
   return clean;
 }
@@ -286,50 +296,53 @@ function sanitizeLoadedState(data) {
 }
 
 /**
- * Loads digest data from disk into gFile.
- * Drops invalid data (see {@link sanitizeLoadedState})
- *
- * @returns {Promise<void>}
- */
-async function loadDigests() {
-  gFile = new lazy.JSONFile({
-    path: PathUtils.join(PathUtils.profileDir, "memories", DIGEST_STORE_FILE),
-    compression: "lz4",
-    saveDelayMs: 1000,
-    sanitizedBasename: "digests",
-    saveFailureHandler: () => {
-      lazy.console.error("Failed to save digests");
-    },
-    dataPostProcessor: sanitizeLoadedState,
-  });
-
-  try {
-    await IOUtils.makeDirectory(PathUtils.parent(gFile.path));
-    await gFile.load();
-  } catch (ex) {
-    lazy.console.error("Failed to load digests", ex);
-    gFile.data = makeEmptyState();
-  }
-}
-
-/**
  * Stores digests in the profile's memories directory.
  *
  * Data loads on first use. Mutations schedule a save and return without
- * awaiting the write.
+ * awaiting the write, which finishes at shutdown at the latest.
  */
-export const DigestStore = {
+export class DigestStoreImpl extends JSONFileStoreBase {
+  /** @type {JSONFile} */
+  #file;
+
   /**
-   * Set up the JSONFile and load from disk.
-   *
-   * @returns {Promise<void>}
+   * @param {object} [options]
+   * @param {string} [options.path] - The file to load and save, by default in
+   *   the profile's memories directory.
+   * @param {nsIAsyncShutdownClient} [options.finalizeAt] - Writes pending
+   *   changes before it completes.
    */
-  async ensureInitialized() {
-    if (!gInitPromise) {
-      gInitPromise = loadDigests();
+  constructor({ path, finalizeAt } = {}) {
+    super({
+      path,
+      finalizeAt,
+      defaultPath: () =>
+        PathUtils.join(PathUtils.profileDir, "memories", DIGEST_STORE_FILE),
+      fileOptions: {
+        sanitizedBasename: "digests",
+        saveFailureHandler: () => {
+          lazy.console.error("Failed to save digests");
+        },
+        dataPostProcessor: sanitizeLoadedState,
+      },
+    });
+  }
+
+  /**
+   * Loads digest data from disk, dropping invalid data (see
+   * {@link sanitizeLoadedState}).
+   *
+   * @param {JSONFile} file
+   */
+  async loadFile(file) {
+    this.#file = file;
+    try {
+      await file.load();
+    } catch (ex) {
+      lazy.console.error("Failed to load digests", ex);
+      file.data = makeEmptyState();
     }
-    await gInitPromise;
-  },
+  }
 
   /**
    * Request a debounced write of the current in-memory state to disk.
@@ -338,19 +351,21 @@ export const DigestStore = {
    */
   async requestSave() {
     await this.ensureInitialized();
-    gFile.saveSoon();
-  },
+    this.#file.saveSoon();
+  }
 
   /**
    * Add a new digest, or update an existing one with the same id.
    *
-   * A new digest requires memory_id, title, description, and schedule.
+   * A new digest requires memory_id, title, and description.
    * Omitted fields that aren't required default to:
    * - A generated id
    * - "suggested" status
    * - unread to false
    * - no associated AI tab
    * - empty domains array
+   * - no schedule
+   * - no length
    * - never run
    * - never read
    * - not scheduled
@@ -369,7 +384,7 @@ export const DigestStore = {
 
     // Check if the digest is new or already exists using its ID
     const { id, ...fields } = digestPartial;
-    if (id && gFile.data.digests.some(digest => digest.id === id)) {
+    if (id && this.#file.data.digests.some(digest => digest.id === id)) {
       return this.updateDigest(id, fields);
     }
 
@@ -389,6 +404,8 @@ export const DigestStore = {
       unread: false,
       ai_tab_slug: null,
       domains: [],
+      schedule: null,
+      length: null,
       last_run_time: null,
       last_read_time: null,
       next_run_time: null,
@@ -396,10 +413,10 @@ export const DigestStore = {
       updated_at: now,
       ...prepareFieldsToStore(fields),
     };
-    gFile.data.digests.push(digest);
-    gFile.saveSoon();
+    this.#file.data.digests.push(digest);
+    this.#file.saveSoon();
     return structuredClone(digest);
-  },
+  }
 
   /**
    * Update an existing digest by id.
@@ -427,7 +444,7 @@ export const DigestStore = {
     await this.ensureInitialized();
 
     // Check if the requested digest exists
-    const digest = gFile.data.digests.find(d => d.id === id);
+    const digest = this.#file.data.digests.find(d => d.id === id);
     if (!digest) {
       return null;
     }
@@ -439,9 +456,9 @@ export const DigestStore = {
       defaults.last_read_time = now;
     }
     Object.assign(digest, defaults, prepareFieldsToStore(updates));
-    gFile.saveSoon();
+    this.#file.saveSoon();
     return structuredClone(digest);
-  },
+  }
 
   /**
    * Delete a digest by ID.
@@ -451,7 +468,7 @@ export const DigestStore = {
    */
   async deleteDigest(id) {
     await this.ensureInitialized();
-    const digests = gFile.data.digests;
+    const digests = this.#file.data.digests;
     const index = digests.findIndex(digest => digest.id === id);
 
     // Return false if the requested digest doesn't exist
@@ -460,9 +477,9 @@ export const DigestStore = {
     }
 
     digests.splice(index, 1);
-    gFile.saveSoon();
+    this.#file.saveSoon();
     return true;
-  },
+  }
 
   /**
    * Get all digests, optionally filtered.
@@ -486,7 +503,7 @@ export const DigestStore = {
     validateGetDigestsOptions(digestIds, attributeFilters);
     await this.ensureInitialized();
 
-    let digests = gFile.data.digests;
+    let digests = this.#file.data.digests;
 
     // Filter on IDs first if digestIds is populated
     if (digestIds.size) {
@@ -503,18 +520,7 @@ export const DigestStore = {
 
     // Return a copy of the resulting digest set
     return digests.map(digest => structuredClone(digest));
-  },
+  }
+}
 
-  /**
-   * Finish pending writes and discard cached state. The next operation loads
-   * from the profile path. Tests must await all store operations before resetting.
-   *
-   * @returns {Promise<void>}
-   */
-  async testOnlyFlushAndResetCache() {
-    await gInitPromise;
-    await gFile?.finalize();
-    gFile = null;
-    gInitPromise = null;
-  },
-};
+export const DigestStore = new DigestStoreImpl();

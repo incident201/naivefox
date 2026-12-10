@@ -952,6 +952,7 @@ void GCRuntime::moveToNextSweepGroup() {
 
   if (abortSweepAfterCurrentGroup) {
     markTask.join();
+    resetMarkingWork();
 
     // Abort collection of subsequent sweep groups.
     for (SweepGroupZonesIter zone(this); !zone.done(); zone.next()) {
@@ -963,6 +964,9 @@ void GCRuntime::moveToNextSweepGroup() {
       WeakMapBase::unmarkZone(zone);
 #ifdef DEBUG
       zone->cellsToAssertNotGray().clearAndFree();
+#endif
+#ifdef JS_GC_CONCURRENT_MARKING
+      zone->objectsToShrinkSlots().clearAndFree();
 #endif
     }
 
@@ -1109,13 +1113,9 @@ void GCRuntime::markIncomingGrayCrossCompartmentPointers() {
          src = NextIncomingCrossCompartmentPointer(src, true)) {
       JSObject* dst = CrossCompartmentPointerReferent(src);
       MOZ_ASSERT(dst->compartment() == c);
-      MOZ_ASSERT_IF(src->asTenured().isMarkedBlack(),
-                    dst->asTenured().isMarkedBlack());
 
-      if (src->asTenured().isMarkedGray()) {
-        TraceManuallyBarrieredEdge(marker().tracer(), &dst,
-                                   "cross-compartment gray pointer");
-      }
+      TraceManuallyBarrieredEdge(marker().tracer(), &dst,
+                                 "cross-compartment gray pointer");
     }
 
     c->gcIncomingGrayPointers = nullptr;
@@ -1696,6 +1696,19 @@ void GCRuntime::sweepEmbeddingWeakPointers(JS::GCContext* gcx) {
   callFinalizeCallbacks(gcx, JSFINALIZE_GROUP_START);
 }
 
+#ifdef JS_GC_CONCURRENT_MARKING
+void GCRuntime::shrinkSlotsDeferredWhileMarking(Zone* zone) {
+  MOZ_ASSERT(zone->isGCSweeping());
+
+  auto& objects = zone->objectsToShrinkSlots();
+  for (NativeObject* obj : objects) {
+    MOZ_ASSERT(!IsAboutToBeFinalizedUnbarriered(obj));
+    obj->shrinkSlotsAfterConcurrentMarking(nursery());
+  }
+  objects.clearAndFree();
+}
+#endif
+
 IncrementalProgress GCRuntime::beginSweepingSweepGroup(JS::GCContext* gcx,
                                                        SliceBudget& budget) {
   /*
@@ -1849,6 +1862,9 @@ IncrementalProgress GCRuntime::beginSweepingSweepGroup(JS::GCContext* gcx,
     constexpr AllocKinds backgroundKinds =
         BackgroundObjectFinalizePhase + BackgroundTrivialFinalizePhase;
     initBackgroundSweep(zone, gcx, backgroundKinds);
+#ifdef JS_GC_CONCURRENT_MARKING
+    shrinkSlotsDeferredWhileMarking(zone);
+#endif
   }
 
   MOZ_ASSERT(!sweepZone);

@@ -165,13 +165,15 @@ void nsColumnSetFrame::ForEachColumnRule(
     if (isVertical) {
       nscoord edgeOfPrev = prevFrame->GetRect().YMost() + aPt.y;
       nscoord edgeOfNext = nextFrame->GetRect().Y() + aPt.y;
-      linePt = nsPoint(contentRect.x,
-                       (edgeOfPrev + edgeOfNext - ruleSize.height) / 2);
+      linePt =
+          nsPoint(contentRect.x,
+                  edgeOfPrev + (edgeOfNext - edgeOfPrev - ruleSize.height) / 2);
     } else {
       nscoord edgeOfPrev = prevFrame->GetRect().XMost() + aPt.x;
       nscoord edgeOfNext = nextFrame->GetRect().X() + aPt.x;
-      linePt = nsPoint((edgeOfPrev + edgeOfNext - ruleSize.width) / 2,
-                       contentRect.y);
+      linePt =
+          nsPoint(edgeOfPrev + (edgeOfNext - edgeOfPrev - ruleSize.width) / 2,
+                  contentRect.y);
     }
 
     aSetLineRect(nsRect(linePt, ruleSize));
@@ -1314,7 +1316,7 @@ void nsColumnSetFrame::Reflow(nsPresContext* aPresContext,
 
   MOZ_ASSERT(!HasAbsolutelyPositionedChildren(),
              "ColumnSetWrapperFrame should be the abs.pos container!");
-  FinishAndStoreOverflow(&aDesiredSize, aReflowInput.mStyleDisplay);
+  FinishAndStoreOverflow(&aDesiredSize);
 
   COLUMN_SET_LOG("%s: End Reflow: this=%p", __func__, this);
 }

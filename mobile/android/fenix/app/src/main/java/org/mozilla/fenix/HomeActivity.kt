@@ -32,6 +32,8 @@ import androidx.annotation.IdRes
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.ActionBar
 import androidx.appcompat.widget.Toolbar
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
 import androidx.core.os.BundleCompat
@@ -164,6 +166,7 @@ import org.mozilla.fenix.home.HomeFragmentDirections
 import org.mozilla.fenix.home.TopSitesRefresher
 import org.mozilla.fenix.home.intent.AssistIntentProcessor
 import org.mozilla.fenix.home.intent.CrashReporterIntentProcessor
+import org.mozilla.fenix.home.intent.FxaAuthFlowIntentProcessor
 import org.mozilla.fenix.home.intent.HomeDeepLinkIntentProcessor
 import org.mozilla.fenix.home.intent.LensResultIntentProcessor
 import org.mozilla.fenix.home.intent.OpenBrowserIntentProcessor
@@ -175,9 +178,9 @@ import org.mozilla.fenix.home.intent.OpenTabsTrayIntentProcessor
 import org.mozilla.fenix.home.intent.SpeechProcessingIntentProcessor
 import org.mozilla.fenix.home.intent.StartSearchIntentProcessor
 import org.mozilla.fenix.home.topsites.DefaultPinnedSitesBinding
-import org.mozilla.fenix.ipprotection.store.ErrorMessages
 import org.mozilla.fenix.ipprotection.store.IPProtectionInfoPrompter
 import org.mozilla.fenix.messaging.FenixMessageSurfaceId
+import org.mozilla.fenix.messaging.MessageController
 import org.mozilla.fenix.messaging.MessageNotificationWorker
 import org.mozilla.fenix.nimbus.FxNimbus
 import org.mozilla.fenix.onboarding.ensureMarketingChannelExists
@@ -271,14 +274,6 @@ open class HomeActivity : LocaleAwareAppCompatActivity(), NavHostActivity, Crash
         IPProtectionInfoPrompter(
             store = components.ipProtection.store,
             appStore = components.appStore,
-            errorMessages =
-                ErrorMessages(
-                    dataLimitReached =
-                        this.getString(
-                            R.string.ip_protection_data_limit_reached_snackbar,
-                            FxNimbus.features.ipProtection.value().dataLimitGigabyte,
-                        )
-                ),
             repository = components.ipProtection.ipProtectionRepository,
         )
     }
@@ -409,6 +404,17 @@ open class HomeActivity : LocaleAwareAppCompatActivity(), NavHostActivity, Crash
 
     private val externalSourceIntentProcessors by lazy {
         listOf(
+            // auth flow intent should be before HomeDeepLinkIntentProcessor because
+            // the HomeDeepLinkIntentProcessor consumes/intercepts any built-in deeplink
+            FxaAuthFlowIntentProcessor(
+                context = this,
+                accountManager = components.backgroundServices.accountManager,
+                syncConfig = components.backgroundServices.syncConfig,
+                ipProtection = components.ipProtection.feature,
+                coroutineScope = lifecycleScope,
+                ioDispatcher = IO,
+                mainDispatcher = Main,
+            ),
             HomeDeepLinkIntentProcessor(
                 activity = this,
                 shareUseCases = components.useCases.shareUseCases,
@@ -586,9 +592,11 @@ open class HomeActivity : LocaleAwareAppCompatActivity(), NavHostActivity, Crash
                         visibility = View.VISIBLE
 
                         setContent {
+                            val tabSettings by components.tabDataCoordinator.tabSettings.collectAsState()
+
                             FenixOverlay(
                                 browserStore = components.core.store,
-                                inactiveTabsEnabled = components.settings.inactiveTabsAreEnabled,
+                                inactiveTabsEnabled = tabSettings?.inactiveTabsEnabled ?: true,
                                 loginsStorage = components.core.passwordsStorage,
                                 tabGroupRepository = components.core.tabGroupRepository,
                                 listenStore = components.listenToPage.store,
@@ -630,7 +638,9 @@ open class HomeActivity : LocaleAwareAppCompatActivity(), NavHostActivity, Crash
 
             if (shouldNavigateToBrowserOnColdStart(savedInstanceState)) {
                 if (shouldStartOnHome() && components.settings.enableHomepageAsNewTab) {
-                    components.useCases.fenixBrowserUseCases.addNewHomepageTab()
+                    lifecycleScope.launch {
+                        components.useCases.fenixBrowserUseCases.selectOrAddHomepageTabAfterRestore()
+                    }
                 } else if (!shouldStartOnHome()) {
                     navigateToBrowserOnColdStart()
                 }
@@ -1844,12 +1854,15 @@ open class HomeActivity : LocaleAwareAppCompatActivity(), NavHostActivity, Crash
             )
 
         researchSurfaceDialogFragment.onAccept = {
-            processIntent(messaging.getIntentForMessage(nextMessage))
-            components.appStore.dispatch(AppAction.MessagingAction.MessageClicked(nextMessage))
+            val actionName = MessageController.ActionName.PRIMARY_BUTTON.value
+            messaging.getIntentForMessageAction(nextMessage.id, actionName, nextMessage.messageAction)?.let {
+                processIntent(it)
+            }
+            components.appStore.dispatch(AppAction.MessagingAction.MessageClicked(nextMessage.id, actionName))
         }
 
         researchSurfaceDialogFragment.onDismiss = {
-            components.appStore.dispatch(AppAction.MessagingAction.MessageDismissed(nextMessage))
+            components.appStore.dispatch(AppAction.MessagingAction.MessageDismissed(nextMessage.id))
         }
 
         lifecycleScope.launch(Main) {

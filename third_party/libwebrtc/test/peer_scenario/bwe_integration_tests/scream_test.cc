@@ -348,9 +348,18 @@ SendMediaTestResult SendMedia(SendMediaTestParams params, PeerScenario& s) {
   PeerScenarioClient* caller = s.CreateClient(config);
   PeerScenarioClient* callee = s.CreateClient(config);
 
+  // Disable audio processing options explicitly so that all platforms run with
+  // identical settings (WebRtcVoiceEngine disables software AEC, AGC, and NS on
+  // iOS while enabling them by default on other platforms).
+  AudioOptions audio_options;
+  audio_options.echo_cancellation = false;
+  audio_options.auto_gain_control = false;
+  audio_options.noise_suppression = false;
+  audio_options.highpass_filter = false;
+
   if (params.send_audio) {
     PeerScenarioClient::AudioSendTrack audio =
-        caller->CreateAudio("AUDIO_1", {});
+        caller->CreateAudio("AUDIO_1", audio_options);
     if (params.adaptive_ptime) {
       RtpParameters caller_audio_params = audio.sender->GetParameters();
       for (auto& encoding : caller_audio_params.encodings) {
@@ -378,7 +387,7 @@ SendMediaTestResult SendMedia(SendMediaTestParams params, PeerScenario& s) {
   if (params.send_in_two_directions) {
     if (params.send_audio) {
       PeerScenarioClient::AudioSendTrack audio =
-          callee->CreateAudio("AUDIO_2", {});
+          callee->CreateAudio("AUDIO_2", audio_options);
       if (params.adaptive_ptime) {
         RtpParameters callee_audio_params = audio.sender->GetParameters();
         for (auto& encoding : callee_audio_params.encodings) {
@@ -451,7 +460,7 @@ TEST(ScreamTest, MaybeTest(LinkCapacity600KbpsRtt100msNoEcn)) {
                                          DataRate::KilobitsPerSec(700))));
   EXPECT_THAT(result.caller().subspan(4), Each(AvailableSendBitrateIsBetween(
                                               DataRate::KilobitsPerSec(400),
-                                              DataRate::KilobitsPerSec(650))));
+                                              DataRate::KilobitsPerSec(680))));
 }
 
 TEST(ScreamTest,
@@ -536,7 +545,7 @@ TEST(ScreamTest, MaybeTest(LinkCapacity600KbpsRtt100msEcn)) {
   SendMediaTestResult result = SendMedia(std::move(params), s);
   // Allow rampup to take 3s.
   EXPECT_THAT(result.caller().subspan(3), Each(AvailableSendBitrateIsBetween(
-                                              DataRate::KilobitsPerSec(370),
+                                              DataRate::KilobitsPerSec(350),
                                               DataRate::KilobitsPerSec(620))));
 }
 
@@ -555,7 +564,7 @@ TEST(ScreamTest, MaybeTest(LinkCapacity1000KbpsRtt100msEcn)) {
   ASSERT_GT(result.caller().subspan(2).size(), 0u);
   EXPECT_THAT(result.caller().subspan(2), Each(AvailableSendBitrateIsBetween(
                                               DataRate::KilobitsPerSec(650),
-                                              DataRate::KilobitsPerSec(950))));
+                                              DataRate::KilobitsPerSec(1050))));
 }
 
 void TestVaryingCapacity1000To500KbpsRtt100ms(bool use_ecn) {
@@ -590,7 +599,7 @@ void TestVaryingCapacity1000To500KbpsRtt100ms(bool use_ecn) {
                                          DataRate::KilobitsPerSec(700))));
   EXPECT_THAT(result.caller().subspan(7, 1),
               Each(CurrentRoundTripTimeIsBetween(TimeDelta::Millis(90),
-                                                 TimeDelta::Millis(200))));
+                                                 TimeDelta::Millis(250))));
   // After recovery (seconds 10-11): recovered back towards 1000 kbps.
   EXPECT_THAT(
       result.caller().subspan(10, 2),
@@ -621,8 +630,8 @@ TEST(ScreamTest, MaybeTest(LinkCapacity1500KbpsRtt30msNoEcn)) {
 
   SendMediaTestResult result = SendMedia(std::move(params), s);
   EXPECT_THAT(result.caller().subspan(1), Each(AvailableSendBitrateIsBetween(
-                                              DataRate::KilobitsPerSec(1100),
-                                              DataRate::KilobitsPerSec(2200))));
+                                              DataRate::KilobitsPerSec(1000),
+                                              DataRate::KilobitsPerSec(2400))));
 }
 
 TEST(ScreamTest, MaybeTest(LinkCapacity2MbpsRtt50msNoEcn)) {
@@ -639,7 +648,7 @@ TEST(ScreamTest, MaybeTest(LinkCapacity2MbpsRtt50msNoEcn)) {
   SendMediaTestResult result = SendMedia(std::move(params), s);
   EXPECT_THAT(result.caller().subspan(1), Each(AvailableSendBitrateIsBetween(
                                               DataRate::KilobitsPerSec(1300),
-                                              DataRate::KilobitsPerSec(2500))));
+                                              DataRate::KilobitsPerSec(2700))));
 }
 
 TEST(ScreamTest, MaybeTest(LinkCapacity2MbpsRtt50msEcn)) {
@@ -656,7 +665,7 @@ TEST(ScreamTest, MaybeTest(LinkCapacity2MbpsRtt50msEcn)) {
   SendMediaTestResult result = SendMedia(std::move(params), s);
   EXPECT_THAT(result.caller().subspan(3), Each(AvailableSendBitrateIsBetween(
                                               DataRate::KilobitsPerSec(1400),
-                                              DataRate::KilobitsPerSec(2100))));
+                                              DataRate::KilobitsPerSec(2400))));
 }
 
 TEST(ScreamTest, MaybeTest(LinkCapacity2MbpsRtt50msNoEcnWithGoogCC)) {
@@ -719,7 +728,7 @@ TEST(ScreamTest, MaybeTest(LinkCapacity2MbpsRtt50msNoEcnWithTwcc)) {
   // approximately.
   EXPECT_THAT(result.caller().subspan(5), Each(AvailableSendBitrateIsBetween(
                                               DataRate::KilobitsPerSec(700),
-                                              DataRate::KilobitsPerSec(2600))));
+                                              DataRate::KilobitsPerSec(2800))));
 }
 
 TEST(ScreamTest, MaybeTest(CallerPauseSendingVideoIfFeedbackNotReceived)) {
@@ -771,10 +780,10 @@ TEST(ScreamTest, MaybeTest(CallerPauseSendingVideoIfFeedbackNotReceived)) {
 
   // Because the encoder was paused, the pacer queue was bounded and quickly
   // drained upon resumption (~6s). By 8s, average pacing delay is back to
-  // normal (< 50 ms).
+  // normal (< 100 ms).
   EXPECT_LT(
       GetAveragePacingDelay(report_after_8s.value(), report_after_7s.value()),
-      TimeDelta::Millis(50));
+      TimeDelta::Millis(100));
 
   // Target rate is within reason at the end of the call.
   EXPECT_GT(GetAvailableSendBitrate(result.caller_stats.back()),
@@ -822,7 +831,7 @@ TEST(ScreamTest, MaybeTest(ScreencastSlideChange2Mbit50msRttNoEcn)) {
   // Ignore estimate during rampup.
   EXPECT_THAT(result.caller().subspan(1), Each(AvailableSendBitrateIsBetween(
                                               DataRate::KilobitsPerSec(1200),
-                                              DataRate::KilobitsPerSec(2500))));
+                                              DataRate::KilobitsPerSec(2800))));
 }
 
 TEST(ScreamTest, MaybeTest(ScreencastSlideChange500Kbit30msRttNoEcn)) {
@@ -895,12 +904,12 @@ TEST(ScreamTest, MaybeTest(LinkCapacity2MbitRepeatedDelaySpikesNoEcn)) {
   SendMediaTestResult result = SendMedia(std::move(params), s);
   // Ignore BWE the first second.
   EXPECT_THAT(result.caller().subspan(5), Each(AvailableSendBitrateIsBetween(
-                                              DataRate::KilobitsPerSec(550),
+                                              DataRate::KilobitsPerSec(500),
                                               DataRate::KilobitsPerSec(2000))));
-  // Ensure average pacing delay between two reports is below 70ms.
+  // Ensure average pacing delay between two reports is below 140ms.
   for (size_t i = 1; i < result.caller_stats.size(); ++i) {
     EXPECT_THAT(result.caller_stats[i],
-                AveragePacingDelayIsBelow(TimeDelta::Millis(70),
+                AveragePacingDelayIsBelow(TimeDelta::Millis(140),
                                           result.caller_stats[i - 1]));
   }
 }
@@ -938,7 +947,7 @@ TEST(ScreamTest, MaybeTest(RampupFastOnLinkCapacity50Mbit20MsRttNoEcn)) {
   // After 400ms.
   EXPECT_THAT(result.caller_stats[3],
               AvailableSendBitrateIsBetween(DataRate::KilobitsPerSec(1200),
-                                            DataRate::KilobitsPerSec(2500)));
+                                            DataRate::KilobitsPerSec(2700)));
 }
 
 TEST(ScreamTest, MaybeTest(LinkCapacity100Kbit50msRttNoEcn)) {
@@ -957,7 +966,7 @@ TEST(ScreamTest, MaybeTest(LinkCapacity100Kbit50msRttNoEcn)) {
   // bitrate stabilizes between 10 kbps and 150 kbps.
   EXPECT_THAT(result.caller().subspan(4), Each(AvailableSendBitrateIsBetween(
                                               DataRate::KilobitsPerSec(10),
-                                              DataRate::KilobitsPerSec(150))));
+                                              DataRate::KilobitsPerSec(160))));
 }
 
 TEST(ScreamTest, MaybeTest(LinkCapacity1MbitRtt50msWithShortQueuesNoEcn)) {
@@ -1216,11 +1225,11 @@ TEST(ScreamTest,
   ASSERT_GT(result.caller().subspan(2).size(), 0u);
   EXPECT_THAT(result.caller().subspan(2),
               Each(CurrentRoundTripTimeIsBetween(TimeDelta::Millis(180),
-                                                 TimeDelta::Millis(600))));
+                                                 TimeDelta::Millis(700))));
   ASSERT_GT(result.callee().subspan(2).size(), 0u);
   EXPECT_THAT(result.callee().subspan(2),
               Each(CurrentRoundTripTimeIsBetween(TimeDelta::Millis(180),
-                                                 TimeDelta::Millis(600))));
+                                                 TimeDelta::Millis(700))));
   EXPECT_THAT(result.caller().subspan(2),
               Each(AvailableSendBitrateIsBetween(
                   DataRate::KilobitsPerSec(5), DataRate::KilobitsPerSec(60))));

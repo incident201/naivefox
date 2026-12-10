@@ -80,8 +80,8 @@ class RtpSenderInternal : public RtpSenderInterface {
   // description).
   PLAN_B_ONLY virtual void SetSsrc(uint32_t ssrc) = 0;
 
-  // Same as `SetSsrc()` but performs the worker thread part of the work in a
-  // task that the caller must run on the worker thread.
+  // Same as `SetSsrc()` but performs the network thread part of the work in a
+  // task that the caller must run on the network thread.
   // `layer_count` is the number of send layers that the applied local
   // description describes for this sender, i.e. the number of primary SSRCs in
   // the `StreamParams` for the stream the sender is being attached to. This is
@@ -92,6 +92,20 @@ class RtpSenderInternal : public RtpSenderInterface {
   [[nodiscard]] virtual ScopedOperationsBatcher::BatchTaskWithFinalizer
   SetSsrcTask(uint32_t ssrc, size_t layer_count) = 0;
 
+  // The arguments of the `SetSsrcTask()` overload above.
+  struct SsrcAndLayerCount {
+    uint32_t ssrc = 0;
+    size_t layer_count = 0;
+  };
+
+  // Same as `SetSsrcTask()` above, for an SSRC that is only known when the
+  // returned task runs, e.g. because an earlier task in the same batch applies
+  // the local description that creates the send stream. `get_ssrc` runs on the
+  // network thread. Unlike above, the signaling thread state of the sender
+  // only changes in the finalizer, i.e. if the returned task runs.
+  [[nodiscard]] virtual ScopedOperationsBatcher::BatchTaskWithFinalizer
+  SetSsrcTask(absl::AnyInvocable<SsrcAndLayerCount() &&> get_ssrc) = 0;
+
   virtual void set_stream_ids(const std::vector<std::string>& stream_ids) = 0;
   virtual void set_init_send_encodings(
       const std::vector<RtpEncodingParameters>& init_send_encodings) = 0;
@@ -101,10 +115,10 @@ class RtpSenderInternal : public RtpSenderInterface {
   virtual void Stop() = 0;
 
   // Cleans up the state on the signaling thread, as `Stop()` does, but does
-  // not perform the worker thread cleanup directly. Instead, returns a task
-  // that the caller must invoke on the worker thread to perform that work.
-  // Note that if no worker thread needs to be done, the retuned task will be
-  // empty.
+  // not perform the network thread cleanup directly. Instead, returns a task
+  // that the caller must invoke on the network thread to perform that work.
+  // Note that if no network thread work needs to be done, the returned task
+  // will be empty.
   virtual absl::AnyInvocable<void() &&> DetachTrackAndGetStopTask() = 0;
 
   // `GetParameters` and `SetParameters` operate with a transactional model.
@@ -167,6 +181,7 @@ class RtpSenderBase : public RtpSenderInternal, public ObserverInterface {
   MediaType media_type() const final { return media_type_; }
 
   RtpParameters GetParameters() const override;
+  RtpParameters GetParametersReadOnly() const override;
   RTCError SetParameters(const RtpParameters& parameters) override;
   void SetParametersAsync(const RtpParameters& parameters,
                           SetParametersCallback callback) override;
@@ -194,6 +209,8 @@ class RtpSenderBase : public RtpSenderInternal, public ObserverInterface {
   ScopedOperationsBatcher::BatchTaskWithFinalizer SetSsrcTask(
       uint32_t ssrc,
       size_t layer_count) override;
+  ScopedOperationsBatcher::BatchTaskWithFinalizer SetSsrcTask(
+      absl::AnyInvocable<SsrcAndLayerCount() &&> get_ssrc) override;
 
   uint32_t ssrc() const override {
     RTC_DCHECK_RUN_ON(signaling_thread_);
@@ -302,7 +319,7 @@ class RtpSenderBase : public RtpSenderInternal, public ObserverInterface {
   // null, it must be valid at least until this sender becomes stopped.
   RtpSenderBase(const Environment& env,
                 Thread* signaling_thread,
-                Thread* worker_thread,
+                Thread* network_thread,
                 absl::string_view id,
                 MediaType media_type,
                 SetStreamsObserver* set_streams_observer,
@@ -321,10 +338,15 @@ class RtpSenderBase : public RtpSenderInternal, public ObserverInterface {
   virtual std::string track_kind() const = 0;
 
   // Enable sending on the media channel.
-  virtual void SetSend() = 0;
+  void SetSend() RTC_RUN_ON(signaling_thread_);
+  // Reads the track state and returns a task that applies it to the media
+  // channel for the SSRC that the task is called with. The task runs on the
+  // network thread and returns false on failure.
+  virtual absl::AnyInvocable<bool(uint32_t ssrc) &&> GetSetSendTask()
+      RTC_RUN_ON(signaling_thread_) = 0;
   // Disable sending on the media channel.
   virtual void ClearSend() = 0;
-  virtual void ClearSend_w(uint32_t ssrc) RTC_RUN_ON(worker_thread_) = 0;
+  virtual void ClearSend_n(uint32_t ssrc) RTC_RUN_ON(network_thread_) = 0;
 
   // Template method pattern to allow subclasses to add custom behavior for
   // when tracks are attached, detached, and for adding tracks to statistics.
@@ -334,8 +356,8 @@ class RtpSenderBase : public RtpSenderInternal, public ObserverInterface {
   virtual void RemoveTrackFromStats() RTC_RUN_ON(signaling_thread_) {}
 
   // Special case for downstream code that calls into this code with a
-  // configuration where the signaling, worker and network threads are all
-  // configured to be the same thread.
+  // configuration where the signaling and network threads are configured to
+  // be the same thread.
   RTCError SetParametersInternalWorkaround(const RtpParameters& parameters);
 
   // Helper function to extract the factory override from the injector.
@@ -352,12 +374,26 @@ class RtpSenderBase : public RtpSenderInternal, public ObserverInterface {
   // them. A nullopt `ssrc` means that there is no send stream to apply them
   // to. Returns the parameters the media channel ended up with, or nullopt if
   // the media channel was left untouched.
-  std::optional<RtpParameters> ApplyInitParameters_w(
-      std::optional<uint32_t> ssrc) RTC_RUN_ON(worker_thread_);
+  std::optional<RtpParameters> ApplyInitParameters_n(
+      std::optional<uint32_t> ssrc) RTC_RUN_ON(network_thread_);
+
+  // Drops the init encodings beyond `layer_count`, the number of send layers
+  // that the applied local description describes for the send stream that the
+  // sender is about to be attached to.
+  void DropSurplusInitEncodings(size_t layer_count);
+
+  // Returns the network thread part of `SetSsrcTask()`: a task that stops
+  // sending on `clear_send_ssrc`, calls `set_send` and applies the
+  // configuration that the sender holds to the send stream for the SSRC that
+  // the task is called with.
+  absl::AnyInvocable<ScopedOperationsBatcher::BatchTaskResult(uint32_t ssrc) &&>
+  GetSetSsrcTask(std::optional<uint32_t> clear_send_ssrc,
+                 absl::AnyInvocable<bool(uint32_t ssrc) &&> set_send)
+      RTC_RUN_ON(signaling_thread_);
 
   const Environment env_;
   TaskQueueBase* const signaling_thread_;
-  Thread* const worker_thread_;
+  Thread* const network_thread_;
   // TODO(tommi): The type for ssrc_ should be `std::optional<uint32_t>`
   // since 0 is a legal SSRC value.
   uint32_t ssrc_ RTC_GUARDED_BY(signaling_thread_) = 0;
@@ -369,7 +405,7 @@ class RtpSenderBase : public RtpSenderInternal, public ObserverInterface {
   std::vector<std::string> stream_ids_;
   RtpParameters init_parameters_;
   // The parameters of the media channel for `ssrc_`, cached on the signaling
-  // thread to avoid blocking calls to the worker thread. Operations that
+  // thread to avoid blocking calls to the network thread. Operations that
   // change the parameters of the media channel either update the cache with
   // the resulting parameters (see `UpdateCache()`) or invalidate it (see
   // `InvalidateCache()`). `GetParametersInternal()` populates an empty cache.
@@ -377,7 +413,7 @@ class RtpSenderBase : public RtpSenderInternal, public ObserverInterface {
       RTC_GUARDED_BY(signaling_thread_);
   // Incremented by `InvalidateCache()` and `UpdateCache()`. The completion of
   // a non-blocking `SetParametersInternal()` call delivers parameters that
-  // were read on the worker thread before the completion was posted. Those
+  // were read on the network thread before the completion was posted. Those
   // only populate the cache if the cache is empty and the generation hasn't
   // changed since the call was made, i.e. if no other operation has changed
   // the parameters in the meantime.
@@ -387,15 +423,16 @@ class RtpSenderBase : public RtpSenderInternal, public ObserverInterface {
   // TODO(tommi): Several member variables in this class (ssrc_, stopped_, etc)
   // are accessed from more than one thread without a guard or lock. Internally
   // there are also several Invoke()s that we could remove since the upstream
-  // code may already be performing several operations on the worker thread. Add
-  // RTC_GUARDED_BY(worker_thread_).
-  MediaSendChannelInterface* media_channel_ RTC_GUARDED_BY(worker_thread_) =
+  // code may already be performing several operations on the network thread.
+  // Add RTC_GUARDED_BY(network_thread_).
+  MediaSendChannelInterface* media_channel_ RTC_GUARDED_BY(network_thread_) =
       nullptr;
-  // Apply RTC_GUARDED_BY(signaling_thread_) when not accessed from worker.
+  // Apply RTC_GUARDED_BY(signaling_thread_) when not accessed from the network
+  // thread.
   scoped_refptr<MediaStreamTrackInterface> track_;
 
   scoped_refptr<DtlsTransportInterface> dtls_transport_;
-  // Apply RTC_GUARDED_BY(worker_thread_) when no longer accessed from unknown
+  // Apply RTC_GUARDED_BY(network_thread_) when no longer accessed from unknown
   // threads. Alternatively make const.
   scoped_refptr<FrameEncryptorInterface> frame_encryptor_;
   // `last_transaction_id_` is used to verify that `SetParameters` is receiving
@@ -421,14 +458,14 @@ class RtpSenderBase : public RtpSenderInternal, public ObserverInterface {
   scoped_refptr<VideoEncoderFactory::EncoderSelectorInterface>
       encoder_selector_;
 
-  scoped_refptr<PendingTaskSafetyFlag> worker_safety_;
+  scoped_refptr<PendingTaskSafetyFlag> network_safety_;
   ScopedTaskSafety signaling_safety_;
 
   absl::AnyInvocable<RTCError()> enable_sframe_at_owner_
       RTC_GUARDED_BY(signaling_thread_);
 
   std::optional<SframeEncryptionConfig> sframe_encryption_config_
-      RTC_GUARDED_BY(worker_thread_);
+      RTC_GUARDED_BY(network_thread_);
 };
 
 // LocalAudioSinkAdapter receives data callback as a sink to the local
@@ -483,7 +520,7 @@ class AudioRtpSender : public DtmfProviderInterface, public RtpSenderBase {
   static scoped_refptr<AudioRtpSender> Create(
       const Environment& env,
       Thread* signaling_thread,
-      Thread* worker_thread,
+      Thread* network_thread,
       absl::string_view id,
       LegacyStatsCollectorInterface* stats,
       SetStreamsObserver* set_streams_observer,
@@ -512,7 +549,7 @@ class AudioRtpSender : public DtmfProviderInterface, public RtpSenderBase {
  protected:
   AudioRtpSender(const Environment& env,
                  Thread* signaling_thread,
-                 Thread* worker_thread,
+                 Thread* network_thread,
                  absl::string_view id,
                  LegacyStatsCollectorInterface* legacy_stats,
                  SetStreamsObserver* set_streams_observer,
@@ -522,9 +559,10 @@ class AudioRtpSender : public DtmfProviderInterface, public RtpSenderBase {
                  std::vector<RtpEncodingParameters> init_send_encodings,
                  std::vector<Codec> send_codecs);
 
-  void SetSend() override;
+  absl::AnyInvocable<bool(uint32_t ssrc) &&> GetSetSendTask()
+      RTC_RUN_ON(signaling_thread_) override;
   void ClearSend() override;
-  void ClearSend_w(uint32_t ssrc) RTC_RUN_ON(worker_thread_) override;
+  void ClearSend_n(uint32_t ssrc) RTC_RUN_ON(network_thread_) override;
 
   // Hooks to allow custom logic when tracks are attached and detached.
   void AttachTrack() RTC_RUN_ON(signaling_thread_) override;
@@ -534,7 +572,7 @@ class AudioRtpSender : public DtmfProviderInterface, public RtpSenderBase {
 
  private:
   VoiceMediaSendChannelInterface* voice_media_channel()
-      RTC_RUN_ON(worker_thread_) {
+      RTC_RUN_ON(network_thread_) {
     return media_channel_->AsVoiceSendChannel();
   }
   scoped_refptr<AudioTrackInterface> audio_track() const
@@ -566,7 +604,7 @@ class VideoRtpSender : public RtpSenderBase {
   static scoped_refptr<VideoRtpSender> Create(
       const Environment& env,
       Thread* signaling_thread,
-      Thread* worker_thread,
+      Thread* network_thread,
       absl::string_view id,
       SetStreamsObserver* set_streams_observer,
       absl::AnyInvocable<RTCError()> enable_sframe_at_owner,
@@ -591,7 +629,7 @@ class VideoRtpSender : public RtpSenderBase {
  protected:
   VideoRtpSender(const Environment& env,
                  Thread* signaling_thread,
-                 Thread* worker_thread,
+                 Thread* network_thread,
                  absl::string_view id,
                  SetStreamsObserver* set_streams_observer,
                  absl::AnyInvocable<RTCError()> enable_sframe_at_owner,
@@ -602,16 +640,17 @@ class VideoRtpSender : public RtpSenderBase {
                  std::vector<std::string> stream_ids,
                  std::vector<Codec> send_codecs);
 
-  void SetSend() override;
+  absl::AnyInvocable<bool(uint32_t ssrc) &&> GetSetSendTask()
+      RTC_RUN_ON(signaling_thread_) override;
   void ClearSend() override;
-  void ClearSend_w(uint32_t ssrc) RTC_RUN_ON(worker_thread_) override;
+  void ClearSend_n(uint32_t ssrc) RTC_RUN_ON(network_thread_) override;
 
   // Hook to allow custom logic when tracks are attached.
   void AttachTrack() RTC_RUN_ON(signaling_thread_) override;
 
  private:
   VideoMediaSendChannelInterface* video_media_channel()
-      RTC_RUN_ON(worker_thread_) {
+      RTC_RUN_ON(network_thread_) {
     return media_channel_->AsVideoSendChannel();
   }
   scoped_refptr<VideoTrackInterface> video_track() const

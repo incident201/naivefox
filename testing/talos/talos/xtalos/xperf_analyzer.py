@@ -8,6 +8,7 @@ import re
 import subprocess
 from abc import ABCMeta, abstractmethod
 from collections import deque
+from pathlib import Path
 from uuid import UUID
 
 # This constant must match the event declared in
@@ -476,7 +477,7 @@ class Nth(EventExpression):
         if evt != self.event:
             raise Exception(
                 "Nth expression for event "
-                + '"%s" fired for event "%s" instead' % (self.event, evt)
+                + f'"{self.event}" fired for event "{evt}" instead'
             )
         self.match_count += 1
         if self.match_count == self.N:
@@ -499,7 +500,7 @@ class Nth(EventExpression):
         if lastDigit == "1":
             return "st"
         elif lastDigit == "2":
-            return "nd"
+            return "nd"  # codespell:ignore nd
         elif lastDigit == "3":
             return "rd"
         else:
@@ -515,20 +516,20 @@ class EventSequence(EventExpression):
     the correct order. Once the final event in the sequence is received, then
     the EventSequence fires itself.
 
-    One interesting point of note is what happens when one of the events passed
-    into the EventSequence is persistent. If a peristent event is supplied as
-    the final entry in the sequence, and since the persistent event never
-    retires itself, the sequence will keep firing every time the persistent
-    event fires. This allows the user to provide an event sequence that is
-    essentially interpreted as, "once all of these other events have triggered,
-    fire this last one repeatedly for the remainder of the analysis."
+    One interesting point of note is what happens when the attribute that owns
+    the EventSequence is persistent. A persistent attribute never retires its
+    events, so after the final event in the sequence has fired, the sequence
+    will keep firing every time that final event fires. This allows the user
+    to provide an event sequence that is essentially interpreted as, "once all
+    of these other events have triggered, fire this last one repeatedly for the
+    remainder of the analysis."
     """
 
     def __init__(self, *events):
         super().__init__(list(events))
         if len(events) < 2:
             raise Exception(
-                "EventSequence requires at least two events, %d provided" % len(events)
+                f"EventSequence requires at least two events, {len(events)} provided"
             )
         self.events = deque(events)
         self.seen_events = []
@@ -542,7 +543,7 @@ class EventSequence(EventExpression):
             and evt != self.seen_events[-1]
         ):
             raise Exception(
-                'Unexpected event "%s" is not a member of this event sequence' % (evt)
+                f'Unexpected event "{evt}" is not a member of this event sequence'
             )
 
         # Move the event from events queue to seen_events
@@ -596,7 +597,7 @@ class BindThread(EventExpression):
         if evt != self.event:
             raise Exception(
                 "BindThread expression for event "
-                + '"%s" fired for event "%s" instead' % (self.event, evt)
+                + f'"{self.event}" fired for event "{evt}" instead'
             )
         self.attr.on_event_matched(self)
 
@@ -917,7 +918,7 @@ class XPerfFile:
         self.xperf_path = xperf_path
 
         if "etlfile" in kwargs:
-            self.etlfile = os.path.abspath(kwargs["etlfile"])
+            self.etlfile = os.path.abspath(kwargs["etlfile"])  # noqa: PTH100
         elif "etluser" in kwargs and "etlkernel" in kwargs:
             self.etlfile = self.etl_merge_user_kernel(**kwargs)
         elif "csvfile" not in kwargs:
@@ -925,12 +926,12 @@ class XPerfFile:
 
         if self.etlfile:
             try:
-                self.csvout = os.path.abspath(kwargs["csvout"])
+                self.csvout = os.path.abspath(kwargs["csvout"])  # noqa: PTH100
             except KeyError:
                 pass
             self.csvfile = self.etl2csv()
         else:
-            self.csvfile = os.path.abspath(kwargs["csvfile"])
+            self.csvfile = os.path.abspath(kwargs["csvfile"])  # noqa: PTH100
 
         try:
             self.keepcsv = kwargs["keepcsv"]
@@ -952,22 +953,21 @@ class XPerfFile:
         access_flags = os.R_OK | os.X_OK
         path_entries = os.environ["PATH"].split(os.pathsep)
         for entry in path_entries:
-            full = os.path.join(entry, leaf_name)
+            full = Path(entry, leaf_name)
             if os.access(full, access_flags):
-                self.xperf_path = os.path.abspath(full)
+                self.xperf_path = str(full.absolute())
                 return self.xperf_path
 
         raise Exception("Cannot find xperf")
 
     def etl_merge_user_kernel(self, **kwargs):
-        user = os.path.abspath(kwargs["etluser"])
-        kernel = os.path.abspath(kwargs["etlkernel"])
-        (base, leaf) = os.path.split(user)
-        merged = os.path.join(base, "merged.etl")
+        user = os.path.abspath(kwargs["etluser"])  # noqa: PTH100
+        kernel = os.path.abspath(kwargs["etlkernel"])  # noqa: PTH100
+        merged = str(Path(user).parent / "merged.etl")
 
         xperf_cmd = [self.get_xperf_path(), "-merge", user, kernel, merged]
         if self.debug:
-            print("Executing '%s'" % subprocess.list2cmdline(xperf_cmd))
+            print(f"Executing '{subprocess.list2cmdline(xperf_cmd)}'")
         subprocess.call(xperf_cmd)
         return merged
 
@@ -975,13 +975,11 @@ class XPerfFile:
         if self.csvout:
             abs_csv_name = self.csvout
         else:
-            (base, leaf) = os.path.split(self.etlfile)
-            (leaf, ext) = os.path.splitext(leaf)
-            abs_csv_name = os.path.join(base, f"{leaf}.csv")
+            abs_csv_name = str(Path(self.etlfile).with_suffix(".csv"))
 
         xperf_cmd = [self.get_xperf_path(), "-i", self.etlfile, "-o", abs_csv_name]
         if self.debug:
-            print("Executing '%s'" % subprocess.list2cmdline(xperf_cmd))
+            print(f"Executing '{subprocess.list2cmdline(xperf_cmd)}'")
         subprocess.call(xperf_cmd)
         return abs_csv_name
 
@@ -1148,8 +1146,7 @@ if __name__ == "__main__":
                 print(f"Results: [{attr.get_results()!r}]")
 
             def test_filter_exclude_dll(file):
-                (base, ext) = os.path.splitext(file)
-                return ext.lower() != ".dll"
+                return Path(file).suffix.lower() != ".dll"
 
             myfilters = {XPerfEvent.EVENT_FILE_NAME: test_filter_exclude_dll}
 

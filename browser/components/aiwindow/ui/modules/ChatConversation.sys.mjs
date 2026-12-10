@@ -36,6 +36,7 @@ import {
   stripUnresolvedUrlTokens,
   UrlTokenizer,
 } from "moz-src:///browser/components/aiwindow/ui/modules/UrlTokenizer.sys.mjs";
+import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
 /** @typedef {import("moz-src:///browser/components/aiwindow/models/SearchBrowsingHistory.sys.mjs").HistoryRow} HistoryRow */
 
@@ -57,8 +58,7 @@ import {
  * @property {boolean} [hasFavicon] - Whether Places has a stored favicon
  */
 
-const lazy = {};
-ChromeUtils.defineESModuleGetters(lazy, {
+const lazy = XPCOMUtils.declareLazy({
   convertTimestamp: "chrome://browser/content/firefoxview/helpers.mjs",
   ChatStore:
     "moz-src:///browser/components/aiwindow/ui/modules/ChatStore.sys.mjs",
@@ -72,17 +72,15 @@ ChromeUtils.defineESModuleGetters(lazy, {
   CONFIRMATION_UI_TYPES:
     "moz-src:///browser/components/aiwindow/ui/modules/ToolUI.sys.mjs",
   isTabGroupMember: "chrome://browser/content/urlbar/SmartbarMentionUtils.mjs",
-});
-
-ChromeUtils.defineLazyGetter(lazy, "fluentStrings", () => {
-  return new Localization(["browser/firefoxView.ftl"], true);
-});
-
-ChromeUtils.defineLazyGetter(lazy, "console", function () {
-  return console.createInstance({
-    logModule: "ChatConversation",
-    maxLogLevelPref: "browser.smartwindow.chatConversation.logLevel",
-  });
+  fluentStrings: () => {
+    return new Localization(["browser/firefoxView.ftl"], true);
+  },
+  console() {
+    return console.createInstance({
+      logModule: "ChatConversation",
+      maxLogLevelPref: "browser.smartwindow.chatConversation.logLevel",
+    });
+  },
 });
 
 const CHAT_ROLES = [MESSAGE_ROLE.USER, MESSAGE_ROLE.ASSISTANT];
@@ -196,6 +194,14 @@ export class ChatConversation extends Conversation {
    * @type {Set<string>}
    */
   #pendingCitationUrls = new Set();
+
+  /**
+   * The reply the last stream failed to finish, either because it threw or
+   * because it ended early, until it is retried or another response streams.
+   *
+   * @type {ChatMessage|null}
+   */
+  #unfinishedReply = null;
 
   /**
    * @param {object} params
@@ -358,8 +364,15 @@ export class ChatConversation extends Conversation {
 
   /**
    * @param {AsyncIterable} stream - Model response stream from `runWithGenerator`.
+   * @param {object} [options]
+   * @param {AbortSignal} [options.signal] - The turn's signal. A stream the
+   *   user stopped ends without a `finish_reason` and is not incomplete.
+   * @throws {Error} With clientReason "incompleteResponse" when the stream
+   *   ended before the model finished its reply. The partial reply is kept but
+   *   not marked complete; see discardUnfinishedReply.
    */
-  async receiveResponse(stream) {
+  async receiveResponse(stream, { signal } = {}) {
+    this.#unfinishedReply = null;
     const currentMessage = this.#getStreamTarget();
 
     // Set the browsing history snapshot on the message before streaming so its
@@ -381,6 +394,9 @@ export class ChatConversation extends Conversation {
       // An aborted or failed stream skips the persist below, so land what
       // streamed before it stopped rather than leaving it only in memory.
       await lazy.ChatStore.endStreamingWrites(this.id);
+      if (currentMessage.content?.body) {
+        this.#unfinishedReply = currentMessage;
+      }
       throw e;
     }
 
@@ -400,9 +416,14 @@ export class ChatConversation extends Conversation {
       replyMessage.citations = currentMessage.citations;
     }
 
+    const incomplete =
+      !result.pendingToolCalls?.length &&
+      !signal?.aborted &&
+      this.#isIncompleteFinish(result.finishReason);
+
     // Only resolve used memories once the entire assistant turn is complete,
     // including all tool calls
-    if (!result.pendingToolCalls?.length) {
+    if (!result.pendingToolCalls?.length && !incomplete) {
       const turnMessages = this.#getCurrentTurnTextMessages();
       const citedMemoryIds = turnMessages.flatMap(
         message => message.tokens?.existing_memory ?? []
@@ -423,9 +444,8 @@ export class ChatConversation extends Conversation {
         }
       }
 
-      if (memoriesApplied.length) {
+      if (replyMessage.memoriesApplied.length || memoriesApplied.length) {
         replyMessage.memoriesApplied = memoriesApplied;
-
         this.emit("chat-conversation:message-update", replyMessage);
       }
     }
@@ -435,6 +455,16 @@ export class ChatConversation extends Conversation {
     // appends after the last chunk.
     await lazy.ChatStore.endStreamingWrites(this.id, false);
     await lazy.ChatStore.updateConversation(this);
+
+    if (incomplete) {
+      this.#unfinishedReply = currentMessage;
+      const error = new Error(
+        `Model response ended early (finish_reason: ${result.finishReason ?? "none"})`
+      );
+      error.clientReason = "incompleteResponse";
+      error.finishReason = result.finishReason;
+      throw error;
+    }
 
     // Only finalize the reply when the turn is actually done. When the model
     // requested tool calls, its answer streams into a new message after the
@@ -451,6 +481,42 @@ export class ChatConversation extends Conversation {
       fullResponseText: result.fullResponseText,
       usage: result.usage,
     };
+  }
+
+  /**
+   * Removes the reply the last stream failed to finish, however it failed, so
+   * retrying regenerates it instead of appending to the partial text and
+   * sending that text back to the model as history. Like retryMessage, the
+   * caller deletes the returned message from the database and the chat view.
+   *
+   * @returns {ChatMessage|null} The removed reply, or null if there was none.
+   */
+  discardUnfinishedReply() {
+    const message = this.#unfinishedReply;
+    this.#unfinishedReply = null;
+    if (!message || message !== this.messages.at(-1)) {
+      return null;
+    }
+    super.retryMessage(message);
+    this.#updateActiveBranchTipMessageId();
+    return message;
+  }
+
+  /**
+   * Whether a stream that ended without tool calls stopped before the model
+   * finished. Only judged for Mozilla's endpoint on the OpenAI backend, which
+   * always sends a `finish_reason`; custom endpoints and other backends (e.g.
+   * on-device llama.cpp) may report it differently or not at all.
+   *
+   * @param {string|null} finishReason
+   * @returns {boolean}
+   */
+  #isIncompleteFinish(finishReason) {
+    return (
+      this.engine?.engineInstance?.pipelineOptions?.backend === "openai" &&
+      this.engine.isCustomEndpoint === false &&
+      finishReason !== "stop"
+    );
   }
 
   /**

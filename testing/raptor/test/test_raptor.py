@@ -2,6 +2,7 @@ import os
 import sys
 import threading
 import traceback
+from pathlib import Path
 from unittest import mock
 from unittest.mock import patch
 
@@ -10,8 +11,8 @@ import pytest
 from mozprofile import BaseProfile
 
 # need this so the raptor unit tests can find output & filter classes
-here = os.path.abspath(os.path.dirname(__file__))
-raptor_dir = os.path.join(os.path.dirname(here), "raptor")
+here = Path(__file__).absolute().parent
+raptor_dir = str(here.parent / "raptor")
 sys.path.insert(0, raptor_dir)
 
 
@@ -167,7 +168,7 @@ def test_build_profile(
         'security.turn_off_all_security_so_that_viruses_can_take_over_this_computer", true);',
     ]
 
-    prefs_file = os.path.join(perftest_instance.profile.profile, "user.js")
+    prefs_file = Path(perftest_instance.profile.profile, "user.js")
     with open(prefs_file) as fh:
         prefs = fh.read()
         for firefox_pref in firefox_prefs:
@@ -207,7 +208,7 @@ def test_profile_was_provided_locally(
     mock_info, mock_critical, ConcretePerftest, options
 ):
     perftest = ConcretePerftest(**options)
-    assert os.path.isdir(perftest.config["local_profile_dir"])
+    assert Path(perftest.config["local_profile_dir"]).is_dir()
 
 
 @patch("logger.logger.RaptorLogger.info")
@@ -399,6 +400,30 @@ def test_per_test_chrome_arguments(
     cmd = browsertime._compose_cmd(mock_test, DEFAULT_TIMEOUT)
 
     assert expected_args.intersection(cmd) == (expected_args if expected else set())
+
+
+@pytest.mark.parametrize(
+    "chrome_args, expected_args",
+    [
+        (
+            "--force-renderer-accessibility\n--use-fake-ui-for-media-stream",
+            [
+                "--chrome.args=--force-renderer-accessibility",
+                "--chrome.args=--use-fake-ui-for-media-stream",
+            ],
+        ),
+        (None, []),
+    ],
+)
+def test_android_per_test_chrome_arguments(chrome_args, expected_args):
+    perftest = object.__new__(BrowsertimeAndroid)
+    perftest.debug_mode = False
+    default_args = perftest.setup_chrome_args({"name": "speedometer3-a11y"})
+    test = {"name": "speedometer3-a11y"}
+    if chrome_args is not None:
+        test["chrome_args"] = chrome_args
+
+    assert perftest.setup_chrome_args(test) == default_args + expected_args
 
 
 def extract_arg_value(cmd, arg):

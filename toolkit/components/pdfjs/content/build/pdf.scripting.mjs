@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 7.0.189
- * pdfjsBuild = 81b2255fe
+ * pdfjsVersion = 7.0.393
+ * pdfjsBuild = 07b82fec0
  */
 /******/ (() => { // webpackBootstrap
 /******/ 	"use strict";
@@ -109,7 +109,7 @@ function useNativeToStringForPublicFunctions() {
     configurable: true
   });
 }
-
+;
 ;// ./src/scripting_api/constants.js
 const Border = Object.freeze({
   s: "solid",
@@ -295,12 +295,12 @@ class FullScreen {
   }
   set useTimer(_) {}
 }
-
+;
 ;// ./src/shared/math_clamp.js
 function MathClamp(v, min, max) {
   return Math.min(Math.max(v, min), max);
 }
-
+;
 ;// ./src/shared/scripting_utils.js
 
 function makeColorComp(n) {
@@ -428,7 +428,7 @@ class Color {
     return colorArray1.slice(1).every((c, i) => c === colorArray2[i + 1]);
   }
 }
-
+;
 ;// ./src/scripting_api/thermometer.js
 class Thermometer {
   #cancelled = false;
@@ -462,7 +462,7 @@ class Thermometer {
   begin() {}
   end() {}
 }
-
+;
 ;// ./src/scripting_api/app.js
 
 
@@ -912,7 +912,7 @@ class App {
   trustedFunction() {}
   trustPropagatorFunction() {}
 }
-
+;
 ;// ./src/scripting_api/common.js
 const FieldType = {
   none: 0,
@@ -941,7 +941,7 @@ function getFieldType(actions) {
   }
   return format.startsWith("AFTime_") ? FieldType.time : FieldType.none;
 }
-
+;
 ;// ./src/scripting_api/field.js
 
 
@@ -1625,7 +1625,7 @@ class Field {
     return true;
   }
 }
-
+;
 ;// ./src/scripting_api/print_params.js
 class PrintParams {
   binaryOk = true;
@@ -1756,7 +1756,7 @@ class PrintParams {
     this.lastPage = data.lastPage;
   }
 }
-
+;
 ;// ./src/scripting_api/doc.js
 
 
@@ -2642,7 +2642,7 @@ class Doc {
   submitForm() {}
   syncAnnotScan() {}
 }
-
+;
 ;// ./src/scripting_api/event.js
 
 
@@ -2909,7 +2909,7 @@ class EventDispatcher {
     }
   }
 }
-
+;
 ;// ./src/scripting_api/aform.js
 
 
@@ -3350,7 +3350,7 @@ class AForm {
     return rePatterns instanceof RegExp ? str.match(rePatterns)?.[0] === str || 0 : rePatterns.findIndex(re => str.match(re)?.[0] === str) + 1;
   }
 }
-
+;
 ;// ./src/scripting_api/console.js
 class Console {
   #send;
@@ -3380,7 +3380,7 @@ class Console {
   }
   show() {}
 }
-
+;
 ;// ./src/scripting_api/util.js
 class Util {
   #createDateActionsBound = this.#createDateActions.bind(this);
@@ -3626,6 +3626,14 @@ class Util {
     }
     return buf.join("");
   }
+  static #normalizeYear(year) {
+    if (year < 50) {
+      year += 2000;
+    } else if (year < 100) {
+      year += 1900;
+    }
+    return year;
+  }
   #createDateActions(cFormat) {
     const actions = [];
     cFormat.replaceAll(/(d+)|(m+)|(y+)|(H+)|(M+)|(s+)/g, function (_, d, m, y, H, M, s) {
@@ -3647,12 +3655,7 @@ class Util {
         });
       } else if (y) {
         actions.push((n, data) => {
-          if (n < 50) {
-            n += 2000;
-          } else if (n < 100) {
-            n += 1900;
-          }
-          data.year = n;
+          data.year = Util.#normalizeYear(n);
           return true;
         });
       } else if (H) {
@@ -3772,7 +3775,7 @@ class Util {
       yy: {
         pattern: "(\\d{2})",
         action: (value, data) => {
-          data.year = 2000 + parseInt(value);
+          data.year = Util.#normalizeYear(parseInt(value));
         }
       },
       HH: {
@@ -3889,7 +3892,7 @@ class Util {
   stringFromStream() {}
   xmlToSpans() {}
 }
-
+;
 ;// ./src/scripting_api/initialization.js
 
 
@@ -4044,7 +4047,7 @@ function initSandbox(params) {
     }
   };
 }
-
+;
 ;// ./src/pdf.scripting.js
 
 globalThis.pdfjsScripting = {

@@ -16,21 +16,25 @@ import mozilla.components.lib.state.Middleware
 import mozilla.components.lib.state.Store
 import mozilla.components.support.base.log.logger.Logger
 import org.mozilla.fenix.components.menu.MenuBuilder
+import org.mozilla.fenix.components.menu.MenuFragmentDirections
 import org.mozilla.fenix.components.menu.MenuHost
 import org.mozilla.fenix.components.menu.MenuItemEventRouter
 import org.mozilla.fenix.components.menu.MenuItemsRegistry
+import org.mozilla.fenix.components.menu.store.MenuAction.CustomizeMenuPopupClicked
 
 /**
  * [MenuStore] middleware keeping the menu up to date and letting the providers of its items handle all user
- * interactions with them.
+ * interactions with them, except for [CustomizeMenuPopupClicked], for which it opens the menu customization screen
+ * itself.
  *
  * @param menuItemsRegistry Builds the [MenuItemsRegistry] with the items of the menu to show, waiting until they are
- *   known.
- * @param host [MenuHost] for the providers of the menu items to interact with.
+ *   known. It is given the function dispatching actions to the store.
+ * @param host [MenuHost] used to open the menu customization screen and for the providers of the menu items to interact
+ *   with.
  * @param scope [CoroutineScope] tied to the lifetime of the menu, on which to keep it up to date.
  */
 class MenuMiddleware(
-    private val menuItemsRegistry: suspend () -> MenuItemsRegistry,
+    private val menuItemsRegistry: suspend (dispatch: (MenuAction) -> Unit) -> MenuItemsRegistry,
     private val host: MenuHost,
     private val scope: CoroutineScope,
 ) : Middleware<MenuState, MenuAction> {
@@ -44,7 +48,9 @@ class MenuMiddleware(
     ) {
         when (action) {
             is Init -> buildMenuStructure(store)
-            is MenuEvent -> if (eventRouter?.route(action) != true) logger.warn("No menu item handles $action")
+            CustomizeMenuPopupClicked ->
+                host.navigate(MenuFragmentDirections.actionMenuFragmentToCustomizeMenuFragment())
+            is MenuEvent -> eventRouter?.let { if (!it.route(action)) logger.warn("No menu item handles $action") }
             else -> Unit
         }
 
@@ -52,7 +58,7 @@ class MenuMiddleware(
     }
 
     private fun buildMenuStructure(store: Store<MenuState, MenuAction>) = scope.launch {
-        val registry = menuItemsRegistry()
+        val registry = menuItemsRegistry(store::dispatch)
         eventRouter = MenuItemEventRouter(registry = registry, host = host)
         MenuBuilder(registry).menuStructure.collect { store.dispatch(Update(it)) }
     }

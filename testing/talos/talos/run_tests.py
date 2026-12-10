@@ -24,7 +24,7 @@ from talos.ttest import TTest
 from talos.utils import TalosError, TalosRegression
 
 # directory of this file
-here = os.path.dirname(os.path.realpath(__file__))
+here = str(pathlib.Path(__file__).resolve().parent)
 LOG = get_proxy_logger()
 
 
@@ -44,7 +44,7 @@ def set_tp_preferences(test, browser_config):
     if test["tpcycles"] not in range(1, 1000):
         raise TalosError("pageloader cycles must be int 1 to 1,000")
     if "tpmanifest" not in test:
-        raise TalosError("tpmanifest not found in test: %s" % test)
+        raise TalosError(f"tpmanifest not found in test: {test}")
 
     # if profiling is on, override tppagecycles to prevent test hanging
     if test["gecko_profile"]:
@@ -70,7 +70,7 @@ def set_tp_preferences(test, browser_config):
     ]
     CLI_options = ["tpcycles", "tppagecycles", "tptimeout", "tpmanifest"]
     for key in CLI_bool_options:
-        _pref_name = "talos.%s" % key
+        _pref_name = f"talos.{key}"
         if key in test:
             test["preferences"][_pref_name] = test.get(key)
         # current test doesn't use this setting, remove it from our prefs
@@ -79,7 +79,7 @@ def set_tp_preferences(test, browser_config):
 
     for key in CLI_options:
         value = test.get(key)
-        _pref_name = "talos.%s" % key
+        _pref_name = f"talos.{key}"
         if value:
             test["preferences"][_pref_name] = value
         # current test doesn't use this setting, remove it from our prefs
@@ -89,7 +89,7 @@ def set_tp_preferences(test, browser_config):
 
 def setup_webserver(webserver):
     """Set up a new web server with wptserve."""
-    LOG.info("starting webserver on %r" % webserver)
+    LOG.info(f"starting webserver on {webserver!r}")
 
     host, port = webserver.split(":")
     httpd = server.WebTestHttpd(host=host, port=int(port), doc_root=here)
@@ -132,7 +132,7 @@ def run_tests(config, browser_config):
                     test[path] = utils.interpolate(test[path])
         if test.get("tpmanifest"):
             test["tpmanifest"] = os.path.normpath(
-                "file:/%s" % (urllib.parse.quote(test["tpmanifest"], "/\\t:\\"))
+                "file:/" + urllib.parse.quote(test["tpmanifest"], "/\\t:\\")
             )
             test["preferences"]["talos.tpmanifest"] = test["tpmanifest"]
 
@@ -164,12 +164,12 @@ def run_tests(config, browser_config):
 
     browser_config["preferences"]["network.proxy.type"] = 2
     browser_config["preferences"]["network.proxy.autoconfig_url"] = """data:text/plain,
-function FindProxyForURL(url, host) {
-  if (url.startsWith('http')) {
-   return 'PROXY %s';
-  }
+function FindProxyForURL(url, host) {{
+  if (url.startsWith('http')) {{
+   return 'PROXY {}';
+  }}
   return 'DIRECT';
-}""" % browser_config["webserver"]
+}}""".format(browser_config["webserver"])
 
     # If --code-coverage files are expected, set flag in browser config so ffsetup knows
     # that it needs to delete any ccov files resulting from browser initialization
@@ -189,7 +189,7 @@ function FindProxyForURL(url, host) {
 
     # get the process name from the path to the browser
     if not browser_config["process"]:
-        browser_config["process"] = os.path.basename(browser_config["browser_path"])
+        browser_config["process"] = pathlib.Path(browser_config["browser_path"]).name
 
     # fix paths to substitute
     # `os.path.dirname(os.path.abspath(__file__))` for ${talos}
@@ -214,7 +214,7 @@ function FindProxyForURL(url, host) {
         browser_config["sourcestamp"] = version_info["application_changeset"]
     except KeyError:
         if not browser_config["develop"]:
-            print("Abort: unable to find changeset or repository: %s" % version_info)
+            print(f"Abort: unable to find changeset or repository: {version_info}")
             sys.exit(1)
         else:
             browser_config["repository"] = "develop"
@@ -225,8 +225,8 @@ function FindProxyForURL(url, host) {
         date = int(time.mktime(time.strptime(testdate, "%a, %d %b %Y %H:%M:%S GMT")))
     else:
         date = int(time.time())
-    LOG.debug("using testdate: %d" % date)
-    LOG.debug("actual date: %d" % int(time.time()))
+    LOG.debug(f"using testdate: {date}")
+    LOG.debug(f"actual date: {int(time.time())}")
 
     # results container
     talos_results = TalosResults()
@@ -234,13 +234,11 @@ function FindProxyForURL(url, host) {
     # results links
     if not browser_config["develop"] and not config["gecko_profile"]:
         results_urls = dict(
-            # another hack; datazilla stands for Perfherder
-            # and do not require url, but a non empty dict is required...
             output_urls=["local.json"],
         )
     else:
         # local mode, output to files
-        results_urls = dict(output_urls=[os.path.abspath("local.json")])
+        results_urls = dict(output_urls=[str(pathlib.Path("local.json").absolute())])
 
     httpd = setup_webserver(browser_config["webserver"])
     httpd.start()
@@ -276,16 +274,16 @@ function FindProxyForURL(url, host) {
             # Skip test if necessary
             skip_reason = skip_test(test, config)
             if skip_reason is not None and skip_reason != "":
-                LOG.info("Skipping %s, reason: %s" % (testname, skip_reason))
+                LOG.info(f"Skipping {testname}, reason: {skip_reason}")
                 LOG.test_end(
                     testname,
                     status="SKIP",
-                    message="Test skipped: %s" % skip_reason,
+                    message=f"Test skipped: {skip_reason}",
                 )
                 continue
 
             if not test.get("url"):
-                # set browser prefs for pageloader test setings (doesn't use cmd line args / url)
+                # set browser prefs for pageloader test settings (doesn't use cmd line args / url)
                 test["url"] = None
                 set_tp_preferences(test, browser_config)
 
@@ -298,9 +296,10 @@ function FindProxyForURL(url, host) {
                     build_dir = pathlib.Path(os.environ.get("MOZ_UPLOAD_DIR")).parent
                     utility_path = pathlib.Path(build_dir, "tests", "bin")
                 else:
-                    utility_path = os.path.join(obj_dir, "dist", "bin")
+                    utility_path = str(pathlib.Path(obj_dir, "dist", "bin"))
 
-            # some tests like ts_paint return multiple results in a single iteration
+            # legacy: tests that report several event values in a single iteration
+            # (--firstPaint/--userReady with a testeventmap); no current test does this
             if test.get("firstpaint", False) or test.get("userready", None):
                 # we need a 'testeventmap' to tell us which tests each event should map to
                 multi_value_result = None
@@ -309,14 +308,14 @@ function FindProxyForURL(url, host) {
                 test_event_map = test.get("testeventmap", None)
                 if test_event_map is None:
                     raise TalosError(
-                        "Need 'testeventmap' in test.py for %s" % test.get("name")
+                        f"Need 'testeventmap' in test.py for {test.get('name')}"
                     )
 
                 # run the test
                 multi_value_result = mytest.runTest(browser_config, test)
                 if multi_value_result is None:
                     raise TalosError(
-                        "Abort: no results returned for %s" % test.get("name")
+                        f"Abort: no results returned for {test.get('name')}"
                     )
 
                 # parse out the multi-value results, and 'fake it' to appear like separate tests
@@ -324,7 +323,7 @@ function FindProxyForURL(url, host) {
                     multi_value_result, test_event_map
                 )
 
-                # now we have three separate test results, store them
+                # store the separate test results
                 for test_result in separate_results_list:
                     talos_results.add(test_result)
 
@@ -346,7 +345,7 @@ function FindProxyForURL(url, host) {
             LOG.test_end(testname, status="OK")
 
     except TalosRegression as exc:
-        LOG.error("Detected a regression for %s" % testname)
+        LOG.error(f"Detected a regression for {testname}")
         # by returning 1, we report an orange to buildbot
         # http://docs.buildbot.net/latest/developer/results.html
         LOG.test_end(
@@ -366,7 +365,7 @@ function FindProxyForURL(url, host) {
         LOG.suite_end()
         httpd.stop()
 
-    LOG.info("Completed test suite (%s)" % timer.elapsed())
+    LOG.info(f"Completed test suite ({timer.elapsed()})")
 
     if talos_results.has_results():
         # output results
@@ -374,8 +373,7 @@ function FindProxyForURL(url, host) {
             talos_results.output(results_urls)
             if browser_config["develop"] or config["gecko_profile"]:
                 print(
-                    "Thanks for running Talos locally. Results are in %s"
-                    % (results_urls["output_urls"])
+                    f"Thanks for running Talos locally. Results are in {results_urls['output_urls']}"
                 )
 
         # when running talos locally with gecko profiling on, use the view-gecko-profile
@@ -398,13 +396,13 @@ function FindProxyForURL(url, host) {
 
 def view_gecko_profile_from_talos():
     profile_zip_path = os.environ.get("TALOS_LATEST_GECKO_PROFILE_ARCHIVE", None)
-    if profile_zip_path is None or not os.path.exists(profile_zip_path):
+    if profile_zip_path is None or not pathlib.Path(profile_zip_path).exists():
         LOG.info(
             "No local talos gecko profiles were found so not launching profiler.firefox.com"
         )
         return
 
-    LOG.info("Profile saved locally to: %s" % profile_zip_path)
+    LOG.info(f"Profile saved locally to: {profile_zip_path}")
     view_gecko_profile(profile_zip_path)
 
 
@@ -422,7 +420,7 @@ def make_comparison_result(base_and_reference_results):
     [586.52, ...], "value": 586.52], "unit": "ms"}, {"name": "-ref.html", "lowerIsBetter": true,
     "alertThreshold": 5.0, "replicates": [603.225, ...], "value": 603.225, "unit": "ms"}]}]}
 
-    We want to compare the subtests against eachother (base vs ref) and create a new single test
+    We want to compare the subtests against each other (base vs ref) and create a new single test
     results object with the comparison results, that will look like traditional single test results
     like this:
 
@@ -478,7 +476,7 @@ def make_comparison_result(base_and_reference_results):
 
 def convert_to_separate_test_results(multi_value_result, test_event_map):
     """Receive a test result that actually contains multiple values in a single iteration, and
-    parse it out in order to 'fake' three seprate test results.
+    parse it out in order to 'fake' three separate test results.
 
     Incoming result looks like this:
 
@@ -518,7 +516,7 @@ def main(args=sys.argv[1:]):
     try:
         config, browser_config = get_configs()
     except ConfigurationError as exc:
-        sys.exit("ERROR: %s" % exc)
+        sys.exit(f"ERROR: {exc}")
     sys.exit(run_tests(config, browser_config))
 
 

@@ -12,15 +12,10 @@ async function fetchArticle(url) {
 
 let testData = [];
 
-// Both models run the configuration consumers actually ship: llama.cpp with
-// neither mmap nor mlock, as LinkPreviewModel creates its engine. Options the
-// engine does not honor are deliberately absent.
 const smollm2Model = {
   taskName: "text-generation",
   modelId: "HuggingFaceTB/SmolLM2-360M-Instruct-GGUF",
   modelFile: "smollm2-360m-instruct-q8_0.gguf",
-  useMmap: false,
-  useMlock: false,
   perfModelId: "SmolLM2-360M",
   backend: "llama.cpp",
 };
@@ -29,8 +24,6 @@ const qwen3Model = {
   taskName: "text-generation",
   modelId: "unsloth/Qwen3-0.6B-GGUF",
   modelFile: "Qwen3-0.6B-Q8_0.gguf",
-  useMmap: false,
-  useMlock: false,
   perfModelId: "Qwen3-0.6B",
   backend: "llama.cpp",
 };
@@ -41,12 +34,10 @@ const articles = [
   {
     data: `${rootDataUrl}/tiny.txt`,
     type: "tiny",
-    numTokens: 200,
   },
   {
     data: `${rootDataUrl}/big.txt`,
     type: "big",
-    numTokens: 1100,
   },
 ];
 
@@ -54,7 +45,7 @@ let numEngines = 0;
 
 for (const model of [smollm2Model, qwen3Model]) {
   for (const article of articles) {
-    const perfName = `${model.perfModelId}_${article.type}${hwInferenceSuffix()}`;
+    const perfName = `${model.perfModelId}_${article.type}`;
 
     const engineId = `engine-${numEngines}`;
 
@@ -63,7 +54,6 @@ for (const model of [smollm2Model, qwen3Model]) {
       article: article.data,
       engineId,
       perfName,
-      numTokens: article.numTokens,
     };
 
     numEngines += 1;
@@ -127,7 +117,6 @@ async function run_summarizer_with_perf({
   article,
   engineId,
   perfName,
-  numTokens,
   trackPeakMemory,
   ...llamaOptions
 }) {
@@ -135,28 +124,12 @@ async function run_summarizer_with_perf({
 
   const numNewTokens = 80;
 
-  const nextPowerOf2 = n => {
-    if (n <= 1) {
-      return 1;
-    }
-    n--;
-    n |= n >> 1;
-    n |= n >> 2;
-    n |= n >> 4;
-    n |= n >> 8;
-    n |= n >> 16;
-    return n + 1;
-  };
-
-  const numContext = nextPowerOf2(numTokens + numNewTokens + 10);
-
   const options = new PipelineOptions({
     engineId,
     taskName,
     modelHubUrlTemplate: "{model}/{revision}",
     modelId,
     modelRevision: "main",
-    numContext,
     backend: "llama.cpp",
     timeoutMS: -1,
     ...llamaOptions,
@@ -181,9 +154,7 @@ async function run_summarizer_with_perf({
   const request = {
     prompt: chatInput,
     nPredict: numNewTokens,
-    skipPrompt: false,
     stopOnEndOfGenerationTokens: false,
-    context: { swaFull: false, flashAttn: false },
   };
 
   await runMLPerfTest({

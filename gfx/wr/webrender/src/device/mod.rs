@@ -254,10 +254,6 @@ pub trait GpuBackend {
     #[cfg(feature = "debugger")]
     fn shader_source_override(&self, name: &str) -> Option<&str>;
 
-    /// Whether any override is installed.
-    #[cfg(feature = "debugger")]
-    fn has_shader_source_overrides(&self) -> bool;
-
     /// Install `source` as the override for `name`.
     #[cfg(feature = "debugger")]
     fn set_shader_source_override(&mut self, name: &str, source: String);
@@ -558,6 +554,13 @@ impl Device {
 
     pub fn set_color_write(&mut self, enable: bool) {
         self.pending_state.color_write = enable;
+        self.state_changed();
+    }
+
+    /// Requests the default render state: no blending or depth, color writes
+    /// enabled. For draws that must not inherit state from earlier passes.
+    pub fn set_default_render_state(&mut self) {
+        self.pending_state = RenderState::default();
         self.state_changed();
     }
 

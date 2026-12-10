@@ -42,7 +42,6 @@ class Instance;
 class Instance;
 
 struct CallableOffsets;
-struct ImportOffsets;
 struct FuncOffsets;
 struct Offsets;
 class Frame;
@@ -88,17 +87,14 @@ class WasmFrameIter {
   bool failedUnwindSignatureMismatch_ = false;
   // Whether the current frame is on a different stack from the previous stack.
   bool currentFrameStackSwitched_ = false;
+  // Whether the current frame is paused at a ReturnCallFallback call site.
+  bool currentFrameIsReturnCallFallback_ = false;
 #ifdef ENABLE_WASM_JSPI
   ContStack* contStack_ = nullptr;
-  // A continuation stack that the trap occurred on but which has no frame in
-  // this iteration (its only frame was torn down by a trapping return_call).
+  // A continuation stack that the exit or trap occurred on but which has no
+  // frame in this iteration (its only frame was torn down by a return_call).
   // Exception unwinding must free it even though no iterated frame is on it.
   ContStack* unwoundContStack_ = nullptr;
-  // The initial function's instance, recovered from the continuation base
-  // frame's callee-instance slot when crossing it, so GC traces it even if a
-  // return_call collapsed the initial function's frame. Only set for the frame
-  // reached by crossing the base frame.
-  Instance* contBaseInstance_ = nullptr;
 #endif
 #ifdef JS_HW_SHADOW_STACK
   // These fields track the shadow stack pointer while unwinding the stack for
@@ -156,8 +152,13 @@ class WasmFrameIter {
   // internally adjusted to point to the shadow stack entry corresponding to
   // the current frame's return address, popping the entry for the Wasm exit
   // frame, or for the frame wasm::StartUnwinding() unwound on a trap.
+  //
+  // `enteredFromJitExit` is true when `fp` is the frame of a JIT exit whose JS
+  // callee frames are being iterated. These always run on the main stack, so
+  // the exit has switched stacks if `fp` is on a continuation stack.
   explicit WasmFrameIter(jit::JitActivation* activation, Frame* fp = nullptr,
-                         uintptr_t* shadowStackPointer = nullptr);
+                         uintptr_t* shadowStackPointer = nullptr,
+                         bool enteredFromJitExit = false);
 
   // Iterate over frames from a known starting (instance, fp, ra).
   WasmFrameIter(Instance* instance, Frame* fp, void* returnAddress);
@@ -238,6 +239,14 @@ class WasmFrameIter {
     return currentFrameStackSwitched_;
   }
 
+  // Whether the current frame made a return call as a regular call, see
+  // ReturnCallFallback. Semantically the frame has already returned, so it is
+  // hidden from stack traces, the debugger, and exception handling.
+  bool currentFrameIsReturnCallFallback() const {
+    MOZ_ASSERT(!done());
+    return currentFrameIsReturnCallFallback_;
+  }
+
 #ifdef ENABLE_WASM_JSPI
   ContStack* contStack() const {
     MOZ_ASSERT(!done());
@@ -247,9 +256,6 @@ class WasmFrameIter {
   // See unwoundContStack_. Null in all cases except the trapping return_call
   // described there.
   ContStack* unwoundContStack() const { return unwoundContStack_; }
-
-  // See contBaseInstance_.
-  Instance* contBaseInstance() const { return contBaseInstance_; }
 #endif
 
   uintptr_t* shadowStackPointer() const {
@@ -618,8 +624,8 @@ void GenerateExitEpilogue(jit::MacroAssembler& masm, ExitReason reason,
 void GenerateMinimalPrologue(jit::MacroAssembler& masm, uint32_t* entry);
 void GenerateMinimalEpilogue(jit::MacroAssembler& masm, uint32_t* ret);
 
-void GenerateJitExitPrologue(jit::MacroAssembler& masm, uint32_t fallbackOffset,
-                             ImportOffsets* offsets);
+void GenerateJitExitPrologue(jit::MacroAssembler& masm,
+                             CallableOffsets* offsets);
 void GenerateJitExitEpilogue(jit::MacroAssembler& masm,
                              CallableOffsets* offsets);
 

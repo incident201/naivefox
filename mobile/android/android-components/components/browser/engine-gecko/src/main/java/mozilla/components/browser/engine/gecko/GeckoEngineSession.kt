@@ -42,6 +42,7 @@ import mozilla.components.concept.engine.history.HistoryItem
 import mozilla.components.concept.engine.history.HistoryTrackingDelegate
 import mozilla.components.concept.engine.manifest.WebAppManifest
 import mozilla.components.concept.engine.manifest.WebAppManifestParser
+import mozilla.components.concept.engine.media.PictureInPictureVideoDetails
 import mozilla.components.concept.engine.pageextraction.ContentParams
 import mozilla.components.concept.engine.pageextraction.PageExtractionError
 import mozilla.components.concept.engine.pageextraction.PageMetadata
@@ -187,7 +188,9 @@ class GeckoEngineSession(
     ) {
         notifyObservers { onLoadUrl() }
 
-        val scheme = url.toUri().normalizeScheme().scheme
+        // Filter the URL the way Gecko's net_FilterURIString does, so that the checked scheme is the scheme Gecko
+        // loads: remove control characters and spaces at the ends, and tabs, line feeds and carriage returns anywhere.
+        val scheme = url.trim { it.code <= 0x20 }.filterNot { it in "\t\n\r" }.toUri().normalizeScheme().scheme
         if (BLOCKED_SCHEMES.contains(scheme) && !shouldLoadJSSchemes(scheme, flags)) {
             logger.error("URL scheme not allowed. Aborting load.")
             return
@@ -1127,7 +1130,7 @@ class GeckoEngineSession(
     /** NavigationDelegate implementation for forwarding callbacks to observers of the session. */
     @Suppress("CognitiveComplexMethod")
     private fun createNavigationDelegate() =
-        object : GeckoSession.NavigationDelegate {
+        object : NavigationDelegate {
             override fun onLocationChange(
                 session: GeckoSession,
                 url: String?,
@@ -1849,19 +1852,36 @@ class GeckoEngineSession(
     @OptIn(ExperimentalGeckoViewApi::class)
     private fun createPictureInPictureDelegate() =
         object : PictureInPictureController.SessionPictureInPicture.Delegate {
-            override fun onEnterPictureInPicture(session: GeckoSession, placementToken: String) {
+            override fun onEnterPictureInPicture(
+                session: GeckoSession,
+                placementToken: String,
+                videoDetails: PictureInPictureController.VideoDetails,
+            ) {
                 if (placementToken.isEmpty()) {
                     logger.warn("Ignoring picture-in-picture request without a placement token")
                     return
                 }
                 keepActiveForPictureInPicture()
                 val pictureInPictureSession = createPictureInPictureSession(placementToken)
-                notifyObservers { onEnterPictureInPicture(pictureInPictureSession) }
+                val details = PictureInPictureVideoDetails(videoDetails.videoWidth, videoDetails.videoHeight)
+                notifyObservers { onEnterPictureInPicture(pictureInPictureSession, details) }
             }
 
             override fun onExitPictureInPicture(session: GeckoSession) {
                 stopKeepingActiveForPictureInPicture()
                 notifyObservers { onExitPictureInPicture() }
+            }
+
+            override fun onPictureInPictureAvailable(session: GeckoSession) {
+                notifyObservers { onPictureInPictureAvailable() }
+            }
+
+            override fun onPictureInPictureResized(
+                session: GeckoSession,
+                videoDetails: PictureInPictureController.VideoDetails,
+            ) {
+                val details = PictureInPictureVideoDetails(videoDetails.videoWidth, videoDetails.videoHeight)
+                notifyObservers { onPictureInPictureResized(details) }
             }
         }
 
@@ -1956,7 +1976,9 @@ class GeckoEngineSession(
         geckoSession.mediaSessionDelegate = GeckoMediaSessionDelegate(this)
         geckoSession.scrollDelegate = createScrollDelegate()
         geckoSession.translationsSessionDelegate = GeckoTranslateSessionDelegate(this)
-        geckoSession.pictureInPictureDelegate = createPictureInPictureDelegate()
+        if (defaultSettings?.pictureInPictureWindowAvailable == true) {
+            geckoSession.pictureInPictureDelegate = createPictureInPictureDelegate()
+        }
     }
 
     companion object {
@@ -2033,17 +2055,11 @@ private fun EngineSession.LoadUrlFlags.getGeckoAppLinkLaunchType(): Int {
 }
 
 /** Provides all gecko flags ignoring flags that only exists on AC. */
-@VisibleForTesting
-internal fun EngineSession.LoadUrlFlags.getGeckoFlags(): Int {
-    var newValue = value
+@VisibleForTesting internal fun EngineSession.LoadUrlFlags.getGeckoFlags(): Int = value and AC_ONLY_LOAD_URL_FLAGS.inv()
 
-    if (contains(ALLOW_ADDITIONAL_HEADERS)) {
-        newValue -= ALLOW_ADDITIONAL_HEADERS
-    }
-
-    if (contains(ALLOW_JAVASCRIPT_URL)) {
-        newValue -= ALLOW_JAVASCRIPT_URL
-    }
-
-    return newValue
-}
+private const val AC_ONLY_LOAD_URL_FLAGS =
+    ALLOW_ADDITIONAL_HEADERS or
+        ALLOW_JAVASCRIPT_URL or
+        EngineSession.LoadUrlFlags.APP_LINK_LAUNCH_TYPE_COLD or
+        EngineSession.LoadUrlFlags.APP_LINK_LAUNCH_TYPE_WARM or
+        EngineSession.LoadUrlFlags.APP_LINK_LAUNCH_TYPE_HOT

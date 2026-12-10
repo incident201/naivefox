@@ -101,6 +101,10 @@ extern bool GetGCParameterInfo(const char* name, JSGCParamKey* keyOut,
 
 extern bool IsGCParameterFuzzingSafe(JSGCParamKey key);
 
+// GC parameters that affect helper threads affect the whole process and may
+// only be set from the main runtime.
+extern bool IsGCThreadParameter(JSGCParamKey key);
+
 namespace gc {
 
 void FinishGC(JSContext* cx, JS::GCReason = JS::GCReason::FINISH_GC);
@@ -230,7 +234,9 @@ void VerifyBarriers(JSRuntime* rt, VerifierType type);
 
 void MaybeVerifyBarriers(JSContext* cx, bool always = false);
 
-void MaybeSleepForConcurrentMarkingDelays(JSContext* cx);
+void MaybeSleepForConcurrentMarkingMutatorDelays(JSContext* cx);
+
+void MaybeSleepForConcurrentMarkingMarkerDelays(JSRuntime* rt);
 
 void DumpArenaInfo();
 
@@ -240,7 +246,9 @@ static inline void VerifyBarriers(JSRuntime* rt, VerifierType type) {}
 
 static inline void MaybeVerifyBarriers(JSContext* cx, bool always = false) {}
 
-static inline void MaybeSleepForConcurrentMarkingDelays(JSContext* cx) {}
+static inline void MaybeSleepForConcurrentMarkingMutatorDelays(JSContext* cx) {}
+
+static inline void MaybeSleepForConcurrentMarkingMarkerDelays(JSRuntime* rt) {}
 
 #endif
 

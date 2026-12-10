@@ -8,6 +8,7 @@ import signal
 import socket
 import sys
 import time
+from pathlib import Path
 
 import mozinfo
 from mozprocess import ProcessHandler
@@ -27,8 +28,8 @@ from mozproxy.utils import (
     transform_platform,
 )
 
-here = os.path.dirname(__file__)
-mitm_folder = os.path.dirname(os.path.realpath(__file__))
+here = Path(__file__).parent
+mitm_folder = Path(__file__).resolve().parent
 
 # maximal allowed runtime of a mitmproxy command
 MITMDUMP_COMMAND_TIMEOUT = 30
@@ -86,14 +87,14 @@ class Mitmproxy(Playback):
                 LOG.error("recording_file argument type is not str!")
                 raise Exception("recording_file argument type invalid!")
 
-            if not os.path.splitext(self.config.get("recording_file"))[1] == ".zip":
+            if Path(self.config.get("recording_file")).suffix != ".zip":
                 LOG.error(
                     f"Recording file type ({self.config.get('recording_file')}) should be a zip. "
                     "Please provide a valid file type!"
                 )
                 raise Exception("Recording file type should be a zip")
 
-            if os.path.exists(self.config.get("recording_file")):
+            if Path(self.config.get("recording_file")).exists():
                 LOG.error(
                     f"Recording file ({self.config.get('recording_file')}) already exists. "
                     "Please provide a valid file path!"
@@ -131,14 +132,14 @@ class Mitmproxy(Playback):
             # in production it is ../tasks/task_N/build/, in production that dir
             # is not available as an envvar, however MOZ_UPLOAD_DIR is set as
             # ../tasks/task_N/build/blobber_upload_dir so take that and go up 1 level
-            self.mozproxy_dir = os.path.dirname(
-                os.path.dirname(os.environ["MOZ_UPLOAD_DIR"])
+            self.mozproxy_dir = os.path.dirname(  # noqa: PTH120
+                os.path.dirname(os.environ["MOZ_UPLOAD_DIR"])  # noqa: PTH120
             )
 
             # Set the upload dir to the internal storage
             self.upload_dir = os.environ.get("MOZ_INTERNAL_UPLOAD_DIR")
 
-        self.mozproxy_dir = os.path.join(self.mozproxy_dir, "testing", "mozproxy")
+        self.mozproxy_dir = str(Path(self.mozproxy_dir, "testing", "mozproxy"))
 
         LOG.info(
             f"mozproxy_dir used for mitmproxy downloads and exe files: {self.mozproxy_dir}"
@@ -196,7 +197,7 @@ class Mitmproxy(Playback):
             if normalized in seen:
                 LOG.warning(f"Duplicate playback file ignored: {normalized}")
                 continue
-            if not os.path.exists(normalized):
+            if not Path(normalized).exists():
                 LOG.error(
                     f"Playback file is missing on disk and will be skipped: {normalized}"
                 )
@@ -227,22 +228,19 @@ class Mitmproxy(Playback):
 
         # mitmproxy is unpacked here
         self.mitmdump_path_dir = os.path.normpath(
-            os.path.join(
-                self.mozproxy_dir,
-                f"mitmdump-{self.config['playback_version']}",
-            )
+            Path(self.mozproxy_dir, f"mitmdump-{self.config['playback_version']}")
         )
         self.mitmdump_path = os.path.normpath(
-            os.path.join(self.mitmdump_path_dir, *mitmdump_path_tail)
+            Path(self.mitmdump_path_dir, *mitmdump_path_tail)
         )
 
     def download_mitm_bin(self):
         # Download and setup mitm binaries
 
-        manifest = os.path.join(
-            here,
-            "manifests",
-            f"mitmproxy-rel-bin-{self.config['playback_version']}-{{platform}}.manifest",
+        manifest = str(
+            here
+            / "manifests"
+            / f"mitmproxy-rel-bin-{self.config['playback_version']}-{{platform}}.manifest"
         )
         transformed_manifest = transform_platform(
             manifest,
@@ -255,14 +253,13 @@ class Mitmproxy(Playback):
         self.generate_mitmdump_path()
 
         # Check if mitmproxy bin exists
-        if os.path.exists(self.mitmdump_path):
+        if Path(self.mitmdump_path).exists():
             LOG.info("mitmproxy binary already exists. Skipping download")
         else:
             # Download and unpack mitmproxy binary
             download_path = self.mitmdump_path_dir
             LOG.info(f"create mitmproxy {self.config['playback_version']} dir")
-            if not os.path.exists(download_path):
-                os.makedirs(download_path)
+            Path(download_path).mkdir(parents=True, exist_ok=True)
 
             LOG.info("downloading mitmproxy binary")
             tooltool_download(
@@ -279,7 +276,7 @@ class Mitmproxy(Playback):
         with open(manifest_path) as manifest_file:
             manifest = json.load(manifest_file)
             for file in manifest:
-                zip_path = os.path.join(self.mozproxy_dir, file["filename"])
+                zip_path = str(Path(self.mozproxy_dir, file["filename"]))
                 LOG.info(f"Adding {zip_path} to recording list")
                 self.playback_files.append(RecordingFile(zip_path))
 
@@ -298,31 +295,30 @@ class Mitmproxy(Playback):
         for playback_file in self.config["playback_files"]:
             if playback_file.startswith("https://") and "mozilla.com" in playback_file:
                 # URL provided
-                dest = os.path.join(self.mozproxy_dir, os.path.basename(playback_file))
+                dest = str(Path(self.mozproxy_dir, Path(playback_file).name))
                 download_file_from_url(playback_file, self.mozproxy_dir, extract=False)
                 # Add Downloaded file to playback_files list
                 LOG.info(f"Adding {dest} to recording list")
                 self.playback_files.append(RecordingFile(dest))
                 continue
 
-            if not os.path.exists(playback_file):
+            if not Path(playback_file).exists():
                 LOG.error(
                     f"Zip or manifest file path ({playback_file}) does not exist. Please provide a valid path!"
                 )
                 raise Exception("Zip or manifest file path does not exist")
 
-            if os.path.splitext(playback_file)[1] == ".zip":
+            if Path(playback_file).suffix == ".zip":
                 # zip file path provided
                 LOG.info(f"Adding {playback_file} to recording list")
                 self.playback_files.append(RecordingFile(playback_file))
-            elif os.path.splitext(playback_file)[1] == ".manifest":
+            elif Path(playback_file).suffix == ".manifest":
                 # manifest file path provided
                 self.download_manifest_file(playback_file)
 
     def download(self):
         """Download and unpack mitmproxy binary and pageset using tooltool"""
-        if not os.path.exists(self.mozproxy_dir):
-            os.makedirs(self.mozproxy_dir)
+        Path(self.mozproxy_dir).mkdir(parents=True, exist_ok=True)
 
         self.download_mitm_bin()
 
@@ -382,7 +378,7 @@ class Mitmproxy(Playback):
 
         # mitmproxy needs some DLL's that are a part of Firefox itself, so add to path
         env = os.environ.copy()
-        env["PATH"] = os.path.dirname(browser_path) + os.pathsep + env["PATH"]
+        env["PATH"] = os.path.dirname(browser_path) + os.pathsep + env["PATH"]  # noqa: PTH120
         command = [mitmdump_path]
 
         if self.config.get("verbose", False):
@@ -416,7 +412,7 @@ class Mitmproxy(Playback):
             if "inject_deterministic" in self.config.keys():
                 command.extend([
                     "--scripts",
-                    os.path.join(mitm_folder, "scripts", "inject-deterministic.py"),
+                    str(mitm_folder / "scripts" / "inject-deterministic.py"),
                 ])
             self.recording.set_metadata(
                 "proxy_version", self.config["playback_version"]
@@ -483,9 +479,7 @@ class Mitmproxy(Playback):
                     "--set",
                     f"alt_server_replay={','.join(replay_paths)}",
                     "--scripts",
-                    os.path.normpath(
-                        os.path.join(mitm_folder, "scripts", "nav-serverplayback.py")
-                    ),
+                    str(mitm_folder / "scripts" / "nav-serverplayback.py"),
                 ])
             elif self.config["playback_version"] in ["8.1.1", "11.0.0", "12.2.1"]:
                 replay_paths = self._build_replay_paths()
@@ -507,9 +501,7 @@ class Mitmproxy(Playback):
                     "--set",
                     f"alt_server_replay={','.join(replay_paths)}",
                     "--scripts",
-                    os.path.normpath(
-                        os.path.join(mitm_folder, "scripts", "alt-serverplayback.py")
-                    ),
+                    str(mitm_folder / "scripts" / "alt-serverplayback.py"),
                 ])
             elif self.config["playback_version"] in [
                 "4.0.4",
@@ -531,11 +523,7 @@ class Mitmproxy(Playback):
                         ])
                     ),
                     "--scripts",
-                    os.path.normpath(
-                        os.path.join(
-                            mitm_folder, "scripts", "alternate-server-replay.py"
-                        )
-                    ),
+                    str(mitm_folder / "scripts" / "alternate-server-replay.py"),
                 ])
             else:
                 raise Exception("Mitmproxy version is unknown!")
@@ -550,10 +538,10 @@ class Mitmproxy(Playback):
 
         # mitmproxy needs some DLL's that are a part of Firefox itself, so add to path
         env = os.environ.copy()
-        if not os.path.dirname(self.browser_path) in env["PATH"]:
-            env["PATH"] = os.path.dirname(self.browser_path) + os.pathsep + env["PATH"]
+        if not os.path.dirname(self.browser_path) in env["PATH"]:  # noqa: PTH120
+            env["PATH"] = os.path.dirname(self.browser_path) + os.pathsep + env["PATH"]  # noqa: PTH120
 
-        mitmproxy_log_path = os.path.join(self.upload_dir, "mitmproxy.log")
+        mitmproxy_log_path = str(Path(self.upload_dir, "mitmproxy.log"))
         LOG.info(f"Starting mitmproxy playback using env path: {env['PATH']}")
         LOG.info(f"Starting mitmproxy playback using command: {' '.join(command)}")
         # Announce the log path so anyone debugging a hang in CI knows
@@ -676,7 +664,7 @@ class Mitmproxy(Playback):
         after the listen socket we otherwise wait on starts accepting."""
         end_time = time.time() + MITMPROXY_CERT_TIMEOUT
         while time.time() < end_time:
-            if os.path.exists(cert_path):
+            if Path(cert_path).exists():
                 return
             time.sleep(0.25)
         raise Exception(

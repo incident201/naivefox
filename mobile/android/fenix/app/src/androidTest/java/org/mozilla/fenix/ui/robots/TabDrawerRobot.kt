@@ -2,12 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-@file:Suppress("TooManyFunctions")
-
 package org.mozilla.fenix.ui.robots
 
 import android.util.Log
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -141,7 +138,6 @@ class TabDrawerRobot(private val composeTestRule: ComposeTestRule) {
         )
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun verifyExistingOpenTabs(vararg titles: String) {
         titles.forEach { title ->
             Log.i(TAG, "verifyExistingOpenTabs: Waiting for $waitingTime ms for tab with title: $title to exist")
@@ -153,7 +149,6 @@ class TabDrawerRobot(private val composeTestRule: ComposeTestRule) {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun verifyOpenTabsOrder(title: String, position: Int, isListViewEnabled: Boolean = false) {
         composeTestRule.waitUntilAtLeastOneExists(
             hasText(title),
@@ -191,7 +186,6 @@ class TabDrawerRobot(private val composeTestRule: ComposeTestRule) {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun verifyNormalTabsList() {
         composeTestRule.waitUntilAtLeastOneExists(hasTestTag(NORMAL_TABS_LIST), waitingTime)
         Log.i(TAG, "verifyNormalTabsList: Trying to verify that the normal tabs list exists")
@@ -339,7 +333,6 @@ class TabDrawerRobot(private val composeTestRule: ComposeTestRule) {
     }
 
     /** Closes a tab when there is only one tab open. */
-    @OptIn(ExperimentalTestApi::class)
     fun closeTab() {
         Log.i(TAG, "closeTab: Waiting until the close tab button exists")
         composeTestRule.waitUntilAtLeastOneExists(hasTestTag(TabsTrayTestTag.TAB_ITEM_CLOSE))
@@ -385,7 +378,6 @@ class TabDrawerRobot(private val composeTestRule: ComposeTestRule) {
     }
 
     /** Selects a tab with [title]. */
-    @OptIn(ExperimentalTestApi::class)
     fun selectTab(title: String, numberOfSelectedTabs: Int = 0) {
         Log.i(TAG, "selectTab: Waiting for $waitingTime ms until the tab with title: $title exists")
         composeTestRule.waitUntilExactlyOneExists(hasText(title), waitingTime)
@@ -668,11 +660,10 @@ private fun ComposeTestRule.tabGroupsButton() = onNodeWithTag(TabsTrayTestTag.TA
 private fun ComposeTestRule.syncedTabsButton() = onNodeWithTag(TabsTrayTestTag.SYNCED_TABS_PAGE_BUTTON)
 
 /** Obtains the normal tabs list when in Grid view. */
-private fun ComposeTestRule.normalTabsListGridView() = onNodeWithTag(TabsTrayTestTag.NORMAL_TABS_LIST)
+private fun ComposeTestRule.normalTabsListGridView() = onNodeWithTag(NORMAL_TABS_LIST)
 
 /** Obtains the normal tabs list when in List view. */
-private fun ComposeTestRule.normalTabsListView() =
-    onNodeWithTag(TabsTrayTestTag.NORMAL_TABS_LIST, useUnmergedTree = true)
+private fun ComposeTestRule.normalTabsListView() = onNodeWithTag(NORMAL_TABS_LIST, useUnmergedTree = true)
 
 /** Obtains the private tabs list. */
 private fun ComposeTestRule.privateTabsList() = onNodeWithTag(TabsTrayTestTag.PRIVATE_TABS_LIST)

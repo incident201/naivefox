@@ -658,6 +658,8 @@ void nsGenericHTMLElement::GetEventTargetParentForAnchors(
   nsGenericHTMLElementBase::GetEventTargetParent(aVisitor);
 
   if (!CheckHandleEventForAnchorsPreconditions(aVisitor)) {
+    // Listeners may still connect us, let PostHandleEventForAnchors decide.
+    aVisitor.mWantsPostHandleEvent = true;
     return;
   }
 
@@ -4004,6 +4006,14 @@ ElementInternals* nsGenericHTMLElement::GetInternals() const {
 bool nsGenericHTMLElement::IsFormAssociatedCustomElement() const {
   CustomElementData* data = GetCustomElementData();
   return data && data->IsFormAssociated();
+}
+
+void nsGenericHTMLElement::InhibitRestoration(bool aShouldInhibit) {
+  if (aShouldInhibit) {
+    SetFlags(HTML_ELEMENT_INHIBIT_RESTORATION);
+  } else {
+    UnsetFlags(HTML_ELEMENT_INHIBIT_RESTORATION);
+  }
 }
 
 void nsGenericHTMLElement::GetAutocapitalize(nsAString& aValue) const {

@@ -11,6 +11,7 @@ import functools
 import os
 import tarfile
 from email.utils import parsedate
+from pathlib import Path
 
 import requests
 from mozlog import get_proxy_logger
@@ -67,10 +68,10 @@ def follow_redirects(url, max=3):
 
 
 def _recursive_mtime(path):
-    max_mtime = os.path.getmtime(path)
+    max_mtime = Path(path).stat().st_mtime
     for root, dirs, files in os.walk(path):
         for element in dirs + files:
-            age = os.path.getmtime(os.path.join(root, element))
+            age = Path(root, element).stat().st_mtime
             max_mtime = max(max_mtime, age)
     return max_mtime
 
@@ -87,31 +88,31 @@ def profile_age(profile_dir, last_modified=None):
 def download_profile(name, profiles_dir=None):
     if profiles_dir is None:
         if os.environ.get("MOZ_LEGACY_HOME") == "1":
-            profiles_dir = os.path.join(os.path.expanduser("~"), ".mozilla", "profiles")
+            profiles_dir = Path("~").expanduser() / ".mozilla" / "profiles"
         else:
-            profiles_dir = os.path.join(xdg_config_home(), "mozilla", "profiles")
-    profiles_dir = os.path.abspath(profiles_dir)
-    if not os.path.exists(profiles_dir):
+            profiles_dir = Path(xdg_config_home(), "mozilla", "profiles")
+    profiles_dir = Path(profiles_dir).absolute()
+    if not profiles_dir.exists():
         os.makedirs(profiles_dir)
 
-    target = os.path.join(profiles_dir, name)
+    target = profiles_dir / name
     url = TC_LINK % name
-    cache_dir = os.path.join(profiles_dir, ".cache")
-    if not os.path.exists(cache_dir):
+    cache_dir = profiles_dir / ".cache"
+    if not cache_dir.exists():
         os.makedirs(cache_dir)
 
-    archive_file = os.path.join(cache_dir, "today-%s.tgz" % name)
+    archive_file = cache_dir / f"today-{name}.tgz"
 
     url, last_modified = follow_redirects(url)
-    if os.path.exists(target):
+    if target.exists():
         age = profile_age(target, last_modified)
         if age < 7:
             # profile is not older than a week, we're good
-            LOG.info("Local copy of %r is fresh enough" % name)
-            LOG.info("%d days old" % age)
-            return target
+            LOG.info(f"Local copy of {name!r} is fresh enough")
+            LOG.info(f"{age} days old")
+            return str(target)
 
-    LOG.info("Downloading from %r" % url)
+    LOG.info(f"Downloading from {url!r}")
     session = requests.Session()
     session.mount("https://", HTTPAdapter(max_retries=5))
     req = session.get(url, stream=True, timeout=20)
@@ -131,7 +132,7 @@ def download_profile(name, profiles_dir=None):
                     f.write(chunk)
                 bar.incr()
 
-    LOG.info("Extracting profile in %r" % target)
+    LOG.info(f"Extracting profile in {str(target)!r}")
     template = "Extraction progress %d%%"
 
     with tarfile.open(archive_file, "r:gz") as tar:
@@ -147,4 +148,4 @@ def download_profile(name, profiles_dir=None):
             tar.extract = functools.partial(_extract, tar)
             tar.extractall(target)
     LOG.info("Profile downloaded.")
-    return target
+    return str(target)

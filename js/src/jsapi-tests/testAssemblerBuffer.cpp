@@ -467,6 +467,7 @@ struct TestAssembler {
 
   static void WritePoolHeader(void* start, js::jit::Pool* p, bool isNatural) {
     MOZ_ASSERT(!isNatural, "Natural pool guards not implemented.");
+    MOZ_ASSERT(p->getFill() == 0);
     uint32_t* hdr = reinterpret_cast<uint32_t*>(start);
     *hdr = Instr::PoolHeader(p->getPoolSize());
   }
@@ -1100,6 +1101,7 @@ struct LongVeneerTestAssembler {
 
   static void WritePoolHeader(void* start, js::jit::Pool* p, bool isNatural) {
     MOZ_ASSERT(!isNatural, "Natural pool guards not implemented.");
+    MOZ_ASSERT(p->getFill() == 0);
     Inst* hdr = reinterpret_cast<Inst*>(start);
     *hdr = Instr::PoolHeader(p->getPoolSize());
   }
@@ -1974,6 +1976,160 @@ BEGIN_TEST(testAssemblerBuffer_ARM64_BoundLabelBranchDeadline) {
   return true;
 }
 END_TEST(testAssemblerBuffer_ARM64_BoundLabelBranchDeadline)
+
+BEGIN_TEST(testAssemblerBuffer_ARM64_PoolDataAlignment) {
+  using namespace js::jit;
+  using namespace AArch64;
+
+  js::LifoAlloc lifo(4096, js::MallocArena);
+  TempAllocator alloc(&lifo);
+  JitContext jc(cx);
+  StackMacroAssembler masm(cx, alloc);
+  AutoCreatedBy acb(masm, __func__);
+
+  auto target = [&](BufferOffset load) {
+    return BufferOffset(load.getOffset() +
+                        masm.getInstructionAt(load)->ImmLLiteral() * 4);
+  };
+
+  // The first pool's data starts 8-byte aligned and the second pool's needs
+  // fill after the header. In both, the 4-byte entries leave the 8-byte
+  // entries after them to be padded.
+  for (int extraNops = 0; extraNops < 2; extraNops++) {
+    for (int i = 0; i < extraNops; i++) {
+      masm.nop();
+    }
+    const uint64_t i64 = 0x0123456789abcdef + extraNops;
+    const double f64 = 3.5 + extraNops;
+    BufferOffset f32Load = masm.fImmPool32(vixl::s0, 1.5f);
+    BufferOffset i64Load =
+        masm.immPool64(vixl::x0, i64, PoolEntryKind::Unshared);
+    masm.fImmPool32(vixl::s1, 2.5f);
+    BufferOffset f64Load = masm.fImmPool64(vixl::d2, f64);
+    BufferOffset guard(masm.currentOffset());
+    masm.flush();
+    CHECK(!masm.oom());
+
+    size_t fill = 4 * extraNops;
+    CHECK_EQUAL(size_t(guard.getOffset() + 8) % 8, fill);
+    CHECK_EQUAL(size_t(target(f32Load).getOffset()),
+                guard.getOffset() + 8 + fill);
+    CHECK_EQUAL(target(i64Load).getOffset() % 8, 0);
+    CHECK_EQUAL(target(f64Load).getOffset() % 8, 0);
+
+    // Two 4-byte entries, two 8-byte entries and two padding units, after the
+    // header and the fill.
+    CHECK_EQUAL(masm.getInstructionAt(BufferOffset(guard.getOffset() + 4))
+                    ->InstructionBits(),
+                poolheader(1 + fill / 4 + 8));
+
+    uint64_t value;
+    memcpy(&value, masm.getInstructionAt(target(i64Load)), sizeof(value));
+    CHECK_EQUAL(value, i64);
+    double d;
+    memcpy(&d, masm.getInstructionAt(target(f64Load)), sizeof(d));
+    CHECK_EQUAL(d, f64);
+  }
+
+  // A pool of only 4-byte entries gets no fill, even where an 8-byte entry
+  // would need it.
+  if (masm.currentOffset() % 8 == 0) {
+    masm.nop();
+  }
+  BufferOffset f32Load = masm.fImmPool32(vixl::s0, 1.5f);
+  BufferOffset f32Load2 = masm.fImmPool32(vixl::s1, 2.5f);
+  BufferOffset guard(masm.currentOffset());
+  masm.flush();
+  CHECK(!masm.oom());
+
+  CHECK_EQUAL(size_t(guard.getOffset() + 8) % 8, size_t(4));
+  CHECK_EQUAL(target(f32Load).getOffset(), guard.getOffset() + 8);
+  CHECK_EQUAL(target(f32Load2).getOffset(), guard.getOffset() + 12);
+  CHECK_EQUAL(masm.getInstructionAt(BufferOffset(guard.getOffset() + 4))
+                  ->InstructionBits(),
+              poolheader(1 + 2));
+
+  // A 16-byte entry is aligned to 16 bytes, whatever the fill that takes.
+  for (int extraNops = 0; extraNops < 4; extraNops++) {
+    for (int i = 0; i < extraNops; i++) {
+      masm.nop();
+    }
+    uint8_t v128[16];
+    for (size_t i = 0; i < sizeof(v128); i++) {
+      v128[i] = 16 * extraNops + i;
+    }
+    const uint64_t i64 = 0x0123456789abcdef + extraNops;
+    BufferOffset f32Load = masm.fImmPool32(vixl::s0, 1.5f);
+    BufferOffset v128Load = masm.fImmPool128(vixl::q1, v128);
+    BufferOffset i64Load =
+        masm.immPool64(vixl::x0, i64, PoolEntryKind::Unshared);
+    BufferOffset guard(masm.currentOffset());
+    masm.flush();
+    CHECK(!masm.oom());
+
+    size_t dataStart = target(f32Load).getOffset();
+    size_t fill = dataStart - (guard.getOffset() + 8);
+    CHECK_EQUAL(dataStart % 16, size_t(0));
+    CHECK(fill < 16);
+    CHECK_EQUAL(size_t(target(v128Load).getOffset()), dataStart + 16);
+    CHECK_EQUAL(size_t(target(i64Load).getOffset()), dataStart + 32);
+    CHECK_EQUAL(masm.getInstructionAt(BufferOffset(guard.getOffset() + 4))
+                    ->InstructionBits(),
+                poolheader(1 + fill / 4 + 10));
+    CHECK(memcmp(masm.getInstructionAt(target(v128Load)), v128, sizeof(v128)) ==
+          0);
+  }
+
+  return true;
+}
+END_TEST(testAssemblerBuffer_ARM64_PoolDataAlignment)
+
+BEGIN_TEST(testAssemblerBuffer_ARM64_FlushBufferIfDue) {
+  using namespace js::jit;
+  using namespace AArch64;
+
+  js::LifoAlloc lifo(4096, js::MallocArena);
+  TempAllocator alloc(&lifo);
+  JitContext jc(cx);
+  StackMacroAssembler masm(cx, alloc);
+  AutoCreatedBy acb(masm, __func__);
+
+  // An empty pool is never due.
+  masm.flushBufferIfDue();
+  CHECK_EQUAL(masm.currentOffset(), size_t(0));
+
+  // A pool with an entry is not due right after its load.
+  masm.immPool64(vixl::x0, 0x0123456789abcdef, PoolEntryKind::Unshared);
+  masm.flushBufferIfDue();
+  CHECK_EQUAL(masm.currentOffset(), size_t(4));
+
+  // It becomes due before the instructions after the load force it out.
+  size_t poolStart;
+  while (true) {
+    masm.nop();
+    poolStart = masm.currentOffset();
+    masm.flushBufferIfDue();
+    CHECK(!masm.oom());
+    if (masm.currentOffset() != poolStart) {
+      break;
+    }
+  }
+  for (size_t offset = 4; offset < poolStart; offset += 4) {
+    CHECK_EQUAL(masm.getInstructionAt(BufferOffset(offset))->InstructionBits(),
+                nop());
+  }
+  CHECK_EQUAL(
+      masm.getInstructionAt(BufferOffset(poolStart))->InstructionBits(),
+      b(offset(BufferOffset(poolStart), BufferOffset(masm.currentOffset()))));
+  // The header, the fill that aligns the 8-byte entry, and the entry.
+  size_t fill = poolStart % 8;
+  CHECK_EQUAL(
+      masm.getInstructionAt(BufferOffset(poolStart + 4))->InstructionBits(),
+      poolheader(1 + fill / 4 + 2));
+
+  return true;
+}
+END_TEST(testAssemblerBuffer_ARM64_FlushBufferIfDue)
 #endif /* JS_CODEGEN_ARM64 */
 
 // Test that everything is put together correctly in the RISCV64 assembler.
@@ -2378,19 +2534,23 @@ BEGIN_TEST(testAssemblerBuffer_RISCV64_PatchableWord) {
   AutoCreatedBy acb(masm, __func__);
 
   // A patchable word that fits in 48 bits, as pointers and the -1 placeholder
-  // do, is loaded with the six instructions of li_ptr, any other with the
+  // do, is loaded with the six instructions of li_ptr, or with the four of
+  // li_ptr_short when the address space is small. Any other is loaded with the
   // eight of li_constant.
+  bool small = RVFlags::HasSmallAddressSpace();
   CodeOffset placeholder = masm.movWithPatch(ImmWord(uintptr_t(-1)), a0);
   CodeOffset value = masm.movWithPatch(ImmWord(0xfffe'0000'1234'5678), a1);
   CodeOffset end(masm.currentOffset());
   CHECK(!masm.oom());
-  CHECK_EQUAL(value.offset() - placeholder.offset(), size_t(6 * kInstrSize));
+  CHECK_EQUAL(value.offset() - placeholder.offset(),
+              size_t((small ? 4 : 6) * kInstrSize));
   CHECK_EQUAL(end.offset() - value.offset(), size_t(8 * kInstrSize));
 
+  uint64_t pointer = small ? 0x3f'1234'5678 : 0x7fff'1234'5678;
   Instruction* inst = masm.getInstructionAt(BufferOffset(placeholder.offset()));
   CHECK_EQUAL(Assembler::ExtractLoad64Value(inst), uint64_t(-1));
-  Assembler::UpdateLoad64Value(inst, 0x7fff'1234'5678);
-  CHECK_EQUAL(Assembler::ExtractLoad64Value(inst), uint64_t(0x7fff'1234'5678));
+  Assembler::UpdateLoad64Value(inst, pointer);
+  CHECK_EQUAL(Assembler::ExtractLoad64Value(inst), pointer);
   Assembler::UpdateLoad64Value(inst, uint64_t(-1));
   CHECK_EQUAL(Assembler::ExtractLoad64Value(inst), uint64_t(-1));
 

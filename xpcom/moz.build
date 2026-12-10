@@ -44,6 +44,3 @@ TEST_DIRS += [
 # ]
 
 SPHINX_TREES["/xpcom"] = "docs"
-
-with Files("docs/**"):
-    SCHEDULES.exclusive = ["docs"]

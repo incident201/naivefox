@@ -12,9 +12,9 @@ import sdl from "eslint-plugin-sdl";
  *
  * New exclusions SHOULD NOT be added to this list, unless they are part of a
  * rollout for a new rule, or otherwise agreed with the JavaScript usage, tools,
- * and style team: https://firefox-source-docs.mozilla.org/mots/index.html#javascript-usage-tools-and-style
+ * and style team: https://source.firefox.dev/docs/mots/index.html#javascript-usage-tools-and-style
  *
- * See https://firefox-source-docs.mozilla.org/code-quality/lint/linters/eslint/enabling-rules.html#enabling-a-new-rule
+ * See https://source.firefox.dev/docs/code-quality/lint/linters/eslint/enabling-rules.html#enabling-a-new-rule
  * for more information about roll-outs.
  */
 export default [
@@ -81,8 +81,6 @@ export default [
       "browser/extensions/newtab/content-src/components/Widgets/PictureOfTheDay/PictureOfTheDay.jsx",
       "browser/extensions/newtab/content-src/components/Widgets/RecentSearches/RecentSearches.jsx",
       "browser/extensions/newtab/content-src/components/Widgets/Solitaire/Solitaire.jsx",
-      "browser/extensions/newtab/content-src/components/Widgets/Stocks/StockSearch.jsx",
-      "browser/extensions/newtab/content-src/components/Widgets/Stocks/Stocks.jsx",
       "browser/extensions/newtab/content-src/components/Widgets/Travel/Travel.jsx",
       "browser/extensions/newtab/content-src/components/Widgets/Weather/Weather.jsx",
       "browser/extensions/newtab/content-src/components/Widgets/WeatherForecast/WeatherForecast.jsx",
@@ -130,7 +128,6 @@ export default [
     // they have been transitioned.
     name: "rollout-use-console-createInstance",
     files: [
-      "browser/base/content/browser-data-submission-info-bar.js",
       "browser/base/content/browser-sync.js",
       "browser/base/content/browser.js",
       "browser/components/shell/StartupOSIntegration.sys.mjs",
@@ -144,6 +141,7 @@ export default [
       "browser/components/shell/ShellService.sys.mjs",
       "browser/components/syncedtabs/TabListComponent.sys.mjs",
       "browser/components/uitour/UITour.sys.mjs",
+      "browser/modules/DataNotificationInfoBar.sys.mjs",
       "browser/tools/mozscreenshots/mozscreenshots/extension/Screenshot.sys.mjs",
       "devtools/client/webconsole/test/**",
       "devtools/shared/tests/xpcshell/test_console_filtering.js",
@@ -378,6 +376,7 @@ export default [
     ignores: [
       "browser/components/sessionstore/SessionStore.sys.mjs",
       "browser/components/tabbrowser/Tabbrowser.sys.mjs",
+      "browser/modules/BrowserWindowTracker.sys.mjs",
       "browser/modules/URILoadingHelper.sys.mjs",
       "devtools/client/settings/**",
       "devtools/shared/css/parsing-utils.js",
@@ -551,6 +550,7 @@ export default [
     ignores: [
       "browser/components/sessionstore/SessionStore.sys.mjs",
       "browser/components/tabbrowser/Tabbrowser.sys.mjs",
+      "browser/modules/BrowserWindowTracker.sys.mjs",
       "browser/modules/URILoadingHelper.sys.mjs",
       "devtools/client/settings/**",
       "devtools/shared/css/parsing-utils.js",
@@ -1789,7 +1789,6 @@ export default [
       "toolkit/components/viewsource/test/browser/browser_contextmenu.js",
       "toolkit/components/viewsource/test/browser/browser_open_docgroup.js",
       "toolkit/components/viewsource/test/browser/browser_validatefilename.js",
-      "toolkit/components/windowcreator/test/browser_save_form_input_state.js",
       "toolkit/content/tests/browser/browser_crash_previous_frameloader.js",
       "toolkit/content/tests/browser/browser_isSynthetic.js",
       "toolkit/content/tests/browser/head.js",

@@ -8369,7 +8369,8 @@ nscoord nsGridContainerFrame::ReflowInFragmentainer(
       if (disp->BreakBefore()) {
         // Propagate break-before on the first row to the container unless we're
         // already at top-of-page.
-        if ((itemStartRow == 0 && !isTopOfPage) || avoidBreakInside) {
+        if ((itemStartRow == 0 && CanBreakBefore(*aGridRI.mReflowInput)) ||
+            avoidBreakInside) {
           aStatus.SetInlineLineBreakBeforeAndReset();
           return aGridRI.mFragBStart;
         }
@@ -9263,7 +9264,8 @@ nsGridContainerFrame* nsGridContainerFrame::ParentGridContainerForSubgrid()
   }
   MOZ_ASSERT(p->IsGridContainerFrame());
   auto* parent = static_cast<nsGridContainerFrame*>(p);
-  MOZ_ASSERT(parent->HasSubgridItems());
+  // The parent only learns about its subgrid items when it reflows.
+  MOZ_ASSERT(parent->HasSubgridItems() || parent->IsSubtreeDirty());
   return parent;
 }
 
@@ -9386,6 +9388,104 @@ void nsGridContainerFrame::ReflowAbsoluteChildren(
                             absposStatus, paddingRect, flags,
                             &aDesiredSize.mOverflowAreas);
   aStatus.MergeCompletionStatusFrom(absposStatus);
+}
+
+void nsGridContainerFrame::UpdateGridAreaOverflow(
+    const GridReflowInput& aGridRI, const LogicalRect& aContentBox,
+    const nsSize& aContainerSize, OverflowAreas& aOverflowAreas) {
+  if (Style()->GetPseudoType() != PseudoStyleType::MozScrolledContent) {
+    return;
+  }
+
+  // Per spec, the grid area is included in a grid container's scrollable
+  // overflow region [1], as well as the padding on the end-edge sides that
+  // would satisfy the requirements of 'place-content: end' alignment [2].
+  //
+  // Note that we include the padding from all sides of the grid area, not
+  // just the end sides; this is fine because the grid area is relative to our
+  // content-box origin. The inflated bounds won't go beyond our padding-box
+  // edges on the start sides.
+  //
+  // [1] https://drafts.csswg.org/css-grid-2/#overflow
+  // [2] https://drafts.csswg.org/css-overflow-3/#scrollable
+
+  // Synthesize a grid area covering all columns and rows, and compute its
+  // rect relative to our border-box.
+  //
+  // Note: the grid columns and rows exist only if there is an explicit grid;
+  // or when an implicit grid is needed to place any grid items. See
+  // nsGridContainerFrame::Grid::PlaceGridItems().
+  const WritingMode wm = aGridRI.mWM;
+  const auto numCols = static_cast<int32_t>(aGridRI.mCols.mSizes.Length());
+  const auto numRows = static_cast<int32_t>(aGridRI.mRows.mSizes.Length());
+  LogicalRect gridAreaRectWithPadding(wm);
+  bool gridAreaOverflowsContentBox = false;
+  if (numCols > 0 && numRows > 0) {
+    const GridArea gridArea(LineRange(0, numCols), LineRange(0, numRows));
+    const LogicalRect gridAreaRect =
+        aGridRI.ContainingBlockFor(gridArea) + aContentBox.Origin(wm);
+    gridAreaOverflowsContentBox =
+        gridAreaRect.IStart(wm) < aContentBox.IStart(wm) ||
+        gridAreaRect.BStart(wm) < aContentBox.BStart(wm) ||
+        gridAreaRect.IEnd(wm) > aContentBox.IEnd(wm) ||
+        gridAreaRect.BEnd(wm) > aContentBox.BEnd(wm);
+    gridAreaRectWithPadding = gridAreaRect;
+    gridAreaRectWithPadding.Inflate(
+        wm, aGridRI.mReflowInput->ComputedLogicalPadding(wm));
+  }
+  // UnionChildOverflow() asserts that it starts from at least our padding box,
+  // so it needs our grid area with our padding only if the grid area goes
+  // beyond our content box.
+  if (gridAreaOverflowsContentBox) {
+    SetOrUpdateDeletableProperty(GridAreaWithPaddingProperty(),
+                                 gridAreaRectWithPadding);
+  } else {
+    RemoveProperty(GridAreaWithPaddingProperty());
+  }
+  UnionScrollContainerOverflow(
+      aOverflowAreas,
+      gridAreaRectWithPadding.GetPhysicalRect(wm, aContainerSize),
+      /* aUnionGridItemOverflowAreas = */ false);
+}
+
+void nsGridContainerFrame::UnionScrollContainerOverflow(
+    OverflowAreas& aOverflowAreas, const nsRect& aGridAreaWithPadding,
+    bool aUnionGridItemOverflowAreas) const {
+  MOZ_ASSERT(Style()->GetPseudoType() == PseudoStyleType::MozScrolledContent);
+  aOverflowAreas.UnionAllWith(aGridAreaWithPadding);
+  nsRect gridItemMarginBoxBounds;
+  for (nsIFrame* child : mFrames) {
+    if (aUnionGridItemOverflowAreas) {
+      aOverflowAreas.UnionWith(
+          child->GetActualAndNormalOverflowAreasRelativeToParent());
+    }
+    if (!child->IsPlaceholderFrame()) {
+      gridItemMarginBoxBounds =
+          gridItemMarginBoxBounds.Union(child->GetMarginRect());
+    }
+  }
+  aOverflowAreas.UnionAllWith(gridItemMarginBoxBounds);
+}
+
+void nsGridContainerFrame::UnionChildOverflow(OverflowAreas& aOverflowAreas,
+                                              bool aAsIfScrolled) {
+  if (Style()->GetPseudoType() != PseudoStyleType::MozScrolledContent) {
+    nsContainerFrame::UnionChildOverflow(aOverflowAreas, aAsIfScrolled);
+    return;
+  }
+  MOZ_ASSERT(aOverflowAreas.ScrollableOverflow().Contains(
+                 GetPaddingRectRelativeToSelf()),
+             "Callers must start from at least our padding box, since "
+             "GridAreaWithPaddingProperty is unset when our grid area with "
+             "our padding is within it");
+  const LogicalRect* gridArea = GetProperty(GridAreaWithPaddingProperty());
+  UnionScrollContainerOverflow(
+      aOverflowAreas,
+      gridArea ? gridArea->GetPhysicalRect(GetWritingMode(), GetSize())
+               : nsRect(),
+      /* aUnionGridItemOverflowAreas = */ true);
+  nsLayoutUtils::UnionChildOverflow(this, aOverflowAreas,
+                                    {FrameChildListID::Principal});
 }
 
 nscoord nsGridContainerFrame::ComputeBSizeForResolvingRowSizes(
@@ -9651,52 +9751,10 @@ void nsGridContainerFrame::Reflow(nsPresContext* aPresContext,
 
   contentBSize =
       ReflowChildren(gridRI, contentArea, containerSize, aDesiredSize, aStatus);
-  if (Style()->GetPseudoType() == PseudoStyleType::MozScrolledContent) {
-    // Per spec, the grid area is included in a grid container's scrollable
-    // overflow region [1], as well as the padding on the end-edge sides that
-    // would satisfy the requirements of 'place-content: end' alignment [2].
-    //
-    // Note that we include the padding from all sides of the grid area, not
-    // just the end sides; this is fine because the grid area is relative to our
-    // content-box origin. The inflated bounds won't go beyond our padding-box
-    // edges on the start sides.
-    //
-    // The margin areas of grid item boxes are also included in the scrollable
-    // overflow region [2].
-    //
-    // [1] https://drafts.csswg.org/css-grid-2/#overflow
-    // [2] https://drafts.csswg.org/css-overflow-3/#scrollable
-
-    // Synthesize a grid area covering all columns and rows, and compute its
-    // rect relative to our border-box.
-    //
-    // Note: the grid columns and rows exist only if there is an explicit grid;
-    // or when an implicit grid is needed to place any grid items. See
-    // nsGridContainerFrame::Grid::PlaceGridItems().
-    const auto numCols = static_cast<int32_t>(gridRI.mCols.mSizes.Length());
-    const auto numRows = static_cast<int32_t>(gridRI.mRows.mSizes.Length());
-    if (numCols > 0 && numRows > 0) {
-      const GridArea gridArea(LineRange(0, numCols), LineRange(0, numRows));
-      const LogicalRect gridAreaRect =
-          gridRI.ContainingBlockFor(gridArea) +
-          LogicalPoint(wm, bp.IStart(wm), bp.BStart(wm));
-
-      MOZ_ASSERT(bp == aReflowInput.ComputedLogicalPadding(wm),
-                 "A scrolled inner frame shouldn't have any border!");
-      const LogicalMargin& padding = bp;
-      nsRect physicalGridAreaRectWithPadding =
-          gridAreaRect.GetPhysicalRect(wm, containerSize);
-      physicalGridAreaRectWithPadding.Inflate(padding.GetPhysicalMargin(wm));
-      aDesiredSize.mOverflowAreas.UnionAllWith(physicalGridAreaRectWithPadding);
-    }
-
-    nsRect gridItemMarginBoxBounds;
-    for (const auto& item : gridRI.mGridItems) {
-      gridItemMarginBoxBounds =
-          gridItemMarginBoxBounds.Union(item.mFrame->GetMarginRect());
-    }
-    aDesiredSize.mOverflowAreas.UnionAllWith(gridItemMarginBoxBounds);
-  }
+  UpdateGridAreaOverflow(gridRI,
+                         LogicalRect(wm, bp.IStart(wm), bp.BStart(wm),
+                                     computedISize, contentBSize),
+                         containerSize, aDesiredSize.mOverflowAreas);
   ReflowAbsoluteChildren(gridRI, contentArea, contentBSize, aDesiredSize,
                          aStatus);
   contentBSize = std::max(contentBSize - consumedBSize, 0);
@@ -10352,9 +10410,26 @@ bool nsGridContainerFrame::DrainSelfOverflowList() {
   return DrainAndMergeSelfOverflowList();
 }
 
+// A subgrid's Subgrid::mGridItems is rebuilt by the first-in-flow of its root
+// grid (see Grid::SubgridPlaceGridItems), not by the subgrid itself. A child
+// list change may only dirty a continuation of the root, so we need to dirty
+// its first-in-flow too.
+static void MarkRootGridFirstInFlowDirty(nsGridContainerFrame* aSubgrid) {
+  if (!aSubgrid->IsSubgrid()) {
+    return;
+  }
+  nsGridContainerFrame* root = aSubgrid;
+  do {
+    root = root->ParentGridContainerForSubgrid();
+  } while (root->IsSubgrid());
+  aSubgrid->PresShell()->FrameNeedsReflow(
+      root->FirstInFlow(), IntrinsicDirty::None, NS_FRAME_IS_DIRTY);
+}
+
 void nsGridContainerFrame::AppendFrames(ChildListID aListID,
                                         nsFrameList&& aFrameList) {
   NoteNewChildren(aListID, aFrameList);
+  MarkRootGridFirstInFlowDirty(this);
   nsContainerFrame::AppendFrames(aListID, std::move(aFrameList));
 }
 
@@ -10362,6 +10437,7 @@ void nsGridContainerFrame::InsertFrames(
     ChildListID aListID, nsIFrame* aPrevFrame,
     const nsLineList::iterator* aPrevFrameLine, nsFrameList&& aFrameList) {
   NoteNewChildren(aListID, aFrameList);
+  MarkRootGridFirstInFlowDirty(this);
   nsContainerFrame::InsertFrames(aListID, aPrevFrame, aPrevFrameLine,
                                  std::move(aFrameList));
 }
@@ -10375,6 +10451,7 @@ void nsGridContainerFrame::RemoveFrame(DestroyContext& aContext,
   SetDidPushItemsBitIfNeeded(aListID, aOldFrame);
 #endif
 
+  MarkRootGridFirstInFlowDirty(this);
   nsContainerFrame::RemoveFrame(aContext, aListID, aOldFrame);
 }
 

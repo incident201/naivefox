@@ -2041,6 +2041,12 @@ void GeckoViewSupport::AttachAccessibility(
       "GeckoViewSupport::AttachAccessibility",
       [sa = java::SessionAccessibility::NativeProvider::GlobalRef(
            sessionAccessibility)] { sa->SetAttached(true); });
+
+  // The content process may have sent its documents before we got here.
+  if (RefPtr<a11y::SessionAccessibility> sa =
+          mWindow->GetSessionAccessibility()) {
+    sa->RegisterExistingTopLevelDocs();
+  }
 }
 
 auto GeckoViewSupport::OnLoadRequest(mozilla::jni::String::Param aUri,
@@ -3337,7 +3343,10 @@ void nsWindow::OnDragEvent(int32_t aAction, float aX, float aY,
     switch (aAction) {
       case java::sdk::DragEvent::ACTION_DRAG_LOCATION:
         dragSession->SetDragEndPoint(point.x, point.y);
-        dragSession->FireDragEventAtSource(eDrag, 0);
+        if (nsCOMPtr<nsIWidget> widget = dragSession->GetSourceWidget();
+            this == widget) {
+          dragSession->FireDragEventAtSource(eDrag, 0, point);
+        }
         break;
       case java::sdk::DragEvent::ACTION_DROP: {
         bool canDrop = false;
@@ -3849,14 +3858,18 @@ void nsWindow::NotifyCompositorScrollUpdates(
     const auto& compositor = lvs->GetJavaCompositor();
     mContentDocumentDisplayed = true;
     const auto session = compositor->GetSession();
-    for (const auto& update : aUpdates) {
-      compositor->NotifyCompositorScrollUpdate(
-          java::GeckoSession::ScrollPositionUpdate::New(
-              session, update.mMetrics.mVisualScrollOffset.x,
-              update.mMetrics.mVisualScrollOffset.y,
-              update.mMetrics.mZoom.scale,
-              ConvertScrollUpdateSource(update.mSource)));
+    const size_t length = aUpdates.Length();
+    auto updates =
+        jni::ObjectArray::New<java::GeckoSession::ScrollPositionUpdate>(length);
+    for (size_t i = 0; i < length; i++) {
+      const auto& update = aUpdates[i];
+      auto javaUpdate = java::GeckoSession::ScrollPositionUpdate::New(
+          session, update.mMetrics.mVisualScrollOffset.x,
+          update.mMetrics.mVisualScrollOffset.y, update.mMetrics.mZoom.scale,
+          ConvertScrollUpdateSource(update.mSource));
+      updates->SetElement(i, javaUpdate);
     }
+    compositor->NotifyCompositorScrollUpdates(updates);
   }
 }
 

@@ -80,14 +80,14 @@ interface FeatureSettingsHelper {
     /** Indicates if the shake to summarize toolbar CFR was displayed to the user. */
     var hasSeenShakeToSummarizeToolbarCfr: Boolean
 
-    /** Enable or disable the shake to summarize feature flag. */
-    var shakeToSummarizeFeatureFlagEnabled: Boolean
-
     /** Enable or disable expanded toolbar layout. */
     var shouldUseExpandedToolbar: Boolean
 
     /** Enable or disable the tab strip (the "Show tab bar" customization). */
     var isTabStripEnabled: Boolean
+
+    /** Enable or disable the tab groups strip. */
+    var isTabGroupsStripEnabled: Boolean
 
     /** Whether the Native Share Sheet feature is enabled. */
     var nativeShareSheetEnabled: Boolean
@@ -97,9 +97,6 @@ interface FeatureSettingsHelper {
 
     /** Whether trending and recent searches are shown on the Homepage search. */
     var isHomepageTrendingRecentSearchEnabled: Boolean
-
-    /** Whether Homepage Customization, e.g. the homepage search position setting, is enabled. */
-    var isHomepageCustomizationEnabled: Boolean
 
     /** Whether the Collections to Tab Groups migration runs. */
     var isCollectionsToTabGroupsMigrationEnabled: Boolean
@@ -118,6 +115,12 @@ interface FeatureSettingsHelper {
 
     /** Whether the current URL is shown separate from the addressbar when tapped. */
     var showAddressBarInFocusMode: Boolean
+
+    /** Whether trending searches are shown in the search suggestions. */
+    var isTrendingSearchSuggestionsEnabled: Boolean
+
+    /** Whether search suggestions (including trending searches) are shown in private browsing. */
+    var shouldShowSearchSuggestionsInPrivate: Boolean
 
     /**
      * The crash reporting preference, between the following options:

@@ -3,7 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 # Adding a new metric? We have docs for that!
-# https://firefox-source-docs.mozilla.org/toolkit/components/glean/user/new_definitions_file.html
+# https://source.firefox.dev/docs/toolkit/components/glean/user/new_definitions_file.html
 
 ---
 $schema: moz://mozilla.org/schemas/glean/metrics/2-0-0
@@ -528,6 +528,7 @@ installation.first_seen:
       depending on the failure reason.
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2091916
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
     data_sensitivity:
@@ -539,7 +540,6 @@ installation.first_seen:
       - rtestard@mozilla.com
       - application-update-telemetry-alerts@mozilla.com
     expires: never
-    telemetry_mirror: INSTALLATION_FIRSTSEEN_FAILURE_REASON
 
   installer_type:
     type: string
@@ -548,6 +548,7 @@ installation.first_seen:
       The value is one of "stub", "full", or "msix"
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2091916
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
     data_sensitivity:
@@ -559,7 +560,6 @@ installation.first_seen:
       - rtestard@mozilla.com
       - application-update-telemetry-alerts@mozilla.com
     expires: never
-    telemetry_mirror: INSTALLATION_FIRSTSEEN_INSTALLER_TYPE
 
   version:
     type: string
@@ -568,6 +568,7 @@ installation.first_seen:
       (not necessarily the current version)
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2091916
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
     data_sensitivity:
@@ -579,7 +580,6 @@ installation.first_seen:
       - rtestard@mozilla.com
       - application-update-telemetry-alerts@mozilla.com
     expires: never
-    telemetry_mirror: INSTALLATION_FIRSTSEEN_VERSION
 
   admin_user:
     type: boolean
@@ -587,6 +587,7 @@ installation.first_seen:
       Whether the installer is running from an elevated admin user
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2091916
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
     data_sensitivity:
@@ -598,7 +599,6 @@ installation.first_seen:
       - rtestard@mozilla.com
       - application-update-telemetry-alerts@mozilla.com
     expires: never
-    telemetry_mirror: INSTALLATION_FIRSTSEEN_ADMIN_USER
 
   install_existed:
     type: boolean
@@ -606,6 +606,7 @@ installation.first_seen:
       Whether there was already an install in this location
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2091916
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
     data_sensitivity:
@@ -617,7 +618,6 @@ installation.first_seen:
       - rtestard@mozilla.com
       - application-update-telemetry-alerts@mozilla.com
     expires: never
-    telemetry_mirror: INSTALLATION_FIRSTSEEN_INSTALL_EXISTED
 
   profdir_existed:
     type: boolean
@@ -625,6 +625,7 @@ installation.first_seen:
       Whether the top-level profile directory existed
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2091916
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
     data_sensitivity:
@@ -636,45 +637,6 @@ installation.first_seen:
       - rtestard@mozilla.com
       - application-update-telemetry-alerts@mozilla.com
     expires: never
-    telemetry_mirror: INSTALLATION_FIRSTSEEN_PROFDIR_EXISTED
-
-  other_inst:
-    type: boolean
-    description: >
-      Whether there was already any non-MSIX install on this system
-    bugs:
-      - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
-    data_reviews:
-      - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
-    data_sensitivity:
-      - technical
-    send_in_pings:
-      - metrics
-      - new-profile
-    notification_emails:
-      - rtestard@mozilla.com
-      - application-update-telemetry-alerts@mozilla.com
-    expires: never
-    telemetry_mirror: INSTALLATION_FIRSTSEEN_OTHER_INST
-
-  other_msix_inst:
-    type: boolean
-    description: >
-      Whether there was already any MSIX install on this system
-    bugs:
-      - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
-    data_reviews:
-      - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
-    data_sensitivity:
-      - technical
-    send_in_pings:
-      - metrics
-      - new-profile
-    notification_emails:
-      - rtestard@mozilla.com
-      - application-update-telemetry-alerts@mozilla.com
-    expires: never
-    telemetry_mirror: INSTALLATION_FIRSTSEEN_OTHER_MSIX_INST
 
   silent:
     type: boolean
@@ -683,6 +645,7 @@ installation.first_seen:
       Whether this was a silent install
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2091916
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
     data_sensitivity:
@@ -694,7 +657,6 @@ installation.first_seen:
       - rtestard@mozilla.com
       - application-update-telemetry-alerts@mozilla.com
     expires: never
-    telemetry_mirror: INSTALLATION_FIRSTSEEN_SILENT
 
   from_msi:
     type: boolean
@@ -703,6 +665,7 @@ installation.first_seen:
       Whether this was an MSI install
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2091916
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
     data_sensitivity:
@@ -714,7 +677,6 @@ installation.first_seen:
       - rtestard@mozilla.com
       - application-update-telemetry-alerts@mozilla.com
     expires: never
-    telemetry_mirror: INSTALLATION_FIRSTSEEN_FROM_MSI
 
   default_path:
     type: boolean
@@ -723,6 +685,7 @@ installation.first_seen:
       Whether the default path was used
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2091916
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1811374
     data_sensitivity:
@@ -734,7 +697,6 @@ installation.first_seen:
       - rtestard@mozilla.com
       - application-update-telemetry-alerts@mozilla.com
     expires: never
-    telemetry_mirror: INSTALLATION_FIRSTSEEN_DEFAULT_PATH
 
 browser.usage:
   interaction:
@@ -791,7 +753,7 @@ browser.ui:
       What widgets are in which toolbars.
       Not dissimilar from Telemetry's `browser.ui.toolbar_widgets`,
       but in a friendlier format.
-      See https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      See https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       for how widget ids and positions are determined.
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1913362
@@ -820,7 +782,7 @@ browser.ui:
     type: labeled_boolean
     description: >
       The widgets in the toolbars. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.toolbar_widgets.
     bugs:
@@ -837,7 +799,7 @@ browser.ui:
     type: labeled_counter
     description: >
       Records when widgets are added, removed or moved in the UI. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.customized_widgets.
     bugs:
@@ -924,14 +886,6 @@ installation:
         description: >
           Whether there was already an install in this location
         type: string
-      other_inst:
-        description: >
-          Whether there was already any non-MSIX install on this system
-        type: string
-      other_msix_inst:
-        description: >
-          Whether there was already any MSIX install on this system
-        type: string
       profdir_existed:
         description: >
           Whether the top-level profile directory existed
@@ -984,7 +938,7 @@ browser.ui.interaction:
     type: labeled_counter
     description: >
       Records a count of interactions with items in the menu bar. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.menu_bar.
     bugs:
@@ -1001,7 +955,7 @@ browser.ui.interaction:
     type: labeled_counter
     description: >
       Records a count of interactions with items in the tab bar. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.tabs_bar.
     bugs:
@@ -1018,7 +972,7 @@ browser.ui.interaction:
     type: labeled_counter
     description: >
       Records a count of interactions with items in the vertical tab bar.
-      See https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      See https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.vertical_tabs_container.
     bugs:
@@ -1034,7 +988,7 @@ browser.ui.interaction:
     type: labeled_counter
     description: >
       Records a count of interactions with items in the nav bar. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.nav_bar.
     bugs:
@@ -1051,7 +1005,7 @@ browser.ui.interaction:
     type: labeled_counter
     description: >
       Records a count of interactions with items in the bookmarks bar. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.bookmarks_bar.
     bugs:
@@ -1068,7 +1022,7 @@ browser.ui.interaction:
     type: labeled_counter
     description: >
       Records a count of interactions with items in the app menu. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.app_menu.
     bugs:
@@ -1085,7 +1039,7 @@ browser.ui.interaction:
     type: labeled_counter
     description: >
       Records a count of interactions with items in the tab context menu.
-      See https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      See https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.tabs_context.
     bugs:
@@ -1110,7 +1064,7 @@ browser.ui.interaction:
     description: >
       Records a count for each entrypoint (the container of the trigger
       node) when an item from the tabs context menu is selected. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.tabs_context_entrypoint.
     bugs:
@@ -1127,7 +1081,7 @@ browser.ui.interaction:
     type: labeled_counter
     description: >
       Records a count of interactions with items in the content context
-      menu. See https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      menu. See https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.content_context.
     bugs:
@@ -1144,7 +1098,7 @@ browser.ui.interaction:
     type: labeled_counter
     description: >
       Records a count of interactions with items in the overflow menu. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.overflow_menu.
     bugs:
@@ -1162,7 +1116,7 @@ browser.ui.interaction:
     description: >
       Records a count of interactions with items in the Unified Extensions
       area. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.unified_extensions_area.
     bugs:
@@ -1181,7 +1135,7 @@ browser.ui.interaction:
     description: >
       Records a count of interactions with items in the pinned area of the
       overflow menu. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.pinned_overflow_menu.
     bugs:
@@ -1199,7 +1153,7 @@ browser.ui.interaction:
     description: >
       Records a count of interactions with page action items in the url
       bar. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.pageaction_urlbar.
     bugs:
@@ -1217,7 +1171,7 @@ browser.ui.interaction:
     description: >
       Records a count of interactions with page action items in the panel.
       See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.pageaction_panel.
     bugs:
@@ -1235,7 +1189,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Home section of
       preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.preferences_paneHome.
     bugs:
@@ -1253,7 +1207,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the General section of
       preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.preferences_paneGeneral.
     bugs:
@@ -1271,7 +1225,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Privacy section of
       preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.preferences_panePrivacy.
     bugs:
@@ -1289,7 +1243,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Search section of
       preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.preferences_paneSearch.
     bugs:
@@ -1307,7 +1261,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Search results section of
       preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.preferences_paneSearchResults.
     bugs:
@@ -1325,7 +1279,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Sync section of
       preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.preferences_paneSync.
     bugs:
@@ -1343,7 +1297,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Containers section of
       preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.preferences_paneContainers.
     bugs:
@@ -1361,7 +1315,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the AI Controls section
       of preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
     bugs:
       - https://bugzil.la/2012800
     data_reviews:
@@ -1376,7 +1330,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the About Firefox section
       of preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
     bugs:
       - https://bugzil.la/1990885
     data_reviews:
@@ -1391,7 +1345,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Downloads section
       of preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
     bugs:
       - https://bugzil.la/2001154
     data_reviews:
@@ -1406,7 +1360,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Accessibility section
       of preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
     bugs:
       - https://bugzil.la/1968116
     data_reviews:
@@ -1421,7 +1375,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Appearance section
       of preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
     bugs:
       - https://bugzil.la/1968113
     data_reviews:
@@ -1436,7 +1390,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Languages section
       of preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
     bugs:
       - https://bugzil.la/1972081
     data_reviews:
@@ -1450,7 +1404,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Tabs and browsing section
       of preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
     bugs:
       - https://bugzil.la/1968114
     data_reviews:
@@ -1464,7 +1418,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Permissions and data section
       of preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
     bugs:
       - https://bugzil.la/1968118
     data_reviews:
@@ -1478,7 +1432,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Passwords and autofill section
       of preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
     bugs:
       - https://bugzil.la/2041430
     data_reviews:
@@ -1492,7 +1446,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the Experimental section of
       preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.preferences_paneExperimental.
     bugs:
@@ -1512,7 +1466,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in the More From Mozilla section
       of preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.preferences_paneMoreFromMozilla.
     bugs:
@@ -1530,7 +1484,7 @@ browser.ui.interaction:
     description: >
       Records the items interacted with in any other section of
       preferences. See
-      https://firefox-source-docs.mozilla.org/browser/BrowserUsageTelemetry.html
+      https://source.firefox.dev/docs/browser/BrowserUsageTelemetry.html
       This metric was generated to correspond to the Legacy Telemetry
       scalar browser.ui.interaction.preferences_paneUnknown.
     bugs:
@@ -2053,33 +2007,12 @@ privacy.reduced_page_protection:
       - privacy-team@mozilla.org
     expires: never
 
-nova:
-  enabled:
-    type: boolean
-    lifetime: application
-    description: >
-      Whether the Nova redesign is enabled, i.e. the value of the
-      `browser.nova.enabled` preference. Recorded at startup and again on each
-      daily idle, so that changes made mid-session are picked up. Once Nova is
-      enabled by default this gives us a signal for how many people turn it
-      back off.
-    bugs:
-      - https://bugzilla.mozilla.org/show_bug.cgi?id=2057058
-    data_reviews:
-      - https://bugzilla.mozilla.org/show_bug.cgi?id=2057058
-    data_sensitivity:
-      - interaction
-    notification_emails:
-      - sthompson@mozilla.com
-      - jbrown@mozilla.com
-    expires: never
-
 ui_density:
   mode:
     type: event
     description: >
       The window density the browser is using, both as configured by the user
-      ("Window density" in about:preferences and on the Customize page) and as
+      ("Window density" in about:preferences) and as
       actually resolved for the window. Recorded once at startup, whenever the
       user changes the setting, and whenever the resolved density changes on
       its own, which happens when the setting is "Automatic" (or "Standard"

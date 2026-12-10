@@ -33,11 +33,8 @@ about-telemetry-keyed-histogram-section = Keyed Histograms
 about-telemetry-events-section = Events
 about-telemetry-simple-measurements-section = Simple Measurements
 about-telemetry-addon-details-section = Add-on Details
-about-telemetry-late-writes-section = Late Writes
 about-telemetry-raw-payload-section = Raw Payload
 about-telemetry-raw = Raw JSON
-about-telemetry-fetch-stack-symbols = Fetch function names for stacks
-about-telemetry-hide-stack-symbols = Show raw stack data
 # Selects the correct release version
 # Variables:
 #   $channel (string) - Represents the corresponding release data string
@@ -75,7 +72,7 @@ about-telemetry-ping-details = Each piece of information is sent bundled into �
 about-telemetry-data-details-current = Each piece of information is sent bundled into “<a data-l10n-name="ping-link">pings</a>“. You are looking at the current data.
 # string used as a placeholder for the search field
 # More info about it can be found here:
-# https://firefox-source-docs.mozilla.org/toolkit/components/telemetry/telemetry/data/main-ping.html
+# https://source.firefox.dev/docs/toolkit/components/telemetry/telemetry/data/main-ping.html
 # Variables:
 #   $selectedTitle (string) - The section name from the structure of the ping.
 about-telemetry-filter-placeholder =
@@ -85,7 +82,7 @@ about-telemetry-filter-all-placeholder =
 # Variables:
 #   $searchTerms (string) - The searched terms
 about-telemetry-results-for-search = Results for “{ $searchTerms }”
-# More info about it can be found here: https://firefox-source-docs.mozilla.org/toolkit/components/telemetry/telemetry/data/main-ping.html
+# More info about it can be found here: https://source.firefox.dev/docs/toolkit/components/telemetry/telemetry/data/main-ping.html
 # Variables:
 #   $sectionName (string) - The section name from the structure of the ping.
 #   $currentSearchText (string) - The current text in the search input
@@ -99,8 +96,6 @@ about-telemetry-no-search-results-all = Sorry! There are no results in any secti
 about-telemetry-no-data-to-display = Sorry! There is currently no data available in “{ $sectionName }”
 # used as a tooltip for the “current” ping title in the sidebar
 about-telemetry-current-data-sidebar = current data
-# used in the “Ping Type” select
-about-telemetry-telemetry-ping-type-all = all
 # button label to copy the histogram
 about-telemetry-histogram-copy = Copy
 # these strings are used in the “Add-on Details” section
@@ -112,12 +107,8 @@ about-telemetry-addon-provider = { $addonProvider } Provider
 about-telemetry-keys-header = Property
 about-telemetry-names-header = Name
 about-telemetry-values-header = Value
-# Variables:
-#   $lateWriteCount (number) - The number of the late writes
-about-telemetry-late-writes-title = Late Write #{ $lateWriteCount }
 about-telemetry-stack-title = Stack:
 about-telemetry-memory-map-title = Memory map:
-about-telemetry-error-fetching-symbols = An error occurred while fetching symbols. Check that you are connected to the Internet and try again.
 about-telemetry-time-stamp-header = timestamp
 about-telemetry-category-header = category
 about-telemetry-method-header = method

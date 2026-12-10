@@ -222,7 +222,7 @@ static void smooth_fade(const opus_res *in1, const opus_res *in2,
       const celt_coef *window, opus_int32 Fs)
 {
    int i, c;
-   int inc = 48000/Fs;
+   int inc = IMAX(1, 48000/Fs);
    for (c=0;c<channels;c++)
    {
       for (i=0;i<overlap;i++)
@@ -239,7 +239,7 @@ static void smooth_fade(const opus_res *in1, const opus_res *in2,
       const celt_coef *window, opus_int32 Fs)
 {
    int i, c;
-   int inc = 48000/Fs;
+   int inc = IMAX(1, 48000/Fs);
    for (c=0;c<channels;c++)
    {
       for (i=0;i<overlap;i++)
@@ -1242,7 +1242,9 @@ int opus_decoder_ctl(OpusDecoder *st, int request, ...)
        {
           goto bad_arg;
        }
+#ifdef ENABLE_DEEP_PLC
        ret = lpcnet_plc_load_model(&st->lpcnet, data, len);
+#endif
        if (silk_LoadOSCEModels(silk_dec, data, len) != 0 || ret != 0)
           ret = OPUS_BAD_ARG;
    }

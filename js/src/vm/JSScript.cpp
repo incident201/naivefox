@@ -2446,6 +2446,10 @@ bool SharedImmutableScriptData::shareScriptData(
 
   SharedImmutableScriptData::Hasher::Lookup lookup(data);
 
+  // If we find a matching entry, we keep a reference here so that we don't
+  // free the duplicate until after we've released the lock.
+  RefPtr<SharedImmutableScriptData> duplicate;
+
   Maybe<AutoLockGlobalScriptData> lock;
   js::SharedImmutableScriptDataTable& table =
       fc->scriptDataTableHolder()->getMaybeLocked(lock);
@@ -2453,6 +2457,7 @@ bool SharedImmutableScriptData::shareScriptData(
   SharedImmutableScriptDataTable::AddPtr p = table.lookupForAdd(lookup);
   if (p) {
     MOZ_ASSERT(data != *p);
+    duplicate = std::move(sisd);
     sisd = *p;
   } else {
     if (!table.add(p, data)) {
@@ -2470,24 +2475,42 @@ bool SharedImmutableScriptData::shareScriptData(
   return true;
 }
 
-static void SweepScriptDataTable(SharedImmutableScriptDataTable& table) {
+using ScriptDataVector =
+    Vector<SharedImmutableScriptData*, 8, SystemAllocPolicy>;
+
+static void SweepScriptDataTable(SharedImmutableScriptDataTable& table,
+                                 ScriptDataVector* toRelease) {
   // Entries are removed from the table when their reference count is one,
   // i.e. when the only reference to them is from the table entry.
+  //
+  // If |toRelease| is non-null, removed entries are appended to it instead of
+  // being released immediately.
 
   for (auto iter = table.modIter(); !iter.done(); iter.next()) {
     SharedImmutableScriptData* sharedData = iter.get();
     if (sharedData->refCount() == 1) {
-      sharedData->Release();
+      if (!toRelease || !toRelease->append(sharedData)) {
+        sharedData->Release();
+      }
       iter.remove();
     }
   }
 }
 
 void js::SweepScriptData(JSRuntime* rt) {
-  SweepScriptDataTable(rt->scriptDataTableHolder().getWithoutLock());
+  SweepScriptDataTable(rt->scriptDataTableHolder().getWithoutLock(),
+                       /* toRelease = */ nullptr);
 
-  AutoLockGlobalScriptData lock;
-  SweepScriptDataTable(js::globalSharedScriptDataTableHolder.get(lock));
+  // Release entries removed from the global table after unlocking.
+  ScriptDataVector toRelease;
+  {
+    AutoLockGlobalScriptData lock;
+    SweepScriptDataTable(js::globalSharedScriptDataTableHolder.get(lock),
+                         &toRelease);
+  }
+  for (SharedImmutableScriptData* sharedData : toRelease) {
+    sharedData->Release();
+  }
 }
 
 inline size_t PrivateScriptData::allocationSize() const { return endOffset(); }
@@ -2823,7 +2846,7 @@ void JSScript::assertValidJumpTargets() const {
     // bytecode order, followed by the JSOp::TableSwitch case targets. Each of
     // these entries is the offset of the op's JSOp::AfterYield.
     if (loc.is(JSOp::InitialYield) || loc.is(JSOp::Yield) ||
-        loc.is(JSOp::Await)) {
+        loc.is(JSOp::AwaitThenYield) || loc.is(JSOp::Await)) {
       MOZ_ASSERT(numSuspends < resumeOffsets().size());
       MOZ_ASSERT(loc.getResumeIndex() == numSuspends);
       MOZ_ASSERT(resumeOffsets()[numSuspends] ==
@@ -2879,7 +2902,7 @@ SourceLocationIterator::SourceLocationIterator(
 
 void SourceLocationIterator::advanceToPC(const jsbytecode* pc) {
   ptrdiff_t target = pc - code_;
-  while (offset_ < target && !iter_.atEnd()) {
+  while (!iter_.atEnd()) {
     const auto* sn = *iter_;
     ptrdiff_t nextOffset = offset_ + sn->delta();
     if (nextOffset > target) {
@@ -3666,9 +3689,6 @@ static void DumpMutableScriptFlags(js::JSONPrinter& json,
           break;
         case MutableScriptFlagsEnum::HadLICMInvalidation:
           json.value("HadLICMInvalidation");
-          break;
-        case MutableScriptFlagsEnum::HadReorderingBailout:
-          json.value("HadReorderingBailout");
           break;
         case MutableScriptFlagsEnum::HadEagerTruncationBailout:
           json.value("HadEagerTruncationBailout");

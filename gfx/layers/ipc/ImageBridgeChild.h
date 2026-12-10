@@ -163,8 +163,6 @@ class ImageBridgeChild final : public PImageBridgeChild,
    */
   nsISerialEventTarget* GetThread() const override;
 
-  base::ProcessId GetParentPid() const override { return OtherPid(); }
-
   void SyncWithCompositor(
       const Maybe<uint64_t>& aWindowID = Nothing()) override;
 
@@ -274,8 +272,6 @@ class ImageBridgeChild final : public PImageBridgeChild,
    * make sure if there is no newer usage.
    */
   void NotifyNotUsed(uint64_t aTextureId, uint64_t aFwdTransactionId);
-
-  void CancelWaitForNotifyNotUsed(uint64_t aTextureId) override;
 
   bool DestroyInTransaction(PTextureChild* aTexture) override;
   bool DestroyInTransaction(const CompositableHandle& aHandle);

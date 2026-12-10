@@ -116,7 +116,7 @@ void InputStreamHelper::SerializeInputStreamAsPipe(nsIInputStream* aInputStream,
 
   aParams = DataPipeReceiverStreamParams(WrapNotNull(receiver));
   if (length != -1) {
-    aParams = InputStreamLengthWrapperParams(aParams, length, false);
+    aParams = InputStreamLengthWrapperParams(aParams, length);
   }
 #endif
 }

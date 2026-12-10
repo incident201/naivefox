@@ -2,7 +2,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 import json
-import os
 import pathlib
 import re
 
@@ -244,7 +243,7 @@ class RaptorGatherer(FrameworkGatherer):
         # Parse the tests into the expected dictionary
         for test in test_list:
             # Get the top-level suite
-            s = os.path.basename(test["here"])
+            s = pathlib.Path(test["here"]).name
             if s not in self._suite_list:
                 self._suite_list[s] = []
 
@@ -284,10 +283,10 @@ class RaptorGatherer(FrameworkGatherer):
 
     def _get_subtests_from_ini(self, manifest_path, suite_name):
         """
-        Returns a list of (sub)tests from an ini file containing the test definitions.
+        Returns the (sub)tests from a manifest file containing the test definitions.
 
-        :param str manifest_path: path to the ini file
-        :return list: the list of the tests
+        :param str manifest_path: path to the manifest file
+        :return dict: the descriptions of the tests, keyed by test name
         """
         desc_exclusion = ["here", "manifest_relpath", "path", "relpath"]
         test_manifest = TestManifest(

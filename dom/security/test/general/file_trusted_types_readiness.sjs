@@ -14,6 +14,10 @@ const STRICT_CSPS = {
     "Content-Security-Policy",
     "script-src 'nonce-n' 'strict-dynamic'; base-uri 'self'",
   ],
+  selfplus: [
+    "Content-Security-Policy",
+    "script-src 'nonce-n' 'strict-dynamic'; base-uri 'self' https://example.org",
+  ],
 };
 
 // "plain" pages have no script at all, "empty" ones an empty script element,
@@ -26,6 +30,10 @@ const SCRIPTS = {
     trustedTypes.createPolicy("default", { createHTML: s => s });
     document.write("<b>write</b>");`,
   policy_only: `trustedTypes.createPolicy("p", {});`,
+  blank_write: `
+    blank.contentDocument.open();
+    blank.contentDocument.write("<b>x</b>");
+    blank.contentDocument.close();`,
   create_html: `
     trustedTypes.createPolicy("p", { createHTML: s => s }).createHTML("x");`,
   trusted_html: `
@@ -36,6 +44,13 @@ const SCRIPTS = {
   shadow_sethtmlunsafe: `
     document.body.attachShadow({ mode: "open" }).setHTMLUnsafe("<b>s</b>");`,
   parsehtmlunsafe: `Document.parseHTMLUnsafe("<b>parsed</b>");`,
+  execcommand: `
+    document.designMode = "on";
+    document.execCommand("insertHTML", false, "<b>exec</b>");`,
+  execcommand_trusted: `
+    const p = trustedTypes.createPolicy("p", { createHTML: s => s });
+    document.designMode = "on";
+    document.execCommand("insertHTML", false, p.createHTML("<b>exec</b>"));`,
   contextualfragment: `
     document.createRange().createContextualFragment("<b>fragment</b>");`,
   domparser: `new DOMParser().parseFromString("<b>dom</b>", "text/html");`,
@@ -68,8 +83,9 @@ function handleRequest(request, response) {
   const frame = params.has("frame")
     ? `<iframe src="?csp=none&script=${params.get("frame")}"></iframe>`
     : "";
+  const blank = params.has("blankframe") ? `<iframe id="blank"></iframe>` : "";
   response.write(
-    `<!DOCTYPE html><html><body${handler}>${frame}${
+    `<!DOCTYPE html><html><body${handler}>${frame}${blank}${
       script === null ? "" : `<script nonce="n"${type}>${script}</script>`
     }</body></html>`
   );

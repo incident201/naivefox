@@ -16,6 +16,7 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.DependencySubstitution
+import org.gradle.api.artifacts.DependencySubstitutions
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ModuleComponentSelector
@@ -93,7 +94,7 @@ class ProjectPlugin : Plugin<Project> {
         configureGleanVersionResolution(project)
         configureKtfmt(project, mozilla)
         configureDetekt(project, mozilla)
-        configureAndroidLint(project, mozilla)
+        configureAndroidLint(project)
         configureRoomImplementationCheck(project)
         configureUnitTests(project)
         configurePackagingResourcesExcludes(project)
@@ -152,14 +153,16 @@ class ProjectPlugin : Plugin<Project> {
         if (substs["MOZ_APPSERVICES_IN_TREE"].isTruthy() && (substs["DOWNLOAD_ALL_GRADLE_DEPENDENCIES"].isTruthy() || project.findProject(":geckoview") != null)) {
             // In tree, so we update our legacy "external" dep name to a local project.
             // e.g., "org.mozilla.appservices:syncmanager:X.Y.Z" becomes project(':syncmanager')
-            substituteDependencies(project, APP_SERVICES_GROUPS) { group, module, dependency ->
-                var name = module
-                // full-megazord-libsForTests is a convenience; we don't lose test coverage,
-                // just local test convenience.
-                if (name == "full-megazord-libsForTests") {
-                    name = "full-megazord"
+            substituteDependencies(project, APP_SERVICES_GROUPS) { _, module, dependency, substitutions ->
+                if (module == "full-megazord-libsForTests") {
+                    dependency.useTarget(
+                        substitutions.variant(substitutions.project(":full-megazord")) {
+                            capabilities { requireCapability("org.mozilla.appservices:full-megazord-libsForTests") }
+                        }
+                    )
+                } else {
+                    dependency.useTarget(project.project(":$module"))
                 }
-                dependency.useTarget(project.project(":$name"))
             }
         } else if (extraProperties.has("localProperties.autoPublish.application-services.dir")) {
             substituteWithMavenLocal(project, "local-appservices", APP_SERVICES_GROUPS, "org.mozilla.appservices")
@@ -222,7 +225,8 @@ class ProjectPlugin : Plugin<Project> {
                     config.incoming.artifactView(Action<ArtifactView.ViewConfiguration> {
                         attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, nativeLibsType)
                         componentFilter(Spec<ComponentIdentifier> { id ->
-                            id is ModuleComponentIdentifier && id.module.contains("libsForTests")
+                            (id is ModuleComponentIdentifier && id.module.contains("libsForTests")) ||
+                                (id is ProjectComponentIdentifier && id.projectPath == ":full-megazord")
                         })
                         lenient(true)
                     }).files
@@ -276,7 +280,7 @@ class ProjectPlugin : Plugin<Project> {
     ) {
         project.logger.lifecycle("[$tag] adjusting $project to use locally published modules ($LOCAL_SNAPSHOT_VERSION)")
         project.repositories.mavenLocal()
-        substituteDependencies(project, groups) { group, module, dependency ->
+        substituteDependencies(project, groups) { group, module, dependency, _ ->
             dependency.useTarget(
                 mapOf(
                     "group" to (targetGroup ?: group),
@@ -290,16 +294,17 @@ class ProjectPlugin : Plugin<Project> {
     private fun substituteDependencies(
         project: Project,
         groups: Set<String>,
-        action: (group: String, module: String, dependency: DependencySubstitution) -> Unit
+        action: (group: String, module: String, dependency: DependencySubstitution, substitutions: DependencySubstitutions) -> Unit
     ) {
         project.configurations.configureEach(object : Action<Configuration> {
             override fun execute(config: Configuration) {
                 if (config.isCanBeResolved) {
-                    config.resolutionStrategy.dependencySubstitution.all(object : Action<DependencySubstitution> {
+                    val substitutions = config.resolutionStrategy.dependencySubstitution
+                    substitutions.all(object : Action<DependencySubstitution> {
                         override fun execute(dependency: DependencySubstitution) {
                             val requested = dependency.requested
                             if (requested is ModuleComponentSelector && requested.group in groups) {
-                                action(requested.group, requested.module, dependency)
+                                action(requested.group, requested.module, dependency, substitutions)
                             }
                         }
                     })
@@ -593,28 +598,13 @@ class ProjectPlugin : Plugin<Project> {
         }
     }
 
-    private fun configureAndroidLint(project: Project, mozilla: ProjectExtension) {
+    private fun configureAndroidLint(project: Project) {
         val action = Action<AppliedPlugin> {
             val android = project.extensions.getByType<CommonExtension>()
             with(android.lint) {
                 warningsAsErrors = true
                 abortOnError = false
-                if (mozilla.androidComponentsProject.get()) {
-                    disable += listOf(
-                        "MissingTranslation",
-                        "ExtraTranslation",
-                        "MissingDefaultResource",
-                        // We do not want to enforce this as a generic rule for all languages (see #6117, #6056, #6118)
-                        "TypographyEllipsis",
-                        // https://github.com/mozilla-mobile/android-components/issues/10641
-                        "UnspecifiedImmutableFlag",
-                        // https://bugzilla.mozilla.org/show_bug.cgi?id=1795427
-                        "UnusedResources",
-                        // "We do not impose rules on locales"
-                        // https://github.com/mozilla-mobile/android-components/pull/11069
-                        "TypographyDashes",
-                    )
-                }
+                checkTestSources = true
             }
         }
         project.pluginManager.withPlugin("com.android.library", action)
@@ -645,6 +635,26 @@ class ProjectPlugin : Plugin<Project> {
     private fun configureUnitTests(project: Project) {
         val automation = project.providers.environmentVariable("MOZ_AUTOMATION").isPresent
         val fetches = project.providers.environmentVariable("MOZ_FETCHES_DIR")
+        val mockitoAgent = project.configurations.register("mockitoAgent") {
+            isCanBeConsumed = false
+            isTransitive = false
+            dependencies.addLater(project.provider {
+                val libs = project.extensions.getByType(VersionCatalogsExtension::class.java).named("libs")
+                project.dependencies.create(libs.findLibrary("mockito").get().get())
+            })
+        }
+        val agentJar = project.files(mockitoAgent)
+        project.tasks.withType(Test::class.java).configureEach {
+            // Loads Mockito as an agent at JVM startup instead of letting it self-attach at runtime,
+            // which JDK 21+ warns about and a future JDK will refuse. The agent jar comes from its own
+            // configuration because AGP also puts a resource-only copy of every jar on unit test
+            // classpaths, which cannot be loaded as an agent.
+            val testClasspath = project.files(Callable { classpath })
+            jvmArgumentProviders.add(CommandLineArgumentProvider {
+                if (testClasspath.none { it.name.startsWith("mockito-core-") }) emptyList()
+                else agentJar.map { "-javaagent:${it.absolutePath}" }
+            })
+        }
         project.pluginManager.withPlugin("com.android.base") {
             project.tasks.withType(Test::class.java).configureEach {
                 systemProperty("robolectric.logging", "stdout")

@@ -65,14 +65,8 @@ class MOZ_STACK_CLASS ContentEventHandler {
     bool Collapsed() const { return mStart == mEnd && IsPositioned(); }
     nsINode* GetStartContainer() const { return mStart.GetContainer(); }
     nsINode* GetEndContainer() const { return mEnd.GetContainer(); }
-    uint32_t StartOffset() const {
-      return *mStart.Offset(
-          RangeBoundaryType::OffsetFilter::kValidOrInvalidOffsets);
-    }
-    uint32_t EndOffset() const {
-      return *mEnd.Offset(
-          RangeBoundaryType::OffsetFilter::kValidOrInvalidOffsets);
-    }
+    uint32_t StartOffset() const { return mStart.ValidOrInvalidOffset(); }
+    uint32_t EndOffset() const { return mEnd.ValidOrInvalidOffset(); }
     nsIContent* StartRef() const { return mStart.Ref(); }
     nsIContent* EndRef() const { return mEnd.Ref(); }
 
@@ -289,6 +283,9 @@ class MOZ_STACK_CLASS ContentEventHandler {
 
     RawNodePosition(nsINode* aContainer, nsIContent* aRef)
         : RawRangeBoundary(aContainer, aRef) {}
+
+    explicit RawNodePosition(const RawRangeBoundary& aBoundary)
+        : RawRangeBoundary(aBoundary) {}
 
     explicit RawNodePosition(const nsIFrame::ContentOffsets& aContentOffsets)
         : RawRangeBoundary(aContentOffsets.content, aContentOffsets.offset) {}

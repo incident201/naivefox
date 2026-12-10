@@ -26,9 +26,10 @@ import "chrome://browser/content/aiwindow/components/ai-chat-message.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/ai-action-confirmation.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
-import "chrome://browser/content/aiwindow/components/kit-mention.mjs";
+import "chrome://browser/content/aiwindow/components/ai-action-confirmation-tab-row.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
-import "chrome://browser/content/aiwindow/components/agent-monitor-item.mjs";
+import "chrome://browser/content/aiwindow/components/kit-mention.mjs";
+import { resolveScheduleTime } from "chrome://browser/content/aiwindow/components/agent-monitor-item.mjs";
 // TODO: Bug 2088699 - Render this as a tool UI in the research flow.
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/ai-clarifying-question.mjs";
@@ -42,7 +43,7 @@ import { STATE_CHOOSE } from "chrome://browser/content/aiwindow/components/aitab
 import { isBareAgentCommand } from "chrome://browser/content/aiwindow/modules/AgentCommands.mjs";
 
 /**
- * @typedef {import("chrome://browser/content/aiwindow/components/ai-action-confirmation.mjs").TabSelectionData} TabSelectionData
+ * @typedef {import("chrome://browser/content/aiwindow/components/ai-action-confirmation-tab-row.mjs").TabSelectionData} TabSelectionData
  */
 
 const FOLLOW_UP_QTY = 2;
@@ -148,7 +149,6 @@ export class AIChatContent extends MozLitElement {
     followUpSuggestions: { type: Array },
     errorObj: { type: Object },
     isSearching: { type: Boolean },
-    isDecidingModel: { type: Boolean },
     tokens: { type: Object },
     seenUrls: { type: Object },
     conversationId: { type: String },
@@ -178,7 +178,6 @@ export class AIChatContent extends MozLitElement {
     this.followUpSuggestions = [];
     this.errorObj = null;
     this.isSearching = false;
-    this.isDecidingModel = false;
 
     // Initialize UI render map
     this.#uiRenderMap = {
@@ -324,6 +323,11 @@ export class AIChatContent extends MozLitElement {
     this.addEventListener(
       "aiChatContentActor:truncate",
       this.truncateEvent.bind(this)
+    );
+
+    this.addEventListener(
+      "aiChatContentActor:remove-message",
+      this.removeMessageEvent.bind(this)
     );
 
     this.addEventListener(
@@ -474,10 +478,13 @@ export class AIChatContent extends MozLitElement {
     this.#overflowObserver = new ResizeObserver(() =>
       this.#updateOverflowState()
     );
+    // Watch the scroll container too: it can grow or shrink while its content
+    // stays the same size, which changes whether it scrolls.
     this.updateComplete.then(() => {
       this.#overflowObserver.observe(
         this.shadowRoot.querySelector(".chat-inner-wrapper")
       );
+      this.#overflowObserver.observe(this.#wrapper);
     });
   }
 
@@ -552,7 +559,11 @@ export class AIChatContent extends MozLitElement {
     const distanceFromBottom =
       wrapper.scrollHeight - wrapper.scrollTop - wrapper.clientHeight;
     const threshold = wrapper.clientHeight * 0.5;
-    const show = distanceFromBottom > threshold;
+    // An empty chat's top padding alone can outgrow a viewport still laying
+    // out, which leaves nothing to jump to.
+    const hasContent = !!this.shadowRoot.querySelector(".chat-inner-wrapper")
+      ?.children.length;
+    const show = hasContent && distanceFromBottom > threshold;
     const atBottom = distanceFromBottom < 1;
     if (jumpButton.hasAttribute("visible") !== show) {
       jumpButton.toggleAttribute("visible", show);
@@ -693,7 +704,6 @@ export class AIChatContent extends MozLitElement {
     this.assistantIsLoading = !!event.detail?.isGenerating;
     if (!this.assistantIsLoading) {
       this.isSearching = false;
-      this.isDecidingModel = false;
     }
     this.requestUpdate();
   }
@@ -963,19 +973,14 @@ export class AIChatContent extends MozLitElement {
   }
 
   handleLoadingEvent(event) {
-    const {
-      isSearching = this.isSearching,
-      isDecidingModel = this.isDecidingModel,
-    } = event.detail;
+    const { isSearching = this.isSearching } = event.detail;
     this.#clearAssistantResponseAnnouncement();
     this.isSearching = !!isSearching;
-    this.isDecidingModel = !!isDecidingModel;
     this.requestUpdate();
   }
 
   handleErrorEvent(error) {
     this.isSearching = false;
-    this.isDecidingModel = false;
     this.errorObj = error;
     this.requestUpdate();
   }
@@ -1123,6 +1128,12 @@ export class AIChatContent extends MozLitElement {
       ? new Map(historyResults.map(record => [record.url, record]))
       : undefined;
 
+    // Later updates to the same message omit the callout flag because the
+    // parent has already marked it as seen. Preserve the flag set earlier.
+    const previous = this.conversationState[ordinal];
+    const keepCallout =
+      previous?.messageId === messageId && !!previous.showCallout;
+
     this.conversationState[ordinal] = {
       role: "assistant",
       convId,
@@ -1130,10 +1141,14 @@ export class AIChatContent extends MozLitElement {
       messageId,
       body: content.body,
       messageL10n: content.l10nId
-        ? { id: content.l10nId, args: content.l10nArgs, link: content.link }
+        ? {
+            id: content.l10nId,
+            args: resolveScheduleTime(content.l10nArgs),
+            link: content.link,
+          }
         : null,
       appliedMemories: memoriesApplied ?? [],
-      showCallout: showMemoriesCallout ?? false,
+      showCallout: !!showMemoriesCallout || keepCallout,
       isLastChunk,
       toolUIData,
       toolUIDraft,
@@ -1201,6 +1216,25 @@ export class AIChatContent extends MozLitElement {
         (m, i) => i < idx && m?.role === "user"
       ) + 1;
     this.conversationState = this.conversationState.slice(0, turnStart);
+    this.requestUpdate();
+  }
+
+  /**
+   * Removes one assistant message, e.g. a reply that failed before a retry.
+   * Deletes in place so the array stays indexed by ordinal.
+   *
+   * @param {CustomEvent} event
+   */
+  removeMessageEvent(event) {
+    const { messageId } = event.detail ?? {};
+    const idx = this.conversationState.findIndex(
+      m => m?.role === "assistant" && m?.messageId === messageId
+    );
+    if (idx === -1) {
+      return;
+    }
+    delete this.conversationState[idx];
+    this.followUpSuggestions = [];
     this.requestUpdate();
   }
 
@@ -1454,10 +1488,8 @@ export class AIChatContent extends MozLitElement {
         l10nId: "action-log-completed-steps",
         l10nArgs: { count: toolMsgs.length + (modelName ? 1 : 0) },
       };
-    } else if (toolMsgs.length) {
-      summary = toolMsgs.at(-1).pendingLabel;
     } else {
-      summary = { l10nId: "action-log-deciding-model" };
+      summary = toolMsgs.at(-1).pendingLabel;
     }
     return html`
       <ai-action-result
@@ -1765,7 +1797,12 @@ export class AIChatContent extends MozLitElement {
       <ai-action-confirmation
         .labelL10nId=${actionResultData.labelL10nId}
         .labelL10nArgs=${actionResultData.labelL10nArgs}
-        .tabs=${tabs}
+        .items=${tabs}
+        .rowTemplate=${tab => html`
+          <ai-action-confirmation-tab-row
+            .tab=${tab}
+          ></ai-action-confirmation-tab-row>
+        `}
         .canUndo=${canUndo}
         .isExpanded=${this.#actionResultExpandState.get(messageId) ?? false}
         @action-confirmation-toggle=${e =>
@@ -2065,14 +2102,6 @@ export class AIChatContent extends MozLitElement {
     // or the whole turn completes, so it doesn't keep shimmering through
     // response generation.
     appendPendingAssistantTurn(!this.assistantIsLoading || replyStarted);
-
-    // While the model is picked the action log stands in for the loading indicator.
-    if (
-      this.isDecidingModel &&
-      this.conversationState.findLast(Boolean)?.role === "user"
-    ) {
-      pushActionLog({ msgs: [], isComplete: false });
-    }
 
     return items;
   }

@@ -12,10 +12,10 @@ use crate::typed_om::{
     NumericBaseType, NumericType, NumericValue, ToTyped, TypedValue,
 };
 use crate::values::calc_random;
-use crate::values::specified::NoCalcPercentage;
 use crate::values::generics::Optional;
 use crate::values::generics::length::GenericAnchorSizeFunction;
 use crate::values::generics::position::{GenericAnchorFunction, GenericAnchorSide};
+use crate::values::specified::NoCalcPercentage;
 use num_traits::Zero;
 use smallvec::SmallVec;
 use std::convert::AsRef;
@@ -427,10 +427,6 @@ pub enum GenericCalcNode<L> {
 
 pub use self::GenericCalcNode as CalcNode;
 
-fn typed_arithmetic_enabled() -> bool {
-    crate::pref!("layout.css.calc-typed-arithmetic.enabled")
-}
-
 /// The non-mixed types that a math function can return. Note that
 /// <integer> is not represented in this list as a separate type from
 /// <number>, as "math functions that resolve to <number> can be used
@@ -531,6 +527,7 @@ macro_rules! compare_helpers {
         }
 
         /// Return whether a leaf is smaller or equal than another.
+        #[allow(unused)]
         fn lte(&self, other: &Self) -> bool {
             match self.compare(other) {
                 Some(cmp::Ordering::Less) => true,
@@ -721,13 +718,6 @@ impl<L: CalcNodeLeaf> CalcNode<L> {
 
                 for child in children.iter().skip(1) {
                     let child_ty = child.numeric_type()?;
-
-                    // When typed arithmetic is not enabled, at most one side of the multiplication
-                    // operation can have a non-number type.
-                    if !typed_arithmetic_enabled() && !ty.is_number() && !child_ty.is_number() {
-                        return Err(());
-                    }
-
                     ty = NumericType::multiply_two_types(&ty, &child_ty)?;
                 }
 
@@ -800,16 +790,9 @@ impl<L: CalcNodeLeaf> CalcNode<L> {
                 NumericType::number()
             },
             CalcNode::Invert(c) => {
-                if typed_arithmetic_enabled() {
-                    let mut ty = c.numeric_type()?;
-                    ty.invert();
-                    ty
-                } else {
-                    if c.numeric_type_as_calc_type()? != CalcType::Number {
-                        return Err(());
-                    }
-                    NumericType::number()
-                }
+                let mut ty = c.numeric_type()?;
+                ty.invert();
+                ty
             },
             CalcNode::Sqrt(c) | CalcNode::Exp(c) => {
                 if c.numeric_type_as_calc_type()? != CalcType::Number {
@@ -892,65 +875,12 @@ impl<L: CalcNodeLeaf> CalcNode<L> {
                 // -(2 * 3 / 4) == -(1.5)
                 wrap_self_in_negate(self);
             },
-            CalcNode::MinMax(ref mut children, ref mut op) => {
-                for child in children.iter_mut() {
-                    child.negate();
-                }
-
-                // Negating min-max means the operation is swapped.
-                *op = match *op {
-                    MinMaxOp::Min => MinMaxOp::Max,
-                    MinMaxOp::Max => MinMaxOp::Min,
-                };
-            },
-            CalcNode::Clamp {
-                ref mut min,
-                ref mut center,
-                ref mut max,
-            } => {
-                if min.lte(max) {
-                    min.negate();
-                    center.negate();
-                    max.negate();
-
-                    mem::swap(min, max);
-                } else {
-                    wrap_self_in_negate(self);
-                }
-            },
-            CalcNode::Round {
-                ref mut strategy,
-                ref mut value,
-                ref mut step,
-            } => {
-                match *strategy {
-                    RoundingStrategy::Nearest => {
-                        // Nearest is tricky because we'd have to swap the
-                        // behavior at the half-way point from using the upper
-                        // to lower bound.
-                        // Simpler to just wrap self in a negate node.
-                        wrap_self_in_negate(self);
-                        return;
-                    },
-                    RoundingStrategy::Up => *strategy = RoundingStrategy::Down,
-                    RoundingStrategy::Down => *strategy = RoundingStrategy::Up,
-                    RoundingStrategy::ToZero => (),
-                }
-                value.negate();
-                step.negate();
-            },
-            CalcNode::ModRem {
-                ref mut dividend,
-                ref mut divisor,
-                ..
-            } => {
-                dividend.negate();
-                divisor.negate();
-            },
-            CalcNode::Sign(ref mut child) => {
-                child.negate();
-            },
-            CalcNode::Sin(..)
+            CalcNode::MinMax(..)
+            | CalcNode::Clamp { .. }
+            | CalcNode::Round { .. }
+            | CalcNode::ModRem { .. }
+            | CalcNode::Sign(..)
+            | CalcNode::Sin(..)
             | CalcNode::Cos(..)
             | CalcNode::Tan(..)
             | CalcNode::Asin(..)
@@ -1305,9 +1235,6 @@ impl<L: CalcNodeLeaf> CalcNode<L> {
             },
             Self::Invert(child) => {
                 let (value, mut ty) = child.resolve_internal(leaf_to_output_fn)?;
-                if !typed_arithmetic_enabled() && !ty.is_number() {
-                    return Err(());
-                }
                 ty.invert();
                 Ok((1.0 / value, ty))
             },
@@ -1327,13 +1254,6 @@ impl<L: CalcNodeLeaf> CalcNode<L> {
 
                 for child in children.iter().skip(1) {
                     let (leaf, leaf_ty) = child.resolve_internal(leaf_to_output_fn)?;
-
-                    // When typed arithmetic is not enabled, at most one side of the multiplication
-                    // operation can have a non-number type.
-                    if !typed_arithmetic_enabled() && !ty.is_number() && !leaf_ty.is_number() {
-                        return Err(());
-                    }
-
                     value *= leaf;
                     ty = NumericType::multiply_two_types(&ty, &leaf_ty)?;
                 }
@@ -2206,52 +2126,50 @@ impl<L: CalcNodeLeaf> CalcNode<L> {
                     return SimplificationResult::Simplified;
                 }
 
-                if typed_arithmetic_enabled() {
-                    // "If root contains only numeric values and/or Invert nodes containing numeric values,
-                    // and multiplying the types of all the children (noting that the type of an Invert
-                    // node is the inverse of its child’s type) results in a type that matches any of the
-                    // types that a math function can resolve to, return the result of multiplying all the
-                    // values of the children (noting that the value of an Invert node is the reciprocal of
-                    // its child’s value), expressed in the result’s canonical unit."
-                    //
-                    // https://drafts.csswg.org/css-values-4/#simplify-a-calculation-tree
-                    let mut result = 1.0;
-                    let mut ty = Ok(NumericType::number());
+                // "If root contains only numeric values and/or Invert nodes containing numeric values,
+                // and multiplying the types of all the children (noting that the type of an Invert
+                // node is the inverse of its child’s type) results in a type that matches any of the
+                // types that a math function can resolve to, return the result of multiplying all the
+                // values of the children (noting that the value of an Invert node is the reciprocal of
+                // its child’s value), expressed in the result’s canonical unit."
+                //
+                // https://drafts.csswg.org/css-values-4/#simplify-a-calculation-tree
+                let mut result = 1.0;
+                let mut ty = Ok(NumericType::number());
 
-                    for child in children.iter() {
-                        let (leaf, is_inverted) = match child {
-                            Self::Leaf(leaf) => (leaf, false),
-                            Self::Invert(inner) if inner.as_leaf().is_some() => {
-                                (inner.as_leaf().unwrap(), true)
-                            },
-                            _ => {
-                                ty = Err(());
-                                break;
-                            },
-                        };
-
-                        // Only multiply values that are in that type's canonical unit.
-                        let Some(value) = leaf.canonical_value() else {
+                for child in children.iter() {
+                    let (leaf, is_inverted) = match child {
+                        Self::Leaf(leaf) => (leaf, false),
+                        Self::Invert(inner) if inner.as_leaf().is_some() => {
+                            (inner.as_leaf().unwrap(), true)
+                        },
+                        _ => {
                             ty = Err(());
                             break;
-                        };
-                        let (multiplicand, child_ty) = if is_inverted {
-                            let mut ty = leaf.numeric_type();
-                            ty.invert();
-                            (1.0 / value, ty)
-                        } else {
-                            (value, leaf.numeric_type())
-                        };
+                        },
+                    };
 
-                        result *= multiplicand;
-                        ty = ty.and_then(|ty| NumericType::multiply_two_types(&ty, &child_ty));
-                    }
+                    // Only multiply values that are in that type's canonical unit.
+                    let Some(value) = leaf.canonical_value() else {
+                        ty = Err(());
+                        break;
+                    };
+                    let (multiplicand, child_ty) = if is_inverted {
+                        let mut ty = leaf.numeric_type();
+                        ty.invert();
+                        (1.0 / value, ty)
+                    } else {
+                        (value, leaf.numeric_type())
+                    };
 
-                    if let Ok(leaf) = ty.and_then(|ty| L::new_from_typed_value(result, ty)) {
-                        let mut result = Self::Leaf(leaf);
-                        replace_self_with!(&mut result);
-                        return SimplificationResult::Simplified;
-                    }
+                    result *= multiplicand;
+                    ty = ty.and_then(|ty| NumericType::multiply_two_types(&ty, &child_ty));
+                }
+
+                if let Ok(leaf) = ty.and_then(|ty| L::new_from_typed_value(result, ty)) {
+                    let mut result = Self::Leaf(leaf);
+                    replace_self_with!(&mut result);
+                    return SimplificationResult::Simplified;
                 }
 
                 // Else put our simplified children back.
@@ -2425,6 +2343,13 @@ impl<L: CalcNodeLeaf> CalcNode<L> {
                         replace_self_with!(&mut **value);
                         SimplificationResult::Simplified
                     },
+                    CalcNode::Sum(_) => {
+                        // Distribute into the sum, like `negate()` does at parse time, so the
+                        // parent sum can merge it.
+                        child.negate();
+                        replace_self_with!(&mut **child);
+                        SimplificationResult::Simplified
+                    },
                     _ => {
                         // 3. Return root.
                         SimplificationResult::Unchanged
@@ -2479,11 +2404,8 @@ impl<L: CalcNodeLeaf> CalcNode<L> {
                 SimplificationResult::Unchanged
             },
             Self::Random(ref mut r) => {
-                let (
-                    CalcNode::Leaf(key_leaf),
-                    CalcNode::Leaf(min_leaf),
-                    CalcNode::Leaf(max_leaf),
-                ) = (&r.key, &r.min, &r.max)
+                let (CalcNode::Leaf(key_leaf), CalcNode::Leaf(min_leaf), CalcNode::Leaf(max_leaf)) =
+                    (&r.key, &r.min, &r.max)
                 else {
                     return SimplificationResult::Unchanged;
                 };
@@ -2653,13 +2575,9 @@ impl<L: CalcNodeLeaf> CalcNode<L> {
                 true
             },
             Self::Negate(_) => {
-                // We never generate a [`Negate`] node as the root of a calculation, only inside
-                // [`Sum`] nodes as a child. Because negate nodes are handled by the [`Sum`] node
-                // directly (see below), this node will never be serialized.
-                debug_assert!(
-                    false,
-                    "We never serialize Negate nodes as they are handled inside Sum nodes."
-                );
+                if matches!(level, ArgumentLevel::CalculationRoot) {
+                    dest.write_str("calc")?;
+                }
                 dest.write_str("(-1 * ")?;
                 true
             },
@@ -2887,16 +2805,15 @@ impl<L: CalcNodeLeaf> CalcNode<L> {
                 },
                 _ => Err(()),
             },
-            Self::Negate(_) => {
-                // We never generate a [`Negate`] node as the root of a calculation, only inside
-                // [`Sum`] nodes as a child. Because negate nodes are handled by the [`Sum`] node
-                // directly (see below), this node will never be reified.
-                debug_assert!(
-                    false,
-                    "We never reify Negate nodes as they are handled inside Sum nodes."
-                );
+            Self::Negate(ref value) => {
+                let inner = CalcNodeWithLevel::nested(value)
+                    .to_numeric_value()
+                    .ok_or(())?;
 
-                Err(())
+                dest.push(TypedValue::Numeric(NumericValue::Math(MathValue::Negate(
+                    MathNegate::from_numeric_value(inner),
+                ))));
+                Ok(())
             },
             Self::Invert(ref value) => {
                 let inner = CalcNodeWithLevel::nested(value)

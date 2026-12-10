@@ -13,6 +13,7 @@
 import argparse
 import base64
 import collections
+import collections.abc
 import logging
 import os
 import re
@@ -59,7 +60,6 @@ WEBRTC_ONLY_DEPS = [
     'src/ios',
     'src/testing',
     'src/third_party',
-    'src/third_party/grpc/src',
     'src/third_party/gtest-parallel',
     'src/third_party/wireplumber/linux-amd64',
     'src/tools',
@@ -77,7 +77,6 @@ ROLL_BRANCH_NAME = 'roll_chromium_revision'
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 CHECKOUT_ROOT_DIR = FindRootPath()
-GCLIENT_ROOT_DIR = os.path.realpath(os.path.join(CHECKOUT_ROOT_DIR, os.pardir))
 
 # Copied from tools/android/roll/android_deps/.../BuildConfigGenerator.groovy.
 ANDROID_DEPS_START = r'=== ANDROID_DEPS Generated Code Start ==='
@@ -85,7 +84,7 @@ ANDROID_DEPS_END = r'=== ANDROID_DEPS Generated Code End ==='
 # Location of automically gathered android deps.
 ANDROID_DEPS_PATH = 'src/third_party/android_deps/'
 
-NOTIFY_EMAIL = 'webrtc-trooper@grotations.appspotmail.com'
+NOTIFY_EMAIL = 'libwebrtc@rotations.google.com'
 
 GCS_OBJECTS_ERROR = (
     'The number of objects in %s is different between '
@@ -99,6 +98,7 @@ sys.path.append(os.path.join(CHECKOUT_ROOT_DIR, 'build'))
 import find_depot_tools
 
 find_depot_tools.add_depot_tools_to_path()
+import gclient_eval
 
 DepsEntry = collections.namedtuple('DepsEntry', 'path url revision')
 ChangedDep = collections.namedtuple('ChangedDep',
@@ -122,29 +122,37 @@ class RollError(Exception):
     pass
 
 
-def StrExpansion():
-    return lambda str_value: str_value
+def _ToPlainTypes(value):
+    """Converts values returned by gclient_eval to plain Python types.
+
+    gclient_eval returns dict-like objects and wraps Str() values in
+    gclient_eval.ConstantString; the rest of this script expects plain dicts
+    and strings.
+    """
+    if isinstance(value, gclient_eval.ConstantString):
+        return value.value
+    if isinstance(value, collections.abc.Mapping):
+        return {key: _ToPlainTypes(val) for key, val in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_ToPlainTypes(val) for val in value)
+    return value
 
 
-def VarLookup(local_scope):
-    return lambda var_name: local_scope['vars'][var_name]
+def ParseDepsDict(deps_content, filename='<unknown>'):
+    """Parses the content of a DEPS file into a dict.
 
-
-def ParseDepsDict(deps_content):
-    local_scope = {}
-    global_scope = {
-        'Str': StrExpansion(),
-        'Var': VarLookup(local_scope),
-        'deps_os': {},
-    }
-    exec(deps_content, global_scope, local_scope)
-    return local_scope
+    The content may come from the network (e.g. Chromium's DEPS file), so it
+    must never be executed. gclient_eval only accepts the restricted subset of
+    Python that DEPS files are allowed to use (assignments of literals, Str()
+    and Var()) and raises an error for anything else.
+    """
+    return _ToPlainTypes(gclient_eval.Exec(deps_content, filename))
 
 
 def ParseLocalDepsFile(filename):
     with open(filename, 'rb') as f:
         deps_content = f.read().decode('utf-8')
-    return ParseDepsDict(deps_content)
+    return ParseDepsDict(deps_content, filename)
 
 
 def ParseCommitPosition(commit_message):
@@ -195,12 +203,6 @@ def _RunCommand(command,
     return std_output, err_output
 
 
-def _IsExistingDir(path):
-    """Returns True if `path` exists and is a dir.
-    """
-    return os.path.isdir(path)
-
-
 def _GetBranches():
     """Returns a tuple of active,branches.
 
@@ -247,24 +249,34 @@ def ReadRemoteCrCommit(revision):
     return _ReadGitilesContent(CHROMIUM_COMMIT_TEMPLATE % revision)
 
 
-def ReadUrlContent(url, retry_limit=3, retry_delay_seconds=5):
+def ReadUrlContent(url,
+                   retry_limit=20,
+                   retry_delay_seconds=5,
+                   max_retry_delay_seconds=60):
     """Connect to a remote host and read the contents with retries.
+
+    Retries use exponential backoff because a freshly landed commit can
+    briefly 404 on Gitiles while it replicates across GoB.
 
     Args:
       url: URL to connect to.
       retry_limit: Number of retry attempts.
-      retry_delay_seconds: Delay between retries in seconds.
+      retry_delay_seconds: Initial delay between retries in seconds.
+      max_retry_delay_seconds: Upper bound for the delay between retries.
     Returns:
       A list of lines.
     """
-    for _ in range(retry_limit):
+    delay = retry_delay_seconds
+    for attempt in range(retry_limit):
         conn = None
         try:
             conn = urllib.request.urlopen(url)
             return conn.readlines()
         except (urllib.error.URLError, IOError) as e:
             logging.warning('Error connecting to %s: %s.', url, e)
-            time.sleep(retry_delay_seconds)
+            if attempt < retry_limit - 1:
+                time.sleep(delay)
+                delay = min(delay * 2, max_retry_delay_seconds)
         finally:
             if conn:
                 conn.close()
@@ -626,18 +638,8 @@ def UpdateDepsFile(deps_filename, rev_update, changed_deps, new_cr_content):
         # ChangedVersionEntry types are already been processed.
         if isinstance(dep, ChangedVersionEntry):
             continue
-        local_dep_dir = os.path.join(GCLIENT_ROOT_DIR, dep.path)
-        if not _IsExistingDir(local_dep_dir):
-            raise RollError(
-                'Cannot find local directory %s. Either run\n'
-                'gclient sync --deps=all\n'
-                'or make sure the .gclient file for your solution contains all '
-                'platforms in the target_os list, i.e.\n'
-                'target_os = ["android", "unix", "mac", "ios", "win"];\n'
-                'Then run "gclient sync" again.' % local_dep_dir)
         if isinstance(dep, ChangedCipdPackage):
-            package = dep.package.format()  # Eliminate double curly brackets
-            update = '%s:%s@%s' % (dep.path, package, dep.new_version)
+            update = '%s:%s@%s' % (dep.path, dep.package, dep.new_version)
         elif isinstance(dep, ChangedGcsPackage):
             update = dep.setdep_arg
         else:
@@ -822,7 +824,9 @@ def main():
         ReadRemoteCrCommit(rev_update.new_chromium_rev))
 
     new_cr_content = ReadRemoteCrFile('DEPS', rev_update.new_chromium_rev)
-    new_cr_deps = ParseDepsDict(new_cr_content)
+    new_cr_deps = ParseDepsDict(
+        new_cr_content,
+        CHROMIUM_FILE_TEMPLATE % (rev_update.new_chromium_rev, 'DEPS'))
     changed_deps = CalculateChangedDeps(webrtc_deps, new_cr_deps)
     # Discard other deps, assumed to be chromium-only dependencies.
     new_generated_android_deps, _ = FindAddedDeps(webrtc_deps, new_cr_deps)

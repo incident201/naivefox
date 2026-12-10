@@ -157,6 +157,7 @@ export default class SidebarMain extends MozLitElement {
     window.addEventListener("SidebarItemAdded", this);
     window.addEventListener("SidebarItemChanged", this);
     window.addEventListener("SidebarItemRemoved", this);
+    window.addEventListener("shortcutchange", this);
 
     this.setCustomize();
     this.createTabsObservers();
@@ -177,6 +178,7 @@ export default class SidebarMain extends MozLitElement {
     window.removeEventListener("SidebarItemAdded", this);
     window.removeEventListener("SidebarItemChanged", this);
     window.removeEventListener("SidebarItemRemoved", this);
+    window.removeEventListener("shortcutchange", this);
 
     this._tabsOverflowObserver?.disconnect();
     this._toolsIntersectionObserver?.disconnect();
@@ -558,7 +560,7 @@ export default class SidebarMain extends MozLitElement {
       return actions;
     }
     const settingsFirst =
-      this.expanded && !window.SidebarController._positionStart;
+      this.expanded && !window.SidebarController.positionStart;
     actions.splice(
       settingsFirst ? 0 : actions.length,
       0,
@@ -648,6 +650,15 @@ export default class SidebarMain extends MozLitElement {
       case "SidebarItemChanged":
       case "SidebarItemRemoved":
         this.requestUpdate();
+        break;
+      case "shortcutchange":
+        if (
+          Object.values(this.tooltips).some(
+            ({ shortcutId }) => shortcutId == e.target.id
+          )
+        ) {
+          this.requestUpdate();
+        }
         break;
     }
   }
@@ -743,7 +754,7 @@ export default class SidebarMain extends MozLitElement {
       window.SidebarController.sidebarRevampVisibility === "expand-on-hover";
 
     if (
-      !isExpandOnHover &&
+      (!isExpandOnHover || this.expanded) &&
       window.SidebarController.sidebarVerticalTabsEnabled
     ) {
       for (const buttonEl of this.allButtons) {
@@ -755,23 +766,21 @@ export default class SidebarMain extends MozLitElement {
       return;
     }
 
-    // In expand-on-hover or horizontal tabs mode we don't track tool overflow,
-    // so restore any previously overflown/hidden tool buttons and stop
-    // observing. In horizontal tabs mode we also clear the overflow panel
-    // copies that were populated while in vertical tabs.
-    this.shouldShowOverflowButton = isExpandOnHover ? !this.expanded : false;
+    // In horizontal tabs mode, or while the expand-on-hover launcher is
+    // collapsed, we don't track tool overflow, so restore any previously
+    // overflown/hidden tool buttons, clear the overflow panel copies and stop
+    // observing.
+    this.shouldShowOverflowButton = isExpandOnHover && !this.expanded;
     for (const buttonEl of this.allButtons) {
       if (buttonEl.style.visibility === "hidden") {
         buttonEl.style.visibility = "visible";
       }
     }
-    if (!isExpandOnHover) {
-      // The copies only mirror the buttons the observer hid, and nothing is
-      // hidden here, so all of them are stale. Matching them against the
-      // remaining buttons would keep the copy of a tool that was removed while
-      // overflowing.
-      document.getElementById("tools-overflow-list").replaceChildren();
-    }
+    // The copies only mirror the buttons the observer hid, and nothing is
+    // hidden here, so all of them are stale. Matching them against the
+    // remaining buttons would keep the copy of a tool that was removed while
+    // overflowing.
+    document.getElementById("tools-overflow-list").replaceChildren();
     this._toolsIntersectionObserver.disconnect();
     this._toolsResizeObserver.disconnect();
   }
@@ -801,8 +810,12 @@ export default class SidebarMain extends MozLitElement {
 
     let tooltip = actionLabel;
     const tooltipInfo = this.tooltips[action.view];
-    if (tooltipInfo) {
-      const { shortcutId, openl10nId, close10nId } = tooltipInfo;
+    const shortcutKey =
+      tooltipInfo && document.getElementById(tooltipInfo.shortcutId);
+    // These tooltips all show the shortcut, so a tool whose key has none keeps
+    // its label as the tooltip.
+    if (tooltipInfo && lazy.ShortcutUtils.hasShortcut(shortcutKey)) {
+      const { openl10nId, close10nId } = tooltipInfo;
       let l10nId = isActiveView ? close10nId : openl10nId;
       let tooltipData = {};
 
@@ -817,12 +830,7 @@ export default class SidebarMain extends MozLitElement {
         }
       }
 
-      if (shortcutId) {
-        const shortcut = lazy.ShortcutUtils.prettifyShortcut(
-          document.getElementById(shortcutId)
-        );
-        tooltipData.shortcut = shortcut;
-      }
+      tooltipData.shortcut = lazy.ShortcutUtils.prettifyShortcut(shortcutKey);
 
       tooltip = this.fluentStrings.formatValueSync(l10nId, tooltipData);
     }
@@ -862,7 +870,7 @@ export default class SidebarMain extends MozLitElement {
           class=${classMap({
             "tools-overflow": buttonValues.toolsOverflowing,
           })}
-          type=${buttonValues.isActiveView ? "icon" : "icon ghost"}
+          type="toolbar"
           aria-label=${buttonValues.actionLabel}
           aria-selected=${buttonValues.isActiveView}
           view=${buttonValues.action.view}
@@ -914,7 +922,7 @@ export default class SidebarMain extends MozLitElement {
 
     panel.openPopup(
       this.moreToolsButton.shadowRoot.querySelector(".button-background"),
-      window.SidebarController._positionStart
+      window.SidebarController.positionStart
         ? "bottomright bottomleft"
         : "bottomleft bottomright"
     );
@@ -948,10 +956,10 @@ export default class SidebarMain extends MozLitElement {
       <div class="wrapper">
         <slot name="tabstrip"></slot>
         ${when(
-          ((enabledToolsAndExtensionsCount > 2 && !this.expanded) ||
-            this.expanded) &&
-            window.SidebarController.sidebarRevampVisibility !==
-              "expand-on-hover" &&
+          (enabledToolsAndExtensionsCount > 2 ||
+            this.expanded ||
+            window.SidebarController.sidebarRevampVisibility ===
+              "expand-on-hover") &&
             window.SidebarController.sidebarVerticalTabsEnabled,
           () => html`${this.toolsSplitter}`
         )}
@@ -989,10 +997,10 @@ export default class SidebarMain extends MozLitElement {
           >
             <moz-button
               class="more-tools-button"
-              type=${this.isOverflowMenuOpen ? "icon" : "icon ghost"}
+              type="toolbar"
               aria-pressed=${this.isOverflowMenuOpen}
               @click=${window.SidebarController.sidebarRevampVisibility ===
-              "expand-on-hover"
+                "expand-on-hover" && !this.expanded
                 ? nothing
                 : this.showOverflowMenu}
               title=${moreToolsTooltip}

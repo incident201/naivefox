@@ -35,7 +35,6 @@
 #include "domstubs.h"
 #include "gfxPlatform.h"
 #include "imgIContainer.h"
-#include "imgLoader.h"
 #include "imgRequestProxy.h"
 #include "js/TelemetryTimers.h"
 #include "js/Value.h"
@@ -179,6 +178,7 @@
 #include "mozilla/dom/Event.h"
 #include "mozilla/dom/EventListenerBinding.h"
 #include "mozilla/dom/FailedCertSecurityInfoBinding.h"
+#include "mozilla/dom/FluentWarningMessage.h"
 #include "mozilla/dom/FontFaceSet.h"
 #include "mozilla/dom/FragmentDirective.h"
 #include "mozilla/dom/FromParser.h"
@@ -1653,7 +1653,7 @@ Document::Document(const char* aContentType,
           InteractiveWidgetUtils::DefaultInteractiveWidgetMode()),
       mHeaderData(nullptr),
       mLanguageFromCharset(nullptr),
-      mServoRestyleRootDirtyBits(0),
+      mServoRestyleRootDirtyBits(NodeStyleFlags(0)),
       mThrowOnDynamicMarkupInsertionCounter(0),
       mIgnoreOpensDuringUnloadCounter(0),
       mSavedResolution(1.0f),
@@ -5640,6 +5640,8 @@ Document::InternalCommandData Document::ConvertToInternalCommand(
   Maybe<nsAutoString> compliantStringHolder;
   const nsAString* compliantString = nullptr;
   if (commandData.mCommand == Command::InsertHTML) {
+    // Bug 2072122: Trusted Types readiness experiment only, to be removed.
+    RecordTrustedTypesHTMLSink(aValue->IsTrustedHTML());
     constexpr nsLiteralString sink = u"Document execCommand"_ns;
     compliantString = TrustedTypeUtils::GetTrustedTypesCompliantString(
         *aValue, sink, kTrustedTypesOnlySinkGroup, *this, aSubjectPrincipal,
@@ -8666,10 +8668,6 @@ void Document::SetScriptGlobalObject(
     }
 
     if (GetController().isSome()) {
-      if (imgLoader* loader = nsContentUtils::GetImgLoaderForDocument(this)) {
-        loader->ClearCacheForControlledDocument(this);
-      }
-
       // We may become controlled again if this document comes back out
       // of bfcache.  Clear our state to allow that to happen.  Only
       // clear this flag if we are actually controlled, though, so pages
@@ -8871,13 +8869,10 @@ nsPIDOMWindowOuter* Document::GetWindowInternal() const {
 }
 
 bool Document::InternalAllowXULXBL() {
-  if (nsContentUtils::AllowXULXBLForPrincipal(NodePrincipal())) {
-    mAllowXULXBL = eTriTrue;
-    return true;
-  }
-
-  mAllowXULXBL = eTriFalse;
-  return false;
+  const bool allow = nsContentUtils::AllowXULXBLForPrincipal(NodePrincipal()) &&
+                     !IsResourceDoc();
+  mAllowXULXBL = allow ? eTriTrue : eTriFalse;
+  return allow;
 }
 
 // Note: We don't hold a reference to the document observer; we assume
@@ -9329,6 +9324,7 @@ void Document::CreateCustomContentContainerIfNeeded() {
   container->SetAttr(kNameSpaceID_None, nsGkAtoms::_class,
                      u"moz-custom-content-container"_ns, false,
                      IsKnownNewAttr::Yes);
+
   nsAutoScriptBlocker scriptBlocker;
   BindContext context(*root, BindContext::ForNativeAnonymous);
   if (NS_WARN_IF(NS_FAILED(container->BindToTree(context, *root)))) {
@@ -9348,8 +9344,9 @@ void Document::CreateCustomContentContainerIfNeeded() {
 }
 
 already_AddRefed<AnonymousContent> Document::InsertAnonymousContent(
-    ErrorResult& aRv) {
-  RefPtr<AnonymousContent> anonContent = AnonymousContent::Create(*this);
+    const AnonymousContentOptions& aOptions, ErrorResult& aRv) {
+  RefPtr<AnonymousContent> anonContent =
+      AnonymousContent::Create(*this, aOptions.mPrintable);
   if (!anonContent) {
     aRv.Throw(NS_ERROR_OUT_OF_MEMORY);
     return nullptr;
@@ -11188,7 +11185,7 @@ void Document::WriteCommon(const nsAString& aText, bool aNewlineTerminate,
       // Instead of implying a call to document.open(), ignore the call.
       nsContentUtils::ReportToConsole(
           nsIScriptError::warningFlag, "DOM Events"_ns, this,
-          PropertiesFile::DOM_PROPERTIES, "DocumentWriteIgnored");
+          FluentResourceFile::DOM, "dom-document-write-ignored"_ns);
       return;
     }
     // The spec doesn't tell us to ignore opens from here, but we need to
@@ -11205,7 +11202,7 @@ void Document::WriteCommon(const nsAString& aText, bool aNewlineTerminate,
       // Instead of implying a call to document.open(), ignore the call.
       nsContentUtils::ReportToConsole(
           nsIScriptError::warningFlag, "DOM Events"_ns, this,
-          PropertiesFile::DOM_PROPERTIES, "DocumentWriteIgnored");
+          FluentResourceFile::DOM, "dom-document-write-ignored"_ns);
       return;
     }
 
@@ -13252,10 +13249,11 @@ void Document::OnPageHide(bool aPersisted, EventTarget* aDispatchStartTarget,
 
   PointerLockManager::Unlock("Document::OnPageHide", this);
 
-  if (!mIsBeingUsedAsImage) {
+  // FIXME(emilio): We probably want IsResourceDoc()?
+  const bool fireEvents = !mIsBeingUsedAsImage;
+  if (fireEvents) {
     // Dispatch observer notification to notify observers page is hidden.
-    nsCOMPtr<nsIObserverService> os = mozilla::services::GetObserverService();
-    if (os) {
+    if (nsCOMPtr os = mozilla::services::GetObserverService()) {
       nsIPrincipal* principal = NodePrincipal();
       os->NotifyWhenScriptSafe(ToSupports(this),
                                principal->IsSystemPrincipal()
@@ -13269,11 +13267,9 @@ void Document::OnPageHide(bool aPersisted, EventTarget* aDispatchStartTarget,
     if (!target) {
       target = do_QueryInterface(GetWindow());
     }
-    {
-      PageUnloadingEventTimeStamp timeStamp(this);
-      DispatchPageTransition(target, u"pagehide"_ns, inFrameLoaderSwap,
-                             aPersisted, aOnlySystemGroup);
-    }
+    PageUnloadingEventTimeStamp timeStamp(this);
+    DispatchPageTransition(target, u"pagehide"_ns, inFrameLoaderSwap,
+                           aPersisted, aOnlySystemGroup);
   }
 
   if (!inFrameLoaderSwap) {
@@ -13318,6 +13314,11 @@ void Document::OnPageHide(bool aPersisted, EventTarget* aDispatchStartTarget,
           GetPictureInPictureElementInternal())) {
     PictureInPictureService::DispatchExitPictureInPictureRunnable(nullptr,
                                                                   element);
+  }
+
+  if (fireEvents) {
+    // Perform a microtask checkpoint at the end of this method
+    nsAutoMicroTask mt;
   }
 }
 
@@ -13766,7 +13767,7 @@ void Document::PreLoadImage(nsIURI* aUri, const nsAString& aCrossOriginAttr,
                               Element::StringToCORSMode(aCrossOriginAttr));
 
   nsContentPolicyType policyType =
-      aIsImgSet ? nsIContentPolicy::TYPE_IMAGESET
+      aIsImgSet ? nsIContentPolicy::TYPE_INTERNAL_IMAGESET_PRELOAD
                 : nsIContentPolicy::TYPE_INTERNAL_IMAGE_PRELOAD;
 
   nsCOMPtr<nsIReferrerInfo> referrerInfo =
@@ -14923,6 +14924,36 @@ already_AddRefed<Document> Document::CreateStaticClone(
   clonedDoc->mPreloadReferrerInfo = clonedDoc->mReferrerInfo;
   CachePrintSelectionRanges(*this, *clonedDoc);
 
+  BooleanOrImportNodeOptions cloneOptions;
+  cloneOptions.SetAsBoolean() = true;
+
+  for (auto& content : mAnonymousContents) {
+    if (!content->IsPrintable()) {
+      continue;
+    }
+
+    AnonymousContentOptions acOptions;
+    acOptions.mPrintable = true;
+    RefPtr destination =
+        clonedDoc->InsertAnonymousContent(acOptions, IgnoreErrors());
+
+    if (NS_WARN_IF(!destination)) {
+      continue;
+    }
+
+    for (nsIContent* child = content->Root()->GetFirstChild(); child;
+         child = child->GetNextSibling()) {
+      RefPtr clonedChild =
+          clonedDoc->ImportNode(*child, cloneOptions, IgnoreErrors());
+
+      if (NS_WARN_IF(!clonedChild)) {
+        continue;
+      }
+
+      destination->Root()->AppendChild(*clonedChild, IgnoreErrors());
+    }
+  }
+
   // We're done with the clone, embed ourselves into the document viewer and
   // clone our children. The order here is pretty important, because our
   // document our document needs to have an owner global before we can create
@@ -15052,12 +15083,6 @@ ContentList* Document::ImageMapList() {
   return mImageMaps;
 }
 
-#define DEPRECATED_OPERATION(_op) #_op "Warning",
-static const char* kDeprecationWarnings[] = {
-#include "nsDeprecatedOperationList.inc"
-    nullptr};
-#undef DEPRECATED_OPERATION
-
 #define DOCUMENT_WARNING(_op) #_op "Warning",
 static const char* kDocumentWarnings[] = {
 #include "nsDocumentWarningList.inc"
@@ -15066,8 +15091,8 @@ static const char* kDocumentWarnings[] = {
 
 static UseCounter OperationToUseCounter(DeprecatedOperations aOperation) {
   switch (aOperation) {
-#define DEPRECATED_OPERATION(_op)    \
-  case DeprecatedOperations::e##_op: \
+#define DEPRECATED_OPERATION(_op, ...) \
+  case DeprecatedOperations::e##_op:   \
     return eUseCounter_##_op;
 #include "nsDeprecatedOperationList.inc"
 #undef DEPRECATED_OPERATION
@@ -15093,10 +15118,15 @@ void Document::WarnOnceAbout(
   const_cast<Document*>(this)->SetUseCounter(OperationToUseCounter(aOperation));
   uint32_t flags =
       asError ? nsIScriptError::errorFlag : nsIScriptError::warningFlag;
-  nsContentUtils::ReportToConsole(
-      flags, "DOM Core"_ns, this, PropertiesFile::DOM_PROPERTIES,
-      kDeprecationWarnings[static_cast<size_t>(aOperation)], aParams,
-      aLocation);
+  nsAutoCString l10nId;
+  AutoTArray<intl::FluentArg, 2> l10nArgs;
+  if (!nsContentUtils::GetDeprecationFluentMessage(aOperation, aParams, l10nId,
+                                                   l10nArgs)) {
+    return;
+  }
+  nsContentUtils::ReportToConsole(flags, "DOM Core"_ns, this,
+                                  FluentResourceFile::DOM_DEPRECATIONS, l10nId,
+                                  l10nArgs, aLocation);
 }
 
 void Document::WarnOnceAndReportAbout(
@@ -15118,9 +15148,23 @@ void Document::WarnOnceAndReportAbout(
     return;
   }
 
-  nsContentUtils::ReportDeprecation(global, this, uri, aOperation, aLocation,
+  nsContentUtils::ReportDeprecation(global, uri, aOperation, aLocation,
                                     aParams);
 }
+
+// Document warnings that have been migrated to Fluent, in
+// FluentResourceFile::DOM.
+static constexpr FluentWarningMessage<Document::DocumentWarnings>
+    kDocumentWarningFluentMessages[] = {
+        {Document::eSVGRefLoop,
+         "dom-svg-reference-loop",
+         nullptr,
+         {"tagName", "id"}},
+        {Document::eSVGRefChainLengthExceeded,
+         "dom-svg-reference-chain-length-exceeded",
+         nullptr,
+         {"tagName", "id"}},
+};
 
 bool Document::HasWarnedAbout(DocumentWarnings aWarning) const {
   return mDocWarningWarnedAbout[aWarning];
@@ -15141,6 +15185,14 @@ void Document::WarnOnceAbout(
   const auto& category = aWarning == eSafePromiseResolveReordering
                              ? "SafePromiseResolve"_ns
                              : "DOM Core"_ns;
+  nsAutoCString l10nId;
+  AutoTArray<intl::FluentArg, 2> l10nArgs;
+  if (GetFluentWarningMessage(kDocumentWarningFluentMessages, aWarning, aParams,
+                              l10nId, l10nArgs)) {
+    nsContentUtils::ReportToConsole(flags, category, this,
+                                    FluentResourceFile::DOM, l10nId, l10nArgs);
+    return;
+  }
   nsContentUtils::ReportToConsole(flags, category, this,
                                   PropertiesFile::DOM_PROPERTIES,
                                   kDocumentWarnings[aWarning], aParams);
@@ -18580,6 +18632,23 @@ void Document::ReportTrustedTypesReadiness() {
     return;
   }
 
+  // Documents that are not web pages are counted apart, so that the labels
+  // still add up to content_documents_destroyed.
+  const bool initial = IsInitialDocument();
+  const bool excluded =
+      initial || IsSyntheticDocument() ||
+      (IsHTMLOrXHTML() &&
+       (AsHTMLDocument()->IsPlainText() || AsHTMLDocument()->IsViewSource())) ||
+      (mDocumentURI->SchemeIs("about") && !NS_IsAboutSrcdoc(mDocumentURI));
+  if (excluded) {
+    glean::security::trusted_types_readiness
+        .Get(nsPrintfCString("excluded-%s_%s",
+                             IsTopLevelContentDocument() ? "top" : "sub",
+                             initial ? "initial" : "other"))
+        .Add();
+    return;
+  }
+
   const char* ttcsp = "none";
   const char* strict = "none";
   if (nsIContentSecurityPolicy* policy =
@@ -21789,6 +21858,8 @@ nsICookieJarSettings* Document::CookieJarSettings() {
       }
     }
 
+    MaybeRecomputePartitionKey();
+
     if (auto* wgc = GetWindowGlobalChild()) {
       net::CookieJarSettingsArgs csArgs;
 
@@ -22372,7 +22443,7 @@ static already_AddRefed<Document> CreateHTMLDocument(GlobalObject& aGlobal,
 /* static */
 already_AddRefed<Document> Document::ParseHTMLUnsafe(
     GlobalObject& aGlobal, const TrustedHTMLOrString& aHTML,
-    const SetHTMLUnsafeOptions& aOptions, nsIPrincipal* aSubjectPrincipal,
+    const ParseHTMLUnsafeOptions& aOptions, nsIPrincipal* aSubjectPrincipal,
     ErrorResult& aError) {
   // Step 1. Let compliantHTML be the result of invoking the Get Trusted Type
   // compliant string algorithm with TrustedHTML, this’s relevant global object,

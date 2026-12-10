@@ -968,6 +968,7 @@ pub struct SaveState {
     shadow_capture_keys_len: usize,
     pending_shadows_len: usize,
     raster_space_stack_len: usize,
+    spatial_offsets_len: usize,
 }
 
 /// DisplayListSection determines the target buffer for the display items.
@@ -1126,7 +1127,9 @@ pub struct DisplayListBuilder {
     /// positions. Scroll frames add their `external_scroll_offset`, sticky
     /// frames subtract their `previously_applied_offset`, reference frames
     /// reset to zero. The offset fields are still sent so WebRender can keep
-    /// applying them at frame time (APZ reconciliation, sticky math).
+    /// applying them at frame time (APZ reconciliation, sticky math). Nodes
+    /// without an entry, which includes all reference frames, have a zero
+    /// offset.
     spatial_offsets: FastHashMap<di::SpatialId, AuOffset>,
     /// Single-entry cache for `spatial_offsets`. Items are typically emitted
     /// grouped by spatial node, so consecutive lookups hit this and skip
@@ -1309,6 +1312,7 @@ impl DisplayListBuilder {
             shadow_capture_keys_len: self.shadow_capture_keys.len(),
             pending_shadows_len: self.pending_shadows.len(),
             raster_space_stack_len: self.raster_space_stack.len(),
+            spatial_offsets_len: self.spatial_offsets.len(),
         });
     }
 
@@ -1339,8 +1343,12 @@ impl DisplayListBuilder {
 
         // Drop offsets recorded for spatial nodes defined after the save point;
         // those ids will be reused, so the single-entry cache could be stale.
-        let next_spatial_index = state.next_spatial_index;
-        self.spatial_offsets.retain(|id, _| id.0 < next_spatial_index);
+        // Entries are only ever added for fresh ids, so an unchanged length
+        // means there is nothing to drop.
+        if self.spatial_offsets.len() != state.spatial_offsets_len {
+            let next_spatial_index = state.next_spatial_index;
+            self.spatial_offsets.retain(|id, _| id.0 < next_spatial_index);
+        }
         self.last_scroll_offset = None;
     }
 
@@ -1594,6 +1602,7 @@ impl DisplayListBuilder {
         flags: di::PrimitiveFlags,
         tag: di::ItemTag,
     ) {
+        self.check_clip_chain_id(clip_chain_id);
         let item = di::DisplayItem::HitTest(di::HitTestDisplayItem {
             rect: self.normalize_rect(rect, spatial_id),
             clip_chain_id,
@@ -2706,8 +2715,8 @@ impl DisplayListBuilder {
             },
         });
         self.push_spatial_tree_item(&descriptor);
-        // External scroll offset does not propagate across reference frames.
-        self.record_scroll_offset(id, AuOffset::ZERO);
+        // External scroll offset does not propagate across reference frames,
+        // which is what the absence of an entry in spatial_offsets means.
 
         id
     }
@@ -2742,8 +2751,8 @@ impl DisplayListBuilder {
             },
         });
         self.push_spatial_tree_item(&descriptor);
-        // External scroll offset does not propagate across reference frames.
-        self.record_scroll_offset(id, AuOffset::ZERO);
+        // External scroll offset does not propagate across reference frames,
+        // which is what the absence of an entry in spatial_offsets means.
 
         id
     }
@@ -2761,6 +2770,9 @@ impl DisplayListBuilder {
         flags: di::StackingContextFlags,
         snapshot: Option<di::SnapshotInfo>
     ) {
+        if let Some(clip_chain_id) = clip_chain_id {
+            self.check_clip_chain_id(clip_chain_id);
+        }
         self.push_stacking_context_impl(
             spatial_id,
             prim_flags,
@@ -2950,6 +2962,25 @@ impl DisplayListBuilder {
         di::SpatialId::new(self.next_spatial_index - 1, self.pipeline_id)
     }
 
+    /// Panic when an item references a clip chain of this pipeline that has
+    /// not been defined yet (bug 2055982).
+    #[cfg(feature = "gecko_nightly")]
+    fn check_clip_chain_id(&self, id: di::ClipChainId) {
+        if id != di::ClipChainId::INVALID &&
+           id.1 == self.pipeline_id &&
+           id.0 >= self.next_clip_chain_id {
+            panic!(
+                "webrender: item references undefined clip-chain {:?} (next_clip_chain_id={})",
+                id,
+                self.next_clip_chain_id,
+            );
+        }
+    }
+
+    #[cfg(not(feature = "gecko_nightly"))]
+    #[inline(always)]
+    fn check_clip_chain_id(&self, _id: di::ClipChainId) {}
+
     fn generate_clip_chain_id(&mut self) -> di::ClipChainId {
         self.next_clip_chain_id += 1;
         di::ClipChainId(self.next_clip_chain_id - 1, self.pipeline_id)
@@ -3025,6 +3056,7 @@ impl DisplayListBuilder {
         &mut self,
         common: &di::CommonItemProperties,
     ) -> (di::CommonItemProperties, AuOffset) {
+        self.check_clip_chain_id(common.clip_chain_id);
         let offset = self.accumulated_scroll_offset(common.spatial_id);
         let mut common = *common;
         common.clip_rect = self.shift_rect(common.clip_rect, offset);
@@ -3082,6 +3114,9 @@ impl DisplayListBuilder {
         I: IntoIterator<Item = di::ClipId>,
         I::IntoIter: ExactSizeIterator + Clone,
     {
+        if let Some(parent) = parent {
+            self.check_clip_chain_id(parent);
+        }
         let id = self.generate_clip_chain_id();
         self.push_item(&di::DisplayItem::ClipChain(di::ClipChainItem { id, parent }));
         self.push_iter(clips);
@@ -3131,7 +3166,32 @@ impl DisplayListBuilder {
         let rect = self.normalize_rect(rect, spatial_id);
         let path = self.interners.intern(path);
         let clip = self.interners.intern(&ClipItemKey {
-            kind: ClipItemKeyKind::Path(path, fill_rule, rect.min.to_au()),
+            kind: ClipItemKeyKind::Path(path, fill_rule, rect.min.into()),
+        });
+
+        self.push_item(&di::DisplayItem::PathClip(di::PathClipDisplayItem {
+            id,
+            spatial_id,
+            rect,
+            clip,
+        }));
+        id
+    }
+
+    /// Clips content to the stroke of a path. The rect works as for
+    /// `define_clip_path`, so it must contain the stroke, not just the path.
+    pub fn define_clip_stroke(
+        &mut self,
+        spatial_id: di::SpatialId,
+        path: &Path,
+        rect: LayoutRect,
+        style: di::StrokeStyle,
+    ) -> di::ClipId {
+        let id = self.generate_clip_index();
+        let rect = self.normalize_rect(rect, spatial_id);
+        let path = self.interners.intern(path);
+        let clip = self.interners.intern(&ClipItemKey {
+            kind: ClipItemKeyKind::Stroke(path, style, rect.min.into()),
         });
 
         self.push_item(&di::DisplayItem::PathClip(di::PathClipDisplayItem {
@@ -3302,6 +3362,7 @@ impl DisplayListBuilder {
         pipeline_id: PipelineId,
         ignore_missing_pipeline: bool
     ) {
+        self.check_clip_chain_id(space_and_clip.clip_chain_id);
         let offset = self.accumulated_scroll_offset(space_and_clip.spatial_id);
         let clip = self.intern_rect_clip();
         let item = di::DisplayItem::Iframe(di::IframeDisplayItem {
@@ -3321,6 +3382,7 @@ impl DisplayListBuilder {
         shadow: di::Shadow,
         should_inflate: bool,
     ) {
+        self.check_clip_chain_id(space_and_clip.clip_chain_id);
         // Record the shadow as a typed descriptor. The first `push_shadow`
         // opens the scope (makes `pending_shadows` non-empty), so the shadowed
         // content that follows is captured until `pop_all_shadows`, which

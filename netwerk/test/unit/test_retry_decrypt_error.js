@@ -35,6 +35,8 @@ add_setup(
     skip_if: () => AppConstants.MOZ_SYSTEM_NSS,
   },
   async () => {
+    do_get_profile();
+    Services.fog.initializeFOG();
     httpServer = new HttpServer();
     httpServer.registerPathHandler("/callback/1", () => {
       resumeCallbackCount++;
@@ -45,8 +47,11 @@ add_setup(
     });
     await asyncSetupFaultyServer(httpServer);
     Services.prefs.setCharPref("network.dns.localDomains", kHost);
+    // Without a racing IPv6 socket, the only socket looks up the token.
+    Services.prefs.setBoolPref("network.dns.disableIPv6", true);
     registerCleanupFunction(() => {
       Services.prefs.clearUserPref("network.dns.localDomains");
+      Services.prefs.clearUserPref("network.dns.disableIPv6");
     });
   }
 );
@@ -67,7 +72,7 @@ add_task(
     // PSK to offer, so no early data is sent and epoch 1 is never derived.
     {
       let beforeCallbacks = resumeCallbackCount;
-      let chan = makeChan(`https://${kHost}:8443/`);
+      let chan = makeChan(`https://${kHost}:${gTLSServerPort}/`);
       let [, buf] = await channelOpenPromise(chan, CL_ALLOW_UNKNOWN_CL);
       ok(buf, "first connection succeeded");
       equal(
@@ -75,6 +80,7 @@ add_task(
         beforeCallbacks,
         "FaultyServer did not fire on fresh handshake"
       );
+      assertTokenResumption({});
     }
 
     // The server has an anti-replay mechanism that prohibits it from accepting
@@ -88,7 +94,7 @@ add_task(
     // (MaybeRemoveSSLToken evicts the stale token) and succeed.
     {
       let beforeCallbacks = resumeCallbackCount;
-      let chan = makeChan(`https://${kHost}:8443/`);
+      let chan = makeChan(`https://${kHost}:${gTLSServerPort}/`);
       let [, buf] = await channelOpenPromise(chan, CL_ALLOW_UNKNOWN_CL);
       ok(buf, "second connection succeeded after decrypt_error retry");
       equal(
@@ -96,6 +102,8 @@ add_task(
         beforeCallbacks + 1,
         "FaultyServer fired exactly once (on the resumption attempt)"
       );
+      // The retry evicted the token, so it records nothing itself.
+      assertTokenResumption({ "tcp_session/failed": 1 });
     }
   }
 );

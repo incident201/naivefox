@@ -3,7 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 # Adding a new metric? We have docs for that!
-# https://firefox-source-docs.mozilla.org/toolkit/components/glean/user/new_definitions_file.html
+# https://source.firefox.dev/docs/toolkit/components/glean/user/new_definitions_file.html
 
 ---
 $schema: moz://mozilla.org/schemas/glean/metrics/2-0-0
@@ -585,6 +585,22 @@ javascript.gc:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1932686
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1932686
+    notification_emails:
+      - dev-telemetry-gc-alerts@mozilla.org
+      - jcoppeard@mozilla.com
+    expires: never
+    labels:
+      - "false"
+      - "true"
+
+  gray_bits_valid:
+    type: labeled_counter
+    description: >
+      Whether the gray marking state was valid at the start of a major GC
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2096382
+    data_reviews:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2096382
     notification_emails:
       - dev-telemetry-gc-alerts@mozilla.org
       - jcoppeard@mozilla.com

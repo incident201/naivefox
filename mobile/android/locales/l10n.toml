@@ -126,12 +126,12 @@ exclude-multi-locale = [
 
 # hand-picked paths from toolkit, keep in sync with jar.mn
 [[paths]]
-    reference = "dom/locales/en-US/chrome/accessibility/AccessFu.properties"
-    l10n = "{l}dom/chrome/accessibility/AccessFu.properties"
-
-[[paths]]
     reference = "dom/locales/en-US/chrome/dom/dom.properties"
     l10n = "{l}dom/chrome/dom/dom.properties"
+
+[[paths]]
+    reference = "dom/locales/en-US/dom/*.ftl"
+    l10n = "{l}dom/dom/*.ftl"
 
 [[paths]]
     reference = "toolkit/locales/en-US/toolkit/about/*About.ftl"

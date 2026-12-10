@@ -67,6 +67,7 @@ const lazy = XPCOMUtils.declareLazy({
   PERMISSION_L10N: "resource://gre/modules/ExtensionPermissionMessages.sys.mjs",
   permissionToL10nId:
     "resource://gre/modules/ExtensionPermissionMessages.sys.mjs",
+  GuardSets: "resource://gre/modules/ExtensionPermissions.sys.mjs",
   QuarantinedDomains: "resource://gre/modules/ExtensionPermissions.sys.mjs",
 
   resourceProtocol: () =>
@@ -215,7 +216,7 @@ const PERMS_NOT_IN_MV2 = new Set([
 ]);
 
 // Message included in warnings and errors related to privileged permissions and
-// privileged manifest properties. Provides a link to the firefox-source-docs.mozilla.org
+// privileged manifest properties. Provides a link to the https://source.firefox.dev/docs/
 // section related to developing and sign Privileged Add-ons.
 const PRIVILEGED_ADDONS_DEVDOCS_MESSAGE =
   "See https://mzl.la/3NS9KJd for more details about how to develop a privileged add-on.";
@@ -1700,8 +1701,14 @@ export class ExtensionData {
     return normalized.value;
   }
 
+  // GeneratedWidgetExtension overrides this to normalize the manifest
+  // as manifest.GeneratedWidgetManifest.
+  get manifestSchemaType() {
+    return manifestTypes.get(this.type);
+  }
+
   async _getNormalizedManifest(locale) {
-    let manifestType = manifestTypes.get(this.type);
+    let manifestType = this.manifestSchemaType;
 
     let context = {
       url: this.baseURI && this.baseURI.spec,
@@ -3478,6 +3485,9 @@ export class Extension extends ExtensionData {
       delete addonData.cleanupFile;
     }
 
+    // GeneratedWidgetExtension sets this to keep its manifest data out of the
+    // webext.sc.lz4 startup cache.
+    this.dontCacheManifestData = false;
     if (addonData.TEST_NO_ADDON_MANAGER) {
       this.dontSaveStartupData = true;
     }
@@ -3749,7 +3759,7 @@ export class Extension extends ExtensionData {
   }
 
   get manifestCacheKey() {
-    return [this.id, this.version, Services.locale.appLocaleAsBCP47];
+    return [this.id, this.version, Services.locale.appLocale];
   }
 
   saveStartupData() {
@@ -3761,12 +3771,18 @@ export class Extension extends ExtensionData {
 
   async parseManifest() {
     await this.startupClearCachePromise;
+    if (this.dontCacheManifestData) {
+      return super.parseManifest();
+    }
     return StartupCache.manifests.get(this.manifestCacheKey, () =>
       super.parseManifest()
     );
   }
 
   async cachePermissions() {
+    if (this.dontCacheManifestData) {
+      return;
+    }
     let manifestData = await this.parseManifest();
 
     manifestData.originPermissions = this.allowedOrigins.patterns.map(
@@ -3829,6 +3845,10 @@ export class Extension extends ExtensionData {
     return this.policy.privateBrowsingAllowed;
   }
 
+  get ownGuards() {
+    return lazy.GuardSets.getOwn(this);
+  }
+
   canAccessWindow(window) {
     return this.policy.canAccessWindow(window);
   }
@@ -3880,6 +3900,7 @@ export class Extension extends ExtensionData {
       ignoreQuarantine: this.ignoreQuarantine,
       hasRecommendedState: this.hasRecommendedState,
       temporarilyInstalled: this.temporarilyInstalled,
+      ownGuards: this.ownGuards,
     };
   }
 
@@ -4035,7 +4056,7 @@ export class Extension extends ExtensionData {
       let locales = await this.promiseLocales();
 
       let matches = Services.locale.negotiateLanguages(
-        Services.locale.appLocalesAsBCP47,
+        Services.locale.appLocales,
         Array.from(locales.keys()),
         this.defaultLocale
       );

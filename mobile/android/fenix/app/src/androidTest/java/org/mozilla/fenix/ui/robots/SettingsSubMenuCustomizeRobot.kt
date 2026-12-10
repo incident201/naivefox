@@ -2,8 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-@file:Suppress("TooManyFunctions")
-
 package org.mozilla.fenix.ui.robots
 
 import android.os.Build
@@ -26,13 +24,17 @@ import androidx.test.espresso.matcher.ViewMatchers
 import androidx.test.espresso.matcher.ViewMatchers.hasDescendant
 import androidx.test.espresso.matcher.ViewMatchers.hasSibling
 import androidx.test.espresso.matcher.ViewMatchers.isChecked
+import androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA
 import androidx.test.espresso.matcher.ViewMatchers.isNotChecked
 import androidx.test.espresso.matcher.ViewMatchers.withClassName
 import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.matcher.ViewMatchers.withTagValue
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
 import org.hamcrest.CoreMatchers.allOf
+import org.hamcrest.CoreMatchers.anyOf
+import org.hamcrest.CoreMatchers.equalTo
 import org.hamcrest.Matchers.endsWith
 import org.mozilla.fenix.R
 import org.mozilla.fenix.helpers.Constants.LISTS_MAXSWIPES
@@ -57,6 +59,9 @@ class SettingsSubMenuCustomizeRobot {
         Log.i(TAG, "verifyThemes: Trying to verify that the \"Dark\" mode option is visible")
         darkModeToggle().check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
         Log.i(TAG, "verifyThemes: Verified that the \"Dark\" mode option is visible")
+        Log.i(TAG, "verifyThemes: Trying to verify that the \"Darkest\" mode option is visible")
+        darkestModeToggle().check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
+        Log.i(TAG, "verifyThemes: Verified that the \"Darkest\" mode option is visible")
         Log.i(TAG, "verifyThemes: Trying to verify that the \"Follow device theme\" option is visible")
         deviceModeToggle().check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
         Log.i(TAG, "verifyThemes: Verified that the \"Follow device theme\" option is visible")
@@ -91,8 +96,22 @@ class SettingsSubMenuCustomizeRobot {
             TAG,
             "verifyAddressBarPositionPreference: Trying to verify that the $selectedPosition toolbar option is checked",
         )
-        onView(withText(selectedPosition)).check(matches(hasSibling(allOf(withId(R.id.radio_button), isChecked()))))
+        addressBarPositionOption(selectedPosition)
+            .check(matches(hasSibling(allOf(withId(R.id.radio_button), isChecked()))))
         Log.i(TAG, "verifyAddressBarPositionPreference: Verified that the $selectedPosition toolbar option is checked")
+    }
+
+    fun verifyHomepageSearchPositionPreference(selectedPosition: String) {
+        Log.i(
+            TAG,
+            "verifyHomepageSearchPositionPreference: Trying to verify the $selectedPosition option is checked",
+        )
+        homepageSearchPositionOption(selectedPosition)
+            .check(matches(hasSibling(allOf(withId(R.id.radio_button), isChecked()))))
+        Log.i(
+            TAG,
+            "verifyHomepageSearchPositionPreference: Verified the $selectedPosition option is checked",
+        )
     }
 
     fun clickSwipeToolbarToSwitchTabToggle() {
@@ -538,9 +557,41 @@ class SettingsSubMenuCustomizeRobot {
 
 private fun darkModeToggle() = onView(withText("Dark"))
 
+private fun darkestModeToggle() = onView(withText(getStringResource(R.string.preference_oled_theme)))
+
 private fun lightModeToggle() = onView(withText("Light"))
 
-private fun topToolbarToggle() = onView(withText("Top"))
+private fun topToolbarToggle() = addressBarPositionOption(getStringResource(R.string.preference_top_toolbar))
+
+private fun addressBarPositionOption(position: String) =
+    onView(
+        allOf(
+            withText(position),
+            isDescendantOfA(
+                withTagValue(
+                    anyOf(
+                        equalTo(getStringResource(R.string.pref_key_toolbar_top)),
+                        equalTo(getStringResource(R.string.pref_key_toolbar_bottom)),
+                    )
+                )
+            ),
+        )
+    )
+
+private fun homepageSearchPositionOption(position: String) =
+    onView(
+        allOf(
+            withText(position),
+            isDescendantOfA(
+                withTagValue(
+                    anyOf(
+                        equalTo(getStringResource(R.string.pref_key_homepage_search_location_top)),
+                        equalTo(getStringResource(R.string.pref_key_enable_homepage_searchbar2)),
+                    )
+                )
+            ),
+        )
+    )
 
 private fun bottomToolbarToggle() = onView(withText("Bottom"))
 

@@ -121,15 +121,6 @@
       return this.querySelector(".ac-url-text");
     }
 
-    get _stringBundle() {
-      if (!this.__stringBundle) {
-        this.__stringBundle = Services.strings.createBundle(
-          "chrome://global/locale/autocomplete.properties"
-        );
-      }
-      return this.__stringBundle;
-    }
-
     get boundaryCutoff() {
       if (!this._boundaryCutoff) {
         this._boundaryCutoff = Services.prefs.getIntPref(
@@ -834,15 +825,11 @@
 
     _adjustAcItem() {
       super._adjustAcItem();
+      const { l10n } = JSON.parse(this.getAttribute("ac-comment"));
       document.l10n.setAttributes(
         this.querySelector(".labels-wrapper"),
-        `autocomplete-import-logins-${this.getAttribute("ac-value")}`,
-        {
-          host: JSON.parse(this.getAttribute("ac-comment")).hostname.replace(
-            /^www\./,
-            ""
-          ),
-        }
+        l10n.id,
+        l10n.args
       );
     }
   }

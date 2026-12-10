@@ -36,15 +36,15 @@ using js::jit::CheckUnsafeCallWithABI;
 using js::jit::CodeLocationLabel;
 using js::jit::FloatRegister;
 using js::jit::FloatRegisterSet;
-using js::jit::GeneralRegisterBackwardIterator;
-using js::jit::GeneralRegisterForwardIterator;
 using js::jit::GeneralRegisterSet;
 using js::jit::Imm32;
 using js::jit::ImmPtr;
 using js::jit::ImmWord;
 using js::jit::JitCode;
 using js::jit::Linker;
+using js::jit::LiveFloatRegisterSet;
 using js::jit::LiveGeneralRegisterSet;
+using js::jit::LiveRegisterSet;
 using js::jit::Register;
 using js::jit::Registers;
 using js::jit::SimdConstant;
@@ -79,7 +79,11 @@ SMRegExpMacroAssembler::SMRegExpMacroAssembler(JSContext* cx,
     // Not enough registers on x86.
     backtrack_stack_limit_ = regs.takeAny();
   }
-  savedRegisters_ = js::jit::SavedNonVolatileRegisters(regs);
+  savedRegisters_ = LiveRegisterSet(js::jit::SavedNonVolatileRegisters(regs),
+                                    LiveFloatRegisterSet());
+#ifdef JS_USE_CONTEXT_REGISTER
+  savedRegisters_.add(js::jit::ContextReg);
+#endif
 
   masm_.indirectTarget(js::jit::TargetKind::Call);
   masm_.jump(&entry_label_);  // We'll generate the entry code later
@@ -428,6 +432,7 @@ void SMRegExpMacroAssembler::EmitSkipUntilBitInTableSimd(
   FloatRegister inputVec = floatRegs.takeAny().asSimd128();
   FloatRegister loNibbles = floatRegs.takeAny().asSimd128();
   FloatRegister bitmask = floatRegs.takeAny().asSimd128();
+  noteSIMDUsage();
 
   // Hoist constants outside the loop.
   // nibbleTable: 16-byte Boyer-Moore nibble table from regexp data.
@@ -767,6 +772,16 @@ void SMRegExpMacroAssembler::CheckPosition(int cp_offset,
                     ImmWord(-cp_offset * char_size()),
                     LabelOrBacktrack(on_outside_input));
   } else {
+    // cp_offset is negative. We need to fail if:
+    //
+    //   current_position_ + cp_offset * char_size() < inputStart()
+    //
+    // On 32-bit platforms this addition can underflow for large strings, so we
+    // rearrange the comparison to:
+    //
+    //   current_position_ < inputStart() - cp_offset * char_size()
+    //
+    // Note that inputStart() is <= 0.
     masm_.loadPtr(inputStart(), temp0_);
     masm_.subPtr(Imm32(cp_offset * char_size()), temp0_);
     masm_.branchPtr(Assembler::LessThan, current_position_, temp0_,
@@ -1190,10 +1205,12 @@ void SMRegExpMacroAssembler::createStackFrame() {
   masm_.moveStackPtrTo(js::jit::FramePointer);
 
   // Push non-volatile registers which might be modified by jitcode.
-  for (GeneralRegisterForwardIterator iter(savedRegisters_); iter.more();
-       ++iter) {
-    masm_.Push(*iter);
-  }
+  masm_.PushRegsInMask(savedRegisters_);
+
+#ifdef JS_USE_CONTEXT_REGISTER
+  // C++ calls this code directly.
+  masm_.movePtr(ImmPtr(cx_), js::jit::ContextReg);
+#endif
 
   // The pointer to InputOutputData is passed as the first argument.
   // On x86 we have to load it off the stack into temp0_.
@@ -1211,28 +1228,25 @@ void SMRegExpMacroAssembler::createStackFrame() {
   size_t frameBytes = sizeof(FrameData) + num_registers_ * sizeof(void*);
   frameSize_ = js::jit::StackDecrementForCall(js::jit::ABIStackAlignment,
                                               masm_.framePushed(), frameBytes);
-  masm_.reserveStack(frameSize_);
-  masm_.checkStackAlignment();
 
   // Check if we have space on the stack. Use the *NoInterrupt stack limit to
   // avoid failing repeatedly when the regex code is called from Ion JIT code.
   // (See bug 1208819)
-  js::jit::Label stack_ok;
-  AbsoluteAddress limit_addr(cx_->addressOfJitStackLimitNoInterrupt());
-  masm_.branchStackPtrRhs(Assembler::Below, limit_addr, &stack_ok);
-
-  masm_.loadJSContext(temp0_);
-  masm_.store8(Imm32(1),
-               Address(temp0_, JSContext::offsetOfHasDelayedOverRecursed()));
-
-  // There is not enough space on the stack. Exit with an exception.
-  // We haven't initialized our stack frame yet, so we must jump to
-  // a special label that won't try to update the RegExp::Stack.
-  masm_.movePtr(ImmWord(int32_t(js::RegExpRunStatus::Error)),
-                js::jit::ReturnReg);
-  masm_.jump(&exit_overrecursed_label_);
-
-  masm_.bind(&stack_ok);
+  auto limit_addr =
+      masm_.contextField(JSContext::offsetOfJitStackLimitNoInterrupt());
+  if (!needsUnderflowCheck()) {
+    masm_.reserveStack(frameSize_);
+    overrecursedFramePushed_ = masm_.framePushed();
+    masm_.branchStackPtrRhs(Assembler::AboveOrEqual, limit_addr,
+                            &overrecursed_label_);
+  } else {
+    masm_.loadPtr(limit_addr, temp1_);
+    masm_.addPtr(Imm32(frameSize_), temp1_);
+    overrecursedFramePushed_ = masm_.framePushed();
+    masm_.branchStackPtr(Assembler::BelowOrEqual, temp1_, &overrecursed_label_);
+    masm_.reserveStack(frameSize_);
+  }
+  masm_.checkStackAlignment();
 }
 
 void SMRegExpMacroAssembler::initFrameAndRegs() {
@@ -1423,15 +1437,13 @@ void SMRegExpMacroAssembler::exitHandler() {
       backtrack_stack_pointer_,
       AbsoluteAddress(ExternalReference::RegexpStackPointer(isolate())));
 
-  masm_.bind(&exit_overrecursed_label_);
-
   masm_.freeStack(frameSize_);
 
+  js::jit::Label exit_overrecursed;
+  masm_.bind(&exit_overrecursed);
+
   // Restore registers which were saved on entry
-  for (GeneralRegisterBackwardIterator iter(savedRegisters_); iter.more();
-       ++iter) {
-    masm_.Pop(*iter);
-  }
+  masm_.PopRegsInMask(savedRegisters_);
 
   masm_.Pop(js::jit::FramePointer);
 
@@ -1460,6 +1472,23 @@ void SMRegExpMacroAssembler::exitHandler() {
     masm_.movePtr(ImmWord(int32_t(js::RegExpRunStatus::Error)), temp0_);
     masm_.jump(&exit_label_);
   }
+
+  if (overrecursed_label_.used()) {
+    masm_.bind(&overrecursed_label_);
+    masm_.setFramePushed(overrecursedFramePushed_);
+    // If we don't need an underflow check, we allocate the stack
+    // frame before checking, so we have to free it here.
+    if (!needsUnderflowCheck()) {
+      masm_.freeStack(frameSize_);
+    }
+    // There isn't enough space on the stack. Exit with an exception.
+    masm_.loadJSContext(temp0_);
+    masm_.store8(Imm32(1),
+                 Address(temp0_, JSContext::offsetOfHasDelayedOverRecursed()));
+    masm_.movePtr(ImmWord(int32_t(js::RegExpRunStatus::Error)),
+                  js::jit::ReturnReg);
+    masm_.jump(&exit_overrecursed);
+  }
 }
 
 void SMRegExpMacroAssembler::backtrackHandler() {
@@ -1476,9 +1505,10 @@ void SMRegExpMacroAssembler::backtrackHandler() {
 #endif
   // Check for an interrupt. We may have to restart from the beginning if we
   // are interrupted, so we only check for urgent interrupts.
-  masm_.branchTest32(
-      Assembler::NonZero, AbsoluteAddress(cx_->addressOfInterruptBits()),
-      Imm32(uint32_t(js::InterruptReason::CallbackUrgent)), &interrupt);
+  masm_.branchTest32(Assembler::NonZero,
+                     masm_.contextField(JSContext::offsetOfInterruptBits()),
+                     Imm32(uint32_t(js::InterruptReason::CallbackUrgent)),
+                     &interrupt);
 
   // Pop code offset from backtrack stack, add to code base address, and jump to
   // location.

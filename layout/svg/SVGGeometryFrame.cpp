@@ -9,6 +9,7 @@
 #include "SVGAnimatedTransformList.h"
 #include "SVGGradientFrame.h"
 #include "SVGMarkerFrame.h"
+#include "WrPathRecorder.h"
 #include "gfx2DGlue.h"
 #include "gfxContext.h"
 #include "gfxPlatform.h"
@@ -20,7 +21,6 @@
 #include "mozilla/SVGObserverUtils.h"
 #include "mozilla/SVGUtils.h"
 #include "mozilla/StaticPrefs_gfx.h"
-#include "mozilla/StaticPrefs_svg.h"
 #include "mozilla/dom/SVGGeometryElement.h"
 #include "mozilla/dom/SVGGraphicsElement.h"
 #include "mozilla/gfx/2D.h"
@@ -222,8 +222,7 @@ nsIFrame* SVGGeometryFrame::GetFrameForPoint(const gfxPoint& aPoint) {
   SVGGeometryElement* content = static_cast<SVGGeometryElement*>(GetContent());
 
   // Using ScreenReferenceDrawTarget() opens us to Moz2D backend specific hit-
-  // testing bugs. Maybe we should use a BackendType::CAIRO DT for hit-testing
-  // so that we get more consistent/backwards compatible results?
+  // testing bugs.
   RefPtr<DrawTarget> drawTarget =
       gfxPlatform::GetPlatform()->ScreenReferenceDrawTarget();
   RefPtr<Path> path = content->GetOrBuildPath(drawTarget, fillRule);
@@ -457,8 +456,7 @@ SVGBBox SVGGeometryFrame::GetBBoxContribution(const Matrix& aToBBoxUserspace,
       //   stroke bounds that it will return will be empty.
 
       Maybe<Rect> strokeBBoxExtents;
-      if (!aFlags.contains(SVGBBoxFlag::EstimateStrokeBounds) &&
-          StaticPrefs::svg_Moz2D_strokeBounds_enabled()) {
+      if (!aFlags.contains(SVGBBoxFlag::EstimateStrokeBounds)) {
         if (userToOuterSVG) {
           Matrix m = ToMatrix(*userToOuterSVG);
           Matrix outerSVGToBBox = aToBBoxUserspace * m.Inverse();
@@ -693,6 +691,58 @@ bool SVGGeometryFrame::IsInvisible() const {
   return true;
 }
 
+static wr::StrokeStyle ToWrStrokeStyle(
+    const SVGContentUtils::AutoStrokeOptions& aOptions, float aScale) {
+  wr::StrokeStyle style;
+  style.width = aOptions.mLineWidth * aScale;
+  style.miter_limit = aOptions.mMiterLimit;
+  switch (aOptions.mLineCap) {
+    case CapStyle::BUTT:
+      style.line_cap = wr::LineCap::Butt;
+      break;
+    case CapStyle::ROUND:
+      style.line_cap = wr::LineCap::Round;
+      break;
+    case CapStyle::SQUARE:
+      style.line_cap = wr::LineCap::Square;
+      break;
+  }
+  switch (aOptions.mLineJoin) {
+    case JoinStyle::BEVEL:
+      style.line_join = wr::LineJoin::Bevel;
+      break;
+    case JoinStyle::ROUND:
+      style.line_join = wr::LineJoin::Round;
+      break;
+    case JoinStyle::MITER:
+      style.line_join = wr::LineJoin::MiterClip;
+      break;
+    case JoinStyle::MITER_OR_BEVEL:
+      style.line_join = wr::LineJoin::Miter;
+      break;
+  }
+  return style;
+}
+
+// Pushes the stroke of the path recorded in aRecorder as a rect clipped by a
+// WebRender stroke clip. aStyle is in the space of the recorded points.
+static void PushPathStroke(wr::DisplayListBuilder& aBuilder,
+                           WrPathRecorder& aRecorder,
+                           const wr::StrokeStyle& aStyle, bool aBackfaceVisible,
+                           const wr::ColorF& aColor) {
+  Maybe<WrPathRecorder::StrokeClip> clip =
+      aRecorder.DefineStrokeClip(aBuilder, aStyle);
+  if (!clip) {
+    return;
+  }
+
+  wr::WrClipChainId clipChain = aBuilder.DefineClipChain(
+      {&clip->mClipId, 1}, aBuilder.CurrentClipChainIdIfNotRoot());
+  wr::SpaceAndClipChainHelper clipHelper(aBuilder, clipChain);
+  aBuilder.PushRect(clip->mRect, clip->mRect, aBackfaceVisible, false, false,
+                    aColor);
+}
+
 // Whether aMatrix maps a rect to a parallelogram that is not a rectangle.
 static bool HasSkew(const Matrix& aMatrix) {
   // The images of the x and y axes are not orthogonal.
@@ -715,34 +765,11 @@ WebRenderCommandsResult SVGGeometryFrame::CreateWebRenderCommands(
   SVGGeometryElement::SimpleShape shape;
   element->GetAsSimpleShape(&shape);
 
-  if (!shape.IsRoundedRect()) {
-    return Err("shape is not a rect or an ellipse");
-  }
-
   // Rounded corners and borders are rendered by WebRender from axis aligned
   // cached images; under a rotation or a skew their edges come out blurry, so
   // only plain rect fills are drawn in that case.
   const Matrix transform = aTransform * aSc.GetInheritedTransform();
   const bool axisAligned = !transform.HasNonAxisAlignedTransform();
-
-  // WebRender anti-aliases each edge separately, which bleeds past the acute
-  // corners that a skew gives to a rect.
-  if (!axisAligned && HasSkew(transform)) {
-    return Err("shape under a skew");
-  }
-
-  if (!shape.IsRect()) {
-    if (!StaticPrefs::gfx_webrender_svg_shapes_ellipses()) {
-      return Err("shape is not a simple rect");
-    }
-    // WebRender always anti-aliases rounded corners.
-    if (HasCrispEdges()) {
-      return Err("rounded shape with shape-rendering: crispEdges");
-    }
-    if (!axisAligned) {
-      return Err("rounded shape under a rotation or skew");
-    }
-  }
 
   const nsStyleSVG* style = StyleSVG();
   MOZ_ASSERT(style);
@@ -750,7 +777,92 @@ WebRenderCommandsResult SVGGeometryFrame::CreateWebRenderCommands(
   SVGContextPaint* contextPaint =
       SVGContextPaint::GetContextPaint(GetContent());
 
-  const bool hasFill = !style->mFill.kind.IsNone();
+  // Why the shape can't be drawn with WebRender rects, rounded rects and
+  // borders, or nullptr if it can.
+  auto simpleShapeError = [&]() -> const char* {
+    if (!shape.IsRoundedRect()) {
+      return "shape is not a rect or an ellipse";
+    }
+    // WebRender anti-aliases each edge separately, which bleeds past the
+    // acute corners that a skew gives to a rect.
+    if (!axisAligned && HasSkew(transform)) {
+      return "shape under a skew";
+    }
+    if (!shape.IsRect()) {
+      if (!StaticPrefs::gfx_webrender_svg_shapes_ellipses()) {
+        return "shape is not a simple rect";
+      }
+      // WebRender always anti-aliases rounded corners.
+      if (HasCrispEdges()) {
+        return "rounded shape with shape-rendering: crispEdges";
+      }
+      if (!axisAligned) {
+        return "rounded shape under a rotation or skew";
+      }
+    }
+    return nullptr;
+  };
+
+  // Other shapes are filled through a WebRender path clip, and stroked
+  // through a WebRender stroke clip. Circles, ellipses and rounded rects are
+  // only drawn by WebRender if gfx.webrender.svg-shapes.ellipses is enabled.
+  const char* shapeError = simpleShapeError();
+  const bool usePath = shapeError != nullptr;
+
+  // A line has no inside to fill.
+  const bool hasFill =
+      !style->mFill.kind.IsNone() && !(usePath && shape.IsLine());
+  const bool hasStroke = SVGUtils::HasStroke(this, contextPaint);
+
+  // Stroke parameters, resolved up front so that the dry run rejects the same
+  // shapes as the real run.
+  SVGContentUtils::AutoStrokeOptions strokeOptions;
+  if (hasStroke) {
+    SVGContentUtils::GetStrokeOptions(&strokeOptions, element, Style(),
+                                      contextPaint);
+  }
+
+  if (usePath) {
+    const bool roundedShape = shape.IsRoundedRect() && !shape.IsRect();
+    if ((!hasFill && !hasStroke) || !SVGUtils::UseWebRenderPaths() ||
+        (roundedShape && !StaticPrefs::gfx_webrender_svg_shapes_ellipses())) {
+      return Err(shapeError);
+    }
+    // WebRender path and stroke clips are always anti-aliased.
+    if (HasCrispEdges()) {
+      return Err("path with shape-rendering: crispEdges");
+    }
+    if (hasFill) {
+      // WebRender fills a path with a solid color directly in the destination
+      // when the path is only scaled and translated. Other fills go through a
+      // mask.
+      const bool solidFastPath = style->mFill.kind.IsColor() && axisAligned;
+      if (solidFastPath ? !StaticPrefs::gfx_webrender_svg_path_solid()
+                        : !StaticPrefs::gfx_webrender_svg_path()) {
+        return Err(shapeError);
+      }
+    }
+    if (hasStroke) {
+      if (!StaticPrefs::gfx_webrender_path_stroke()) {
+        return Err(shapeError);
+      }
+      // Stroke clips don't render rounded shapes closely enough to CSS
+      // borders, which tests compare them against.
+      if (roundedShape) {
+        return Err("stroke of a rounded shape");
+      }
+      if (!style->mStroke.kind.IsColor()) {
+        return Err("path stroke is not a plain color");
+      }
+      if (SVGUtils::GetNonScalingStrokeTransform(this)) {
+        return Err("vector-effect: non-scaling-stroke is not supported");
+      }
+      if (strokeOptions.mDashPattern) {
+        return Err("dashed strokes are not supported");
+      }
+    }
+  }
+
   SVGGradientFrame* fillGradient = nullptr;
   if (hasFill && !style->mFill.kind.IsColor()) {
     if (!StaticPrefs::gfx_webrender_svg_shapes_gradients() ||
@@ -764,11 +876,9 @@ WebRenderCommandsResult SVGGeometryFrame::CreateWebRenderCommands(
     }
   }
 
-  // Stroke parameters, resolved up front so that the dry run rejects the same
-  // shapes as the real run.
-  const bool hasStroke = SVGUtils::HasStroke(this, contextPaint);
-  SVGContentUtils::AutoStrokeOptions strokeOptions;
-  if (hasStroke) {
+  // Strokes of the other shapes are drawn as WebRender borders, rects and
+  // rounded rects.
+  if (hasStroke && !usePath) {
     if (!StaticPrefs::gfx_webrender_svg_shapes_strokes()) {
       return Err("stroke is not supported");
     }
@@ -781,8 +891,6 @@ WebRenderCommandsResult SVGGeometryFrame::CreateWebRenderCommands(
     if (SVGUtils::GetNonScalingStrokeTransform(this)) {
       return Err("vector-effect: non-scaling-stroke is not supported");
     }
-    SVGContentUtils::GetStrokeOptions(&strokeOptions, element, Style(),
-                                      contextPaint);
     if (strokeOptions.mDashPattern) {
       return Err("dashed strokes are not supported");
     }
@@ -800,13 +908,9 @@ WebRenderCommandsResult SVGGeometryFrame::CreateWebRenderCommands(
       // WebRender borders are always anti-aliased.
       return Err("stroke with shape-rendering: crispEdges is not supported");
     }
-  } else if (shape.IsLine()) {
-    // A line without a stroke draws nothing, but the item is still kept in
-    // the blob to keep this code simple.
-    return Err("line without a stroke");
   }
 
-  if (shape.IsLine()) {
+  if (shape.IsLine() && !usePath) {
     CSSPoint p1 = shape.Point1();
     CSSPoint p2 = shape.Point2();
     if (p1.x != p2.x && p1.y != p2.y) {
@@ -856,10 +960,46 @@ WebRenderCommandsResult SVGGeometryFrame::CreateWebRenderCommands(
   const bool backfaceVisible = !aItem->BackfaceIsHidden();
   const bool antialias = ShouldAntiAlias();
 
+  // Records the path in user space, mapped to device space relative to the
+  // reference frame. The fill and the stroke each record it, since defining a
+  // clip moves the recorded points.
+  auto recordPath = [&]() {
+    RefPtr<WrPathRecorder> recorder = MakeRefPtr<WrPathRecorder>();
+    RefPtr<Path> unused = element->BuildPath(recorder);
+    unused = recorder->Finish();
+    recorder->Transform(Matrix::Scaling(cssToDev.scale, cssToDev.scale)
+                            .PostTranslate(offset.x, offset.y));
+    return recorder;
+  };
+
+  // A path is filled by a rect covering it, clipped by a path clip. The clip
+  // only applies to the fill.
+  wr::LayoutRect pathRect{};
+  Maybe<wr::WrClipChainId> pathFillClipChain;
+  if (usePath && hasFill) {
+    RefPtr<WrPathRecorder> recorder = recordPath();
+    if (!recorder->IsEmptyOrNonFinite()) {
+      pathRect = recorder->ClipRect();
+      wr::WrClipId clipId = recorder->DefineClip(
+          aBuilder, style->mFillRule == StyleFillRule::Nonzero
+                        ? wr::FillRule::Nonzero
+                        : wr::FillRule::Evenodd);
+      pathFillClipChain = Some(aBuilder.DefineClipChain(
+          {&clipId, 1}, aBuilder.CurrentClipChainIdIfNotRoot()));
+    }
+  }
+
   // Fills the shape with a solid color. A rounded shape is a rect with a
   // rounded rect clip, whose curve and edges the clip already anti-aliases, so
-  // only the rect case carries the anti-aliasing flag.
+  // only the rect case carries the anti-aliasing flag. Likewise, a path is a
+  // rect with a path clip.
   auto pushSolidFill = [&](wr::ColorF aColor) {
+    if (usePath) {
+      wr::SpaceAndClipChainHelper clipHelper(aBuilder, *pathFillClipChain);
+      aBuilder.PushRect(pathRect, pathRect, backfaceVisible, false, false,
+                        aColor);
+      return;
+    }
     wr::LayoutRect wrRect = toDevice(shape.AsRect());
     if (shape.IsRect()) {
       aBuilder.PushRect(wrRect, wrRect, backfaceVisible, antialias, false,
@@ -874,9 +1014,11 @@ WebRenderCommandsResult SVGGeometryFrame::CreateWebRenderCommands(
   // Fills the shape with a gradient. Rounded shapes clip the gradient with a
   // rounded rect clip.
   auto pushGradientFill = [&](const SVGGradientFrame::WebRenderGradient& aG) {
-    wr::LayoutRect wrRect = toDevice(shape.AsRect());
+    wr::LayoutRect wrRect = usePath ? pathRect : toDevice(shape.AsRect());
     Maybe<wr::SpaceAndClipChainHelper> clipHelper;
-    if (!shape.IsRect()) {
+    if (usePath) {
+      clipHelper.emplace(aBuilder, *pathFillClipChain);
+    } else if (!shape.IsRect()) {
       wr::ComplexClipRegion region;
       region.rect = wrRect;
       region.radii = wr::EmptyBorderRadius();
@@ -894,9 +1036,9 @@ WebRenderCommandsResult SVGGeometryFrame::CreateWebRenderCommands(
     }
 
     // WebRender gradient points are relative to the item's origin.
-    CSSPoint origin = shape.AsRect().TopLeft();
+    const LayoutDevicePoint itemOrigin(wrRect.min.x, wrRect.min.y);
     auto toItemVector = [&](const CSSPoint& aPoint) {
-      return wr::ToLayoutVector2D((aPoint - origin) * cssToDev);
+      return wr::ToLayoutVector2D(aPoint * cssToDev + offset - itemOrigin);
     };
     wr::LayoutSize tileSize{wrRect.width(), wrRect.height()};
     wr::LayoutSize tileSpacing{0.0f, 0.0f};
@@ -917,7 +1059,8 @@ WebRenderCommandsResult SVGGeometryFrame::CreateWebRenderCommands(
   };
 
   auto paintFill = [&]() {
-    if (!hasFill) {
+    // An empty path has nothing to fill.
+    if (!hasFill || (usePath && !pathFillClipChain)) {
       return;
     }
     float fillOpacity = SVGUtils::GetOpacity(style->mFillOpacity, contextPaint);
@@ -958,6 +1101,13 @@ WebRenderCommandsResult SVGGeometryFrame::CreateWebRenderCommands(
         ToDeviceColor(style->mStroke.kind.AsColor().CalcColor(this)));
     color.a *= elemOpacity * strokeOpacity;
     if (color.a <= 0.0f) {
+      return;
+    }
+
+    if (usePath) {
+      PushPathStroke(aBuilder, *recordPath(),
+                     ToWrStrokeStyle(strokeOptions, cssToDev.scale),
+                     backfaceVisible, color);
       return;
     }
 

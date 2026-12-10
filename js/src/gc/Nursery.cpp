@@ -21,6 +21,7 @@
 #include "gc/GCParallelTask.h"
 #include "gc/Memory.h"
 #include "gc/PublicIterators.h"
+#include "gc/Scheduling.h"
 #include "gc/Tenuring.h"
 #include "jit/JitFrames.h"
 #include "jit/JitZone.h"
@@ -283,6 +284,11 @@ void js::NurseryDecommitTask::run(AutoLockHelperThreadState& lock) {
   }
 }
 
+#ifdef JS_CONTIGUOUS_NURSERY
+// The number of nurseries that are currently live in the process.
+static mozilla::Atomic<size_t> LiveNurseryCount;
+#endif
+
 js::Nursery::Nursery(GCRuntime* gc)
     : toSpace(ChunkKind::NurseryToSpace),
       fromSpace(ChunkKind::NurseryFromSpace),
@@ -310,6 +316,9 @@ js::Nursery::Nursery(GCRuntime* gc)
   if (env && *env) {
     canAllocateBigInts_ = (*env == '1');
   }
+#ifdef JS_CONTIGUOUS_NURSERY
+  activeNurseriesAtConstructionTime_ = LiveNurseryCount++;
+#endif
 }
 
 static void PrintAndExit(const char* message) {
@@ -347,7 +356,7 @@ static void ReadReportPretenureEnv(const char* name, const char* helpMessage,
   }
 }
 
-bool js::Nursery::init(AutoLockGCBgAlloc& lock) {
+bool js::Nursery::init() {
   ReadProfileEnv("JS_GC_PROFILE_NURSERY",
                  "Report minor GCs taking at least N microseconds.\n",
                  &enableProfiling_, &profileWorkers_, &profileThreshold_);
@@ -398,17 +407,17 @@ bool js::Nursery::init(AutoLockGCBgAlloc& lock) {
     return false;
   }
 
-  if (!gc->storeBuffer().enable()) {
-    return false;
-  }
-
-  return initFirstChunk(lock);
+  return gc->storeBuffer().init();
 }
 
 js::Nursery::~Nursery() {
   disable();
 #ifdef JS_CONTIGUOUS_NURSERY
-  UnmapPages(region_);
+  if (!region_.isEmpty()) {
+    UnmapPages(region_);
+    region_ = ChunkRegion();
+  }
+  LiveNurseryCount--;
 #endif
 }
 
@@ -422,24 +431,15 @@ void js::Nursery::enable() {
   MOZ_ASSERT(isEmpty());
   MOZ_ASSERT(!gc->isVerifyPreBarriersEnabled());
 
-  {
-    AutoLockGCBgAlloc lock(gc);
-    if (!initFirstChunk(lock)) {
-      // If we fail to allocate memory, the nursery will not be enabled.
-      return;
-    }
+  if (!initFirstChunk()) {
+    return;
   }
 
-#ifdef JS_GC_ZEAL
-  if (gc->hasZealMode(ZealMode::GenerationalGC)) {
-    enterZealMode();
-  }
-#endif
+  maybeEnterZealMode();
 
   updateAllZoneAllocFlags();
 
-  // This should always succeed after the first time it's called.
-  MOZ_ALWAYS_TRUE(gc->storeBuffer().enable());
+  gc->storeBuffer().enable();
 }
 
 static size_t SemispaceSizeFactor(bool semispaceEnabled) {
@@ -447,42 +447,77 @@ static size_t SemispaceSizeFactor(bool semispaceEnabled) {
 }
 
 #ifdef JS_CONTIGUOUS_NURSERY
+
+size_t js::Nursery::reservedBytesRequired() const {
+  size_t maxBytes = tunables().gcMaxNurseryBytes();
+  // With reservations of MaxNurseryBytesParam (128 MB or so), it only takes a
+  // few regions to exhaust a 32-bit address space. Allocate full-sized regions
+  // only for the first N nurseries, but then step down the size by 2 for the
+  // next 2N regions, by 4 for the next 4N, and so on. The value of N is higher
+  // on 64-bit because we have more room there.
+  size_t N = (sizeof(uintptr_t) == 8 && DecommitEnabled()) ? 64 : 1;
+  // Snapshotting the active nursery count at construction time gives a
+  // conservative upper bound on the total reservation size of all nurseries in
+  // a process. It also makes any run-time resizing of the nursery reservation
+  // depend only on the gcMaxNurseryBytes tunable (and whether semispace is on
+  // or off), and not the concurrently changing LiveNurseryCount.
+  size_t ordinal = activeNurseriesAtConstructionTime_ / N;
+  maxBytes >>= mozilla::FloorLog2(ordinal + 1);
+  size_t roundTo = ChunkSize * SemispaceSizeFactor(semispaceEnabled());
+  return RoundUp(maxBytes, roundTo);
+}
+
 bool js::Nursery::reserveContiguousNursery() {
-  size_t reservedBytes = MaxNurseryBytesParam;
-  if (region_.isEmpty()) {
+  size_t reservedBytes = reservedBytesRequired();
+  if (region_.size() != reservedBytes) {
+    if (!region_.isEmpty()) {
+      UnmapPages(region_);
+      region_ = ChunkRegion();
+    }
+
     auto commit = DecommitEnabled() ? Commit::No : Commit::Yes;
     void* pages =
         MapAlignedPages(reservedBytes, ChunkSize, StallAndRetry::Yes, commit);
     if (!pages) {
       return false;
     }
+
     MOZ_MAKE_MEM_NOACCESS(pages, reservedBytes);
     region_ = ChunkRegion(uintptr_t(pages), reservedBytes);
-  } else {
-    MOZ_ASSERT(region_.size() == reservedBytes);
   }
+
+  MOZ_ASSERT(region_.size() == reservedBytes);
   size_t spaceReservedBytes =
-      reservedBytes / SemispaceSizeFactor(semispaceEnabled());
+      region_.size() / SemispaceSizeFactor(semispaceEnabled());
   auto loRegion = ChunkRegion(region_.slice(0, spaceReservedBytes));
   auto hiRegion = ChunkRegion(region_.slice(spaceReservedBytes, reservedBytes));
   toSpace.initializeRegion(loRegion);
   fromSpace.initializeRegion(hiRegion);
   return true;
 }
+
+bool js::Nursery::maximumNurserySizeIncreased() const {
+  return isEnabled() && region_.size() < reservedBytesRequired();
+}
+
 #endif
+
+bool js::Nursery::initFirstChunk() {
+  AutoLockGCBgAlloc lock(gc);
+  return initFirstChunk(lock);
+}
 
 bool js::Nursery::initFirstChunk(AutoLockGCBgAlloc& lock) {
   MOZ_ASSERT(!isEnabled());
   MOZ_ASSERT(toSpace.maxChunkCount_ == 0);
   MOZ_ASSERT(fromSpace.maxChunkCount_ == 0);
 
-  setCapacity(minSpaceSize());
-
 #ifdef JS_CONTIGUOUS_NURSERY
   if (!reserveContiguousNursery()) {
     setCapacity(0);
     return false;
   }
+  setCapacity(minSpaceSize());
   if (!toSpace.grow(0, capacity())) {
     setCapacity(0);
     return false;
@@ -493,6 +528,7 @@ bool js::Nursery::initFirstChunk(AutoLockGCBgAlloc& lock) {
     return false;
   }
 #else
+  setCapacity(minSpaceSize());
   size_t nchunks = toSpace.maxChunkCount_ + fromSpace.maxChunkCount_;
   if (!decommitTask->reserveSpaceForChunks(nchunks) ||
       !allocateNextChunk(lock)) {
@@ -502,6 +538,7 @@ bool js::Nursery::initFirstChunk(AutoLockGCBgAlloc& lock) {
     return false;
   }
 #endif  // JS_CONTIGUOUS_NURSERY
+
   toSpace.moveToStartOfFirstChunk(this);
   if (semispaceEnabled_) {
     fromSpace.moveToStartOfFirstChunk(this);
@@ -569,6 +606,22 @@ void js::Nursery::disable() {
     return;
   }
 
+  freeNurserySpace();
+
+  gc->storeBuffer().disable();
+
+  if (gc->wasInitialized()) {
+    // This assumes there is an atoms zone.
+    updateAllZoneAllocFlags();
+  }
+
+  MOZ_ASSERT(!isEnabled());
+}
+
+void js::Nursery::freeNurserySpace() {
+  MOZ_ASSERT(isEnabled());
+  MOZ_ASSERT(isEmpty());
+
   // Wait for any background tasks.
   sweepTask->join();
   decommitTask->join();
@@ -595,13 +648,29 @@ void js::Nursery::disable() {
   MOZ_ASSERT(toSpace.isEmpty());
   MOZ_ASSERT(fromSpace.isEmpty());
 
-  gc->storeBuffer().disable();
-
-  if (gc->wasInitialized()) {
-    // This assumes there is an atoms zone.
-    updateAllZoneAllocFlags();
-  }
+  MOZ_ASSERT(!isEnabled());
 }
+
+#ifdef JS_CONTIGUOUS_NURSERY
+void js::Nursery::reallocateReservedRegion() {
+  MOZ_ASSERT(isEnabled());
+  MOZ_ASSERT(maximumNurserySizeIncreased());
+
+  freeNurserySpace();
+
+  if (!initFirstChunk()) {
+    // Allocation failed and the nursery is now disabled. Finish disabling it.
+    MOZ_ASSERT(!isEnabled());
+    gc->storeBuffer().disable();
+    updateAllZoneAllocFlags();
+    return;
+  }
+
+  maybeEnterZealMode();
+
+  gc->storeBuffer().updateSize();
+}
+#endif
 
 void js::Nursery::enableStrings() {
   MOZ_ASSERT(isEmpty());
@@ -734,13 +803,31 @@ static size_t AdjustSizeForSemispace(size_t size, bool semispaceEnabled) {
 }
 
 size_t js::Nursery::maxSpaceSize() const {
-  return AdjustSizeForSemispace(tunables().gcMaxNurseryBytes(),
-                                semispaceEnabled_);
+  size_t size = tunables().gcMaxNurseryBytes();
+#ifdef JS_CONTIGUOUS_NURSERY
+  if (!region_.isEmpty()) {
+    size = std::min(size, region_.size());
+  }
+#endif
+  return AdjustSizeForSemispace(size, semispaceEnabled_);
 }
 
 size_t js::Nursery::minSpaceSize() const {
-  return AdjustSizeForSemispace(tunables().gcMinNurseryBytes(),
-                                semispaceEnabled_);
+  size_t size = tunables().gcMinNurseryBytes();
+#ifdef JS_CONTIGUOUS_NURSERY
+  if (!region_.isEmpty()) {
+    size = std::min(size, region_.size());
+  }
+#endif
+  return AdjustSizeForSemispace(size, semispaceEnabled_);
+}
+
+void js::Nursery::maybeEnterZealMode() {
+#ifdef JS_GC_ZEAL
+  if (gc->hasZealMode(ZealMode::GenerationalGC)) {
+    enterZealMode();
+  }
+#endif
 }
 
 #ifdef JS_GC_ZEAL
@@ -1447,6 +1534,8 @@ void js::Nursery::collect(JS::GCOptions options, JS::GCReason reason) {
         InterruptReason::MinorGC);
   }
 
+  tenuredEverything = true;
+
   if (!isEnabled() || isEmpty()) {
     // Our barriers are not always exact, and there may be entries in the
     // storebuffer even when the nursery is disabled or empty. It's not safe
@@ -1479,7 +1568,6 @@ void js::Nursery::collect(JS::GCOptions options, JS::GCReason reason) {
   previousGC.nurseryUsedChunkCount = currentChunk() + 1;
   previousGC.tenuredBytes = 0;
   previousGC.tenuredCells = 0;
-  tenuredEverything = true;
 
   // Wait for any previous buffer sweeping to finish. This happens even if the
   // nursery is empty because we track whether this has happened by checking the
@@ -1747,9 +1835,10 @@ void js::Nursery::traceRoots(AutoGCSession& session, TenuringTracer& mover) {
     StoreBuffer sb(gc);
     {
       AutoEnterOOMUnsafeRegion oomUnsafe;
-      if (!sb.enable()) {
+      if (!sb.init()) {
         oomUnsafe.crash("Nursery::traceRoots");
       }
+      sb.enable();
     }
 
     bool hadPointersToDeadCells =
@@ -1808,6 +1897,14 @@ bool js::Nursery::shouldTenureEverything(JS::GCReason reason) {
   if (!semispaceEnabled()) {
     return true;
   }
+
+#ifdef JS_CONTIGUOUS_NURSERY
+  // Evict everything so that the reserved region can be reallocated in
+  // maybeResizeNursery.
+  if (maximumNurserySizeIncreased()) {
+    return true;
+  }
+#endif
 
   return reason == JS::GCReason::EVICT_NURSERY ||
          reason == JS::GCReason::DISABLE_GENERATIONAL_GC;
@@ -2313,6 +2410,16 @@ void js::Nursery::Space::setStartToCurrentPosition() {
 
 void js::Nursery::maybeResizeNursery(JS::GCOptions options,
                                      JS::GCReason reason) {
+#ifdef JS_CONTIGUOUS_NURSERY
+  if (maximumNurserySizeIncreased()) {
+    // The nursery is empty at this point. Reallocate the reserved region, which
+    // also resets the capacity.
+    MOZ_ASSERT(isEmpty());
+    reallocateReservedRegion();
+    return;
+  }
+#endif
+
 #ifdef JS_GC_ZEAL
   // This zeal mode disabled nursery resizing.
   if (gc->hasZealMode(ZealMode::GenerationalGC)) {

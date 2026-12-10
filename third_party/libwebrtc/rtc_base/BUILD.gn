@@ -236,7 +236,6 @@ rtc_library("event_tracer") {
     "//third_party/abseil-cpp/absl/base:nullability",
     "//third_party/abseil-cpp/absl/strings:string_view",
   ]
-  if (!build_with_mozilla) {
   all_dependent_configs = [ "//third_party/perfetto/gn:public_config" ]
   if (rtc_use_perfetto) {
     if (build_with_chromium) {
@@ -250,7 +249,6 @@ rtc_library("event_tracer") {
     }
   } else {
     deps += [ "//third_party/perfetto/include/perfetto/tracing" ]
-  }
   }
 }
 
@@ -526,6 +524,7 @@ rtc_library("logging") {
     "../api/units:timestamp",
     "synchronization:mutex",
     "//third_party/abseil-cpp/absl/base:no_destructor",
+    "//third_party/abseil-cpp/absl/base:nullability",
     "//third_party/abseil-cpp/absl/strings",
     "//third_party/abseil-cpp/absl/strings:string_view",
   ]
@@ -809,13 +808,12 @@ if (rtc_include_tests) {
       ":logging",
       ":rtc_event",
       ":rtc_task_queue_stdlib",
-      ":threading",
       "../api:field_trials_view",
       "../api/task_queue",
       "../api/task_queue:task_queue_test",
       "../api/units:time_delta",
+      "../test:scoped_logging_config",
       "../test:test_support",
-      "//third_party/abseil-cpp/absl/strings:string_view",
     ]
   }
 }
@@ -864,6 +862,7 @@ rtc_library("rtc_numerics") {
   deps = [
     ":checks",
     ":mod_ops",
+    "../api:field_trials_view",
     "../api/numerics:sequence_number_unwrapper",
   ]
 }
@@ -1522,6 +1521,7 @@ if (rtc_include_tests) {
       "../test:near_matcher",
       "../test:test_support",
       "network:received_packet",
+      "network:sent_packet",
       "//third_party/abseil-cpp/absl/memory",
     ]
   }
@@ -2049,6 +2049,7 @@ if (rtc_include_tests) {
         testonly = true
         sources = [ "logging_benchmark.cc" ]
         deps = [
+          ":checks",
           ":logging",
           "//third_party/abseil-cpp/absl/strings",
           "//third_party/abseil-cpp/absl/strings:string_view",
@@ -2366,6 +2367,7 @@ if (rtc_include_tests) {
         "../api/units:timestamp",
         "../system_wrappers",
         "../test:test_support",
+        "system:ignore_warnings",
         "//third_party/abseil-cpp/absl/functional:any_invocable",
         "//third_party/abseil-cpp/absl/strings:string_view",
       ]
@@ -2519,6 +2521,7 @@ if (rtc_include_tests) {
       deps = [
         ":stringutils",
         "../test:test_support",
+        "//third_party/abseil-cpp/absl/container:inlined_vector",
         "//third_party/abseil-cpp/absl/strings:string_view",
       ]
     }
@@ -2705,6 +2708,8 @@ if (rtc_include_tests) {
           [ "numerics/event_based_exponential_moving_average_unittest.cc" ]
       deps = [
         ":rtc_numerics",
+        "../api:field_trials",
+        "../test:create_test_field_trials",
         "../test:test_support",
       ]
     }
@@ -3197,6 +3202,7 @@ if (is_android && !build_with_mozilla) {
       "java/src/org/webrtc/ContextUtils.java",
       "java/src/org/webrtc/Loggable.java",
       "java/src/org/webrtc/Logging.java",
+      "java/src/org/webrtc/LoggingConfig.java",
       "java/src/org/webrtc/Size.java",
       "java/src/org/webrtc/ThreadUtils.java",
     ]

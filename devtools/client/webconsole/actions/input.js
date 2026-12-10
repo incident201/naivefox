@@ -67,10 +67,10 @@ loader.lazyRequireGetter(
   true
 );
 
-async function getMappedExpression(hud, expression) {
+async function getMappedExpression(hud, expression, wrapAwaitResult = false) {
   let mapResult;
   try {
-    mapResult = await hud.getMappedExpression(expression);
+    mapResult = await hud.getMappedExpression(expression, wrapAwaitResult);
   } catch (e) {
     console.warn("Error when calling getMappedExpression", e);
   }
@@ -110,24 +110,33 @@ function evaluateExpression(expression, from = "input") {
 
     WebConsoleUtils.usageCount++;
 
-    let mapped;
-    ({ expression, mapped } = await getMappedExpression(hud, expression));
+    const options = {
+      frameActor: hud.getSelectedFrameActorID(),
+      selectedNodeActor: webConsoleUI.getSelectedNodeActorID(),
+      selectedTargetFront: getSelectedTarget(
+        webConsoleUI.hud.commands.targetCommand.store.getState()
+      ),
+      // Allow breakpoints to be triggered and the evaluated source to be shown in debugger UI
+      disableBreaks: false,
+    };
+    let wrapAwaitResult = false;
+    if (expression.includes("await")) {
+      const rootFront = commands.targetCommand.targetFront.client.mainRoot;
+      wrapAwaitResult = rootFront?.traits?.supportsWrappedAwaitResult === true;
+    }
 
+    let mapped;
+    ({ expression, mapped } = await getMappedExpression(
+      hud,
+      expression,
+      wrapAwaitResult
+    ));
     // Even if the evaluation fails,
     // we still need to pass the error response to onExpressionEvaluated.
     const onSettled = res => res;
 
     const response = await commands.scriptCommand
-      .execute(expression, {
-        frameActor: hud.getSelectedFrameActorID(),
-        selectedNodeActor: webConsoleUI.getSelectedNodeActorID(),
-        selectedTargetFront: getSelectedTarget(
-          webConsoleUI.hud.commands.targetCommand.store.getState()
-        ),
-        mapped,
-        // Allow breakpoints to be triggerred and the evaluated source to be shown in debugger UI
-        disableBreaks: false,
-      })
+      .execute(expression, { ...options, mapped })
       .then(onSettled, onSettled);
 
     const serverConsoleCommandTimestamp = response.startTime;
@@ -250,7 +259,7 @@ function handleHelperResult(response) {
               {
                 resourceType: ResourceCommand.TYPES.PLATFORM_MESSAGE,
                 message: l10n.getStr(
-                  "webconsole.message.commands.copyValueToClipboard"
+                  "webconsole-commands-copy-value-to-clipboard"
                 ),
               },
             ])
@@ -299,10 +308,9 @@ function handleHelperResult(response) {
             messagesActions.messagesAdd([
               {
                 resourceType: ResourceCommand.TYPES.PLATFORM_MESSAGE,
-                message: l10n.getFormatStr(
-                  "webconsole.message.commands.blockedURL",
-                  [blockURL]
-                ),
+                message: l10n.getStr("webconsole-commands-blocked-url", {
+                  url: blockURL,
+                }),
               },
             ])
           );
@@ -321,10 +329,9 @@ function handleHelperResult(response) {
             messagesActions.messagesAdd([
               {
                 resourceType: ResourceCommand.TYPES.PLATFORM_MESSAGE,
-                message: l10n.getFormatStr(
-                  "webconsole.message.commands.unblockedURL",
-                  [unblockURL]
-                ),
+                message: l10n.getStr("webconsole-commands-unblocked-url", {
+                  url: unblockURL,
+                }),
               },
             ])
           );

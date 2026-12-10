@@ -8,8 +8,10 @@
 :maxdepth: 1
 
 gbrowser
-opening-tabs
 api
+opening-tabs
+tabs-opened-by-content
+moving-tabs-between-windows
 tab-events
 progress-listeners
 async-tab-switcher

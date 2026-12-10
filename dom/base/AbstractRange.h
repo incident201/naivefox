@@ -61,6 +61,20 @@ class AbstractRange : public nsISupports,
    */
   static void Shutdown();
 
+  /**
+   * Keep the descendants of the closest common inclusive ancestors of the
+   * ranges in selections marked across DOM mutations, whichever kind of range
+   * they come from. Both are only called if the parent IsMaybeSelected().
+   * MarkInsertedContent() is called for the new children from aFirstNewContent
+   * up to aEndOfNewContent (exclusive, nullptr for all following siblings)
+   * before the mutation observers.
+   * UnmarkContentWillBeRemoved() is called for a child that will be removed
+   * after the mutation observers.
+   */
+  static void MarkInsertedContent(nsIContent& aFirstNewContent,
+                                  const nsIContent* aEndOfNewContent);
+  static void UnmarkContentWillBeRemoved(nsIContent& aChild);
+
   NS_DECL_CYCLE_COLLECTING_ISUPPORTS
   NS_DECL_CYCLE_COLLECTION_WRAPPERCACHE_CLASS(AbstractRange)
 
@@ -160,17 +174,11 @@ class AbstractRange : public nsISupports,
   }
 
   // FYI: Returns 0 if it's not positioned.
-  uint32_t StartOffset() const {
-    return static_cast<uint32_t>(
-        *mStart.Offset(RangeBoundary::OffsetFilter::kValidOrInvalidOffsets));
-  }
+  uint32_t StartOffset() const { return mStart.ValidOrInvalidOffset(); }
   uint32_t MayCrossShadowBoundaryStartOffset() const;
 
   // FYI: Returns 0 if it's not positioned.
-  uint32_t EndOffset() const {
-    return static_cast<uint32_t>(
-        *mEnd.Offset(RangeBoundary::OffsetFilter::kValidOrInvalidOffsets));
-  }
+  uint32_t EndOffset() const { return mEnd.ValidOrInvalidOffset(); }
   uint32_t MayCrossShadowBoundaryEndOffset() const;
 
   /**
@@ -178,14 +186,14 @@ class AbstractRange : public nsISupports,
    * Otherwise, return Nothing.
    */
   [[nodiscard]] inline Maybe<uint32_t> ValidStartOffset() const {
-    return mStart.Offset(RangeBoundary::OffsetFilter::kValidOffsets);
+    return mStart.ValidOffset();
   }
   /**
    * Return the stored end offset only when it's valid in the current DOM.
    * Otherwise, return Nothing.
    */
   [[nodiscard]] inline Maybe<uint32_t> ValidEndOffset() const {
-    return mEnd.Offset(RangeBoundary::OffsetFilter::kValidOffsets);
+    return mEnd.ValidOffset();
   }
 
   /**
@@ -408,6 +416,30 @@ class AbstractRange : public nsISupports,
   const bool mIsRange;
 
   static bool sHasShutDown;
+};
+
+/**
+ * The ranges which are in a selection and which have a node as their closest
+ * common inclusive ancestor, and the Selections they are in.
+ * nsINode::IsSelected reads mSelections to find the Selections whose ranges may
+ * contain a node without walking all of mRanges.
+ */
+struct ClosestCommonInclusiveAncestorSelectionData {
+  void AddRangeOf(Selection& aSelection);
+  void RemoveRangeOf(const Selection& aSelection);
+#ifdef DEBUG
+  void AssertRegisteredRangeCountsAreValid() const;
+#endif
+
+  LinkedList<AbstractRange> mRanges;
+
+  struct SelectionEntry {
+    WeakPtr<Selection> mSelection;
+    // How many of mRanges are in mSelection. Not Selection::RangeCount(),
+    // which counts all of mSelection's ranges.
+    uint32_t mRegisteredRangeCount;
+  };
+  AutoTArray<SelectionEntry, 1> mSelections;
 };
 
 }  // namespace dom

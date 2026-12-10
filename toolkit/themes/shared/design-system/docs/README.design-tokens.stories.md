@@ -90,6 +90,12 @@ At the end, we're capable of transforming JSON notation into CSS:
 
 Neat!
 
+## Motion previews
+
+Motion previews stay still until you press **Run all** in the Motion table.
+Each visible preview moves out and back once. Press **Run all** again to
+restart the previews that match the current filters.
+
 ## Testing
 
 We have basic tests in place to ensure that our built CSS files stay up to date
@@ -120,6 +126,26 @@ The CI task only runs when a file under `toolkit/themes/shared/design-system/`
 changes, so a patch that edits only component token files elsewhere has to run
 the tests locally.
 
+A second check resolves every token in `tokens-shared.css`,
+`tokens-platform.css` and `tokens-brand.css` in every environment those sheets
+query. It fails on a CSS-wide keyword inside a function such as `light-dark()`,
+a `var()` without a fallback to a token no sheet declares, a reference cycle or
+a reference chain past the depth limit. These values parse, so a stylesheet
+loads without an error and the token is unset wherever it is read. A reference
+to a token that only another sheet declares needs a fallback. Run it with:
+
+```sh
+$ ./mach python-test --subsuite desktop-theme
+```
+
+It runs in CI as `theme` when a file under `toolkit/themes/shared/design-system/`
+or `toolkit/themes/tools/`, or a component `*.tokens.css`, changes. To see each
+broken token with the environments it wins in, run
+`./mach theme resolve-token toolkit/themes/shared/design-system/dist --check`.
+It resolves each component `*.tokens.css` on top of the realms it loads in,
+together with the other component sheets in its directory, and skips the
+environments with `browser.nova.enabled` off.
+
 ## JSON format deep dive
 
 Style Dictionary works by ingesting JSON files with tokens data and performing various platform-specific transformations to output token files formatted for different languages. The library has certain quirks and limitations that we had to take into consideration when coming up with a JSON format for representing our tokens. The following is a bit of a "how to" guide for reading and adding to [`src/tokens`](https://searchfox.org/firefox-main/source/toolkit/themes/shared/design-system/src/tokens) for anyone who needs to consume our tokens or add new tokens.
@@ -130,7 +156,7 @@ The generator reads `src/tokens/base/` and the directories listed in `COMPONENT_
 
 A `comment` next to a token's `value` is written as a CSS comment above every declaration of that token, in every layer it is declared in, forced colors and Nova included. A comment about one side's value, such as how a light-mode literal was derived, then sits above the other layers' declarations too, so put such a derivation in the commit message instead. A `comment` inside a `nova` block stays in the JSON and isn't written to the CSS.
 
-Adding one token legitimately dirties four generated files: the component sheet, plus `dist/semantic-categories.mjs`, `dist/tokens-table.mjs` and `dist/tokens-figma-primitives.json`. That is propagation rather than drift - confirm it by checking that each hunk names your token.
+Adding one token legitimately dirties four generated files: the component sheet, plus `dist/semantic-categories.mjs`, `dist/tokens-table.mjs` and `dist/tokens-figma-primitives.json`. A token with a `prefersContrast` or `forcedColors` value also dirties `dist/high-contrast-tokens.mjs`. That is propagation rather than drift - confirm it by checking that each hunk names your token.
 
 ### Naming
 
@@ -199,7 +225,7 @@ Will look like this in our JSON:
 
 ### High Contrast Mode (HCM) media queries
 
-We need to be able to change our token values to support both the `prefers-contrast` and `forced-colors` [media queries](https://firefox-source-docs.mozilla.org/accessible/HCMMediaQueries.html). We employ `prefersContrast` and `forcedColors` keys nested in a token's `value` key to indicate that we need to generate a media query entry for that token. For example this JSON:
+We need to be able to change our token values to support both the `prefers-contrast` and `forced-colors` [media queries](https://source.firefox.dev/docs/accessible/HCMMediaQueries.html). We employ `prefersContrast` and `forcedColors` keys nested in a token's `value` key to indicate that we need to generate a media query entry for that token. For example this JSON:
 
 ```json
 "border": {
@@ -238,7 +264,7 @@ results in the following CSS:
 }
 ```
 
-The layers and media queries are nested inside a single `:root, :host(.anonymous-content-host)` selector, as recommended by the [HCM media query guidelines](https://firefox-source-docs.mozilla.org/accessible/HCMMediaQueries.html#writing-maintainable-frontend-code).
+The layers and media queries are nested inside a single `:root, :host(.anonymous-content-host)` selector, as recommended by the [HCM media query guidelines](https://source.firefox.dev/docs/accessible/HCMMediaQueries.html#writing-maintainable-frontend-code).
 
 ### Theming
 
@@ -451,7 +477,7 @@ Our build process provides a mechanism to override design tokens behind a pref. 
 
 Then you can create new JSON files in `src/tokens` that end with a suffix using the `id` (e.g. `*.nova.tokens.json`) and follow the JSON format to define the tokens that are different from the design system defaults. They should follow the same structure as the defaults so the tokens end up with the same names.
 
-The high contrast overrides are emitted into cascade layers. A single `@layer` statement at the top of `dist/tokens-shared.css` and of every component `*.tokens.css` declares all of them in precedence order, ending `tokens-prefers-contrast`, `tokens-prefers-contrast-nova`, `tokens-forced-colors`, `tokens-forced-colors-nova`, so that forced colors wins when a surface is in both regimes at once. `getLayerString` in [`get-layer-string.mjs`](https://searchfox.org/firefox-main/source/toolkit/themes/shared/design-system/config/helpers/desktop-format/get-layer-string.mjs) generates the statement: the three theme layers (`tokens-foundation`, `tokens-browser-theme`, `tokens-foundation-brand`), then those three again with each override `id` as a suffix, then each of the two accessibility layers followed by its override twins. Each document or shadow tree orders layers by the first appearance of their names, and a later statement cannot reorder a name already registered. A layer name missing from the statement is therefore ordered after every layer registered before its first use, which normally includes the forced colors and prefers-contrast layers, so its values beat them; add a new layer to `getLayerString` rather than naming it only in a sheet. Anything a consumer declares outside a layer beats all of them, whatever the specificity - see the [CSS guidelines](https://firefox-source-docs.mozilla.org/code-quality/coding-style/css_guidelines.html#an-unlayered-declaration-outranks-every-cascade-layer).
+The high contrast overrides are emitted into cascade layers. A single `@layer` statement at the top of `dist/tokens-shared.css` and of every component `*.tokens.css` declares all of them in precedence order, ending `tokens-prefers-contrast`, `tokens-prefers-contrast-nova`, `tokens-forced-colors`, `tokens-forced-colors-nova`, so that forced colors wins when a surface is in both regimes at once. `getLayerString` in [`get-layer-string.mjs`](https://searchfox.org/firefox-main/source/toolkit/themes/shared/design-system/config/helpers/desktop-format/get-layer-string.mjs) generates the statement: the three theme layers (`tokens-foundation`, `tokens-browser-theme`, `tokens-foundation-brand`), then those three again with each override `id` as a suffix, then each of the two accessibility layers followed by its override twins. Each document or shadow tree orders layers by the first appearance of their names, and a later statement cannot reorder a name already registered. A layer name missing from the statement is therefore ordered after every layer registered before its first use, which normally includes the forced colors and prefers-contrast layers, so its values beat them; add a new layer to `getLayerString` rather than naming it only in a sheet. Anything a consumer declares outside a layer beats all of them, whatever the specificity - see the [CSS guidelines](https://source.firefox.dev/docs/code-quality/coding-style/css_guidelines.html#an-unlayered-declaration-outranks-every-cascade-layer).
 
 When you run `./mach buildtokens`, the CSS output will include the new tokens under a media query using the `pref` that you defined. For example:
 

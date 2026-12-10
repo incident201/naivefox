@@ -11,9 +11,6 @@ containers-window-update-settings3 =
     .title = { $name } Container Settings
     .style = min-width: 32em
 
-containers-window-close =
-    .key = w
-
 containers-name-label2 =
     .label = Name
     .placeholder = Add a name
@@ -32,6 +29,8 @@ containers-dialog2 =
 
 containers-site-window =
     .title = Add Website
+containers-site-window-edit =
+    .title = Edit Website
 
 containers-site-label =
     .label = Website
@@ -40,13 +39,17 @@ containers-site-label =
 containers-site-container-label =
     .label = Container
 
+containers-site-include-subdomains =
+    .label = Include subdomains
+    .description = Example: blog.mozilla.org
+
 containers-site-dialog =
     .buttonlabelaccept = Save
     .buttonaccesskeyaccept = S
 
 # Shown below the website field when the typed website is not a host, or when
-# it is a URL that does not use the https scheme.
-containers-site-invalid-error = Enter a valid, secure website
+# it is a URL that is not an http or https origin (for example, it has a path).
+containers-site-invalid-error2 = Enter a valid domain or subdomain, like example.com or blog.example.com
 # Shown below the website field when the typed website is already bound to a
 # container.
 containers-site-duplicate-error = This website is already in your list

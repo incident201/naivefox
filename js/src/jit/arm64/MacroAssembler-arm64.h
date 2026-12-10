@@ -873,6 +873,8 @@ class MacroAssemblerCompat : public vixl::MacroAssembler {
     movePtr(address, scratch.asUnsized());
     Ldr(ARMRegister(dest, 64), MemOperand(scratch));
   }
+  void debugAssertContextReg();
+
   void loadPtr(AbsoluteAddress address, Register dest) {
     vixl::UseScratchRegisterScope temps(this);
     const ARMRegister scratch = temps.AcquireX();
@@ -1114,6 +1116,7 @@ class MacroAssemblerCompat : public vixl::MacroAssembler {
   // StackPointer testing functions.
   inline void branchTestStackPtr(Condition cond, Imm32 rhs, Label* label);
   inline void branchStackPtr(Condition cond, Register rhs, Label* label);
+  inline void branchStackPtr(Condition cond, Imm32 rhs, Label* label);
   inline void branchStackPtrRhs(Condition cond, Address lhs, Label* label);
   inline void branchStackPtrRhs(Condition cond, AbsoluteAddress lhs,
                                 Label* label);
@@ -2306,6 +2309,7 @@ class MacroAssemblerCompat : public vixl::MacroAssembler {
   }
 
   void breakpoint();
+  void crash();
 
   // Emits a simulator directive to save the current sp on an internal stack.
   void simulatorMarkSP() {

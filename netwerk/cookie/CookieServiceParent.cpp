@@ -58,6 +58,8 @@ void CookieServiceParent::RemoveBatchDeletedCookies(nsIArray* aCookieList) {
   CookieStruct cookieStruct;
   nsTArray<CookieStruct> cookieStructList;
   nsTArray<OriginAttributes> attrsList;
+  cookieStructList.SetCapacity(len);
+  attrsList.SetCapacity(len);
   for (uint32_t i = 0; i < len; i++) {
     nsCOMPtr<nsICookie> xpcCookie = do_QueryElementAt(aCookieList, i);
     const auto& cookie = xpcCookie->AsCookie();
@@ -107,16 +109,27 @@ bool CookieServiceParent::ContentProcessHasCookie(const Cookie& cookie) {
   return ContentProcessHasCookie(cookie.Host(), cookie.OriginAttributesRef());
 }
 
-bool CookieServiceParent::ContentProcessHasCookie(
-    const nsACString& aBaseDomain, const OriginAttributes& aOriginAttributes) {
+ContentProcessCookieAccess CookieServiceParent::GetContentProcessCookieAccess(
+    const nsACString& aHost, const OriginAttributes& aOriginAttributes) {
   nsCString baseDomain;
   if (NS_WARN_IF(NS_FAILED(CookieCommons::GetBaseDomainFromHost(
-          mTLDService, aBaseDomain, baseDomain)))) {
-    return false;
+          mTLDService, aHost, baseDomain)))) {
+    return ContentProcessCookieAccess::eNone;
   }
 
   CookieKey cookieKey(baseDomain, aOriginAttributes);
-  return mCookieKeysInContent.MaybeGet(cookieKey).isSome();
+  Maybe<bool> allowSecure = mCookieKeysInContent.MaybeGet(cookieKey);
+  if (!allowSecure) {
+    return ContentProcessCookieAccess::eNone;
+  }
+  return *allowSecure ? ContentProcessCookieAccess::eAll
+                      : ContentProcessCookieAccess::eNonSecureOnly;
+}
+
+bool CookieServiceParent::ContentProcessHasCookie(
+    const nsACString& aBaseDomain, const OriginAttributes& aOriginAttributes) {
+  return GetContentProcessCookieAccess(aBaseDomain, aOriginAttributes) !=
+         ContentProcessCookieAccess::eNone;
 }
 
 bool CookieServiceParent::InsecureCookieOrSecureOrigin(const Cookie& cookie) {

@@ -175,7 +175,6 @@ panel-list:not(:defined) {
 @import '../components/Weather/Weather';
 @import '../components/DownloadModalToggle/DownloadModalToggle';
 @import '../components/Card/Card';
-@import '../components/CollapsibleSection/CollapsibleSection';
 @import '../components/DiscoveryStreamAdmin/DiscoveryStreamAdmin';
 @import '../components/MoreRecommendations/MoreRecommendations';
 @import '../components/DiscoveryStreamBase/DiscoveryStreamBase';
@@ -192,11 +191,11 @@ panel-list:not(:defined) {
 @import '../components/Widgets/Clocks/Clocks';
 @import '../components/Widgets/Privacy/Privacy';
 @import '../components/Widgets/Crossword/Crossword';
-@import '../components/Widgets/Stocks/Stocks';
 @import '../components/Widgets/PictureOfTheDay/PictureOfTheDay';
 @import '../components/Widgets/Horoscopes/Horoscopes';
 @import '../components/Widgets/Travel/Travel';
 @import '../components/Widgets/Solitaire/Solitaire';
+@import '../components/Widgets/WidgetAboutDialog';
 @import '../components/Widgets/RecentSearches/RecentSearches';
 @import '../components/Widgets/WeatherForecast/WeatherForecast';
 

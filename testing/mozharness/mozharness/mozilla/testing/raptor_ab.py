@@ -6,7 +6,8 @@
 A perf test task lands on whichever worker happens to be free, so separate
 profiling runs usually end up on different machines. This module runs both
 tests on one machine and keeps their artifacts in separate subdirectories of
-the blob upload dir and of the mozharness log dir (`base/` and `new/`).
+the blob upload dir and of the mozharness log dir (`base/` and `new/`). Each
+run installs its browser into its own directory (`application-<side>`).
 
 For two Firefox builds, only the installer and breakpad symbols differ. For a
 Windows Firefox versus Chromium-as-Release comparison, the task also fetches
@@ -17,7 +18,7 @@ Perfherder ingests both runs' results. A run with its own installer gets an
 of the push that the task runs on.
 
 AB tasks run `raptor_ab_script.py` in place of `raptor_script.py`, with the
-same arguments. It calls `run_ab_profiles`, which runs `raptor_script.py` once
+same arguments. It calls `run_ab`, which runs `raptor_script.py` once
 per side as described by the environment below.
 
     RAPTOR_AB_CONFIG  JSON with an order and base/new run descriptions. A run
@@ -66,6 +67,9 @@ def run_raptor(run, side):
     extra_config = json.loads(env.get("EXTRA_MOZHARNESS_CONFIG", "{}"))
     # mozharness deletes the log files it finds in its log dir when it starts.
     extra_config["log_dir"] = os.path.join(extra_config.get("log_dir", "logs"), side)
+    # The previous run's browser can leave files in its install directory
+    # locked on Windows, which would make installing over them fail.
+    extra_config["app_install_dir"] = f"application-{side}"
     if run.get("installer_url"):
         extra_config["installer_url"] = run["installer_url"]
     env["EXTRA_MOZHARNESS_CONFIG"] = json.dumps(extra_config, sort_keys=True)
@@ -101,7 +105,7 @@ def collect_artifacts(blob_upload_dir, destination):
         log(f"could not collect artifacts: {e}")
 
 
-def run_ab_profiles():
+def run_ab():
     config = json.loads(os.environ["RAPTOR_AB_CONFIG"])
     runs = config["runs"]
     order = config["order"]

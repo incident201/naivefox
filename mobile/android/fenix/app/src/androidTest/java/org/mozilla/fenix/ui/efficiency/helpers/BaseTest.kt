@@ -218,7 +218,7 @@ abstract class BaseTest(
                                 isRecentlyVisitedFeatureEnabled = cfg.isRecentlyVisitedFeatureEnabled,
                                 shouldUseExpandedToolbar = cfg.shouldUseExpandedToolbar,
                                 isTabStripEnabled = cfg.isTabStripEnabled,
-                                shakeToSummarizeFeatureFlagEnabled = cfg.shakeToSummarizeFeatureFlagEnabled,
+                                isTabGroupsStripEnabled = cfg.isTabGroupsStripEnabled,
                             )
                         ) {
                             it.activity
@@ -257,6 +257,7 @@ abstract class BaseTest(
                                                 ScreenDump.dumpAll(
                                                     _composeRule,
                                                     "test failed: ${description.methodName}",
+                                                    publishScreenshot = t !is org.junit.AssumptionViolatedException,
                                                 )
                                             }
                                                 .onFailure {

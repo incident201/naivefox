@@ -14,6 +14,13 @@ task-defaults:
     worker:
         docker-image: {in-tree: "lint"}
         max-run-time: 1800
+        env:
+            # The code review bot indexes issues from the whole codebase on
+            # these projects, so report warnings without failing on them.
+            MOZLINT_WARNINGS:
+                by-project:
+                    (autoland|mozilla-central|try|firefox-crb): soft
+                    default: ""
         artifacts:
             - type: file
               name: public/code-review/mozlint.json
@@ -21,6 +28,11 @@ task-defaults:
     run:
         using: mach
         use-caches: [checkout, pip, uv]
+    task-context:
+        from-parameters:
+            project: project
+        substitution-fields:
+            - worker.env.MOZLINT_WARNINGS
     when:
         files-changed:
             # Other misc lint related files.
@@ -632,6 +644,9 @@ shellcheck:
         symbol: misc(shell)
     run:
         mach: lint -v -l shellcheck -f treeherder -f json:/builds/worker/mozlint.json .
+    fetches:
+        toolchain:
+            - linux64-mozcheck
     when:
         files-changed:
             - '**/*.sh'
@@ -889,6 +904,8 @@ perfdocs-verify:
     treeherder:
         symbol: doc(perfdocs)
     run:
+        prepend-env:
+            PATH: "$MOZ_FETCHES_DIR/node/bin${PATH:+:$PATH}"
         mach: perfdocs --output-file /builds/worker/mozlint.json
     worker:
         env:
@@ -911,6 +928,9 @@ perfdocs-verify:
             - 'testing/perfdocs/**'
             - 'toolkit/components/ml/tests/browser/**'
             - '**/*_perf.js'
+    fetches:
+        toolchain:
+            - linux64-node
 
 
 condprof-addons-verify:

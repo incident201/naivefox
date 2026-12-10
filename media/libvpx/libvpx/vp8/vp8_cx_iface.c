@@ -272,8 +272,9 @@ static vpx_codec_err_t validate_config(vpx_codec_alg_priv_t *ctx,
 #if !(CONFIG_REALTIME_ONLY)
   if (cfg->g_pass == VPX_RC_LAST_PASS) {
     const size_t packet_sz = sizeof(FIRSTPASS_STATS);
-    const int n_packets = (int)(cfg->rc_twopass_stats_in.sz / packet_sz);
+    int n_packets;
     const FIRSTPASS_STATS *stats;
+    double count_rounded;
 
     if (!cfg->rc_twopass_stats_in.buf) {
       ERROR("rc_twopass_stats_in.buf not set.");
@@ -287,10 +288,17 @@ static vpx_codec_err_t validate_config(vpx_codec_alg_priv_t *ctx,
       ERROR("rc_twopass_stats_in requires at least two packets.");
     }
 
+    if (cfg->rc_twopass_stats_in.sz / packet_sz > INT_MAX) {
+      ERROR("rc_twopass_stats_in.sz out of range.");
+    }
+
+    n_packets = (int)(cfg->rc_twopass_stats_in.sz / packet_sz);
     stats =
         (const FIRSTPASS_STATS *)cfg->rc_twopass_stats_in.buf + n_packets - 1;
 
-    if ((int)(stats->count + 0.5) != n_packets - 1) {
+    count_rounded = stats->count + 0.5;
+    if (!(stats->count >= 1.0 && count_rounded <= (double)INT_MAX) ||
+        (int)count_rounded != n_packets - 1) {
       ERROR("rc_twopass_stats_in missing EOS stats packet");
     }
   }
@@ -1055,19 +1063,10 @@ static vpx_codec_err_t vp8e_encode(vpx_codec_alg_priv_t *ctx,
 
       res = image2yuvconfig(img, &sd);
 
-      if (sd.y_width != ctx->cfg.g_w || sd.y_height != ctx->cfg.g_h) {
-        /* from vpx_encoder.h for g_w/g_h:
-           "Note that the frames passed as input to the encoder must have this
-           resolution"
-        */
-        ctx->base.err_detail = "Invalid input frame resolution";
-        res = VPX_CODEC_INVALID_PARAM;
-      } else {
-        if (vp8_receive_raw_frame(ctx->cpi, ctx->next_frame_flag | lib_flags,
-                                  &sd, dst_time_stamp, dst_end_time_stamp)) {
-          VP8_COMP *cpi = (VP8_COMP *)ctx->cpi;
-          res = update_error_state(ctx, &cpi->common.error);
-        }
+      if (vp8_receive_raw_frame(ctx->cpi, ctx->next_frame_flag | lib_flags, &sd,
+                                dst_time_stamp, dst_end_time_stamp)) {
+        VP8_COMP *cpi = (VP8_COMP *)ctx->cpi;
+        res = update_error_state(ctx, &cpi->common.error);
       }
 
       /* reset for next frame */

@@ -660,42 +660,6 @@ ImgDrawResult nsCSSRendering::CreateWebRenderCommandsForBorder(
       aDisplayListBuilder, visitedBorder.refOr(*style->StyleBorder()));
 }
 
-bool nsCSSRendering::GenerateAndPushBorderAreaMask(
-    nsIFrame* aFrame, gfxContext* aContext, const nsRect& aBackgroundRect) {
-  auto bounds = LayoutDeviceRect::FromAppUnits(
-      aBackgroundRect, aFrame->PresContext()->AppUnitsPerDevPixel());
-  RefPtr<DrawTarget> maskDT =
-      aContext->GetDrawTarget()->CreateClippedDrawTarget(bounds.ToUnknownRect(),
-                                                         SurfaceFormat::A8);
-  if (!maskDT || !maskDT->IsValid()) {
-    return false;
-  }
-
-  nsStyleBorder border(*aFrame->StyleBorder());
-  const auto kOpaqueMaskColor = StyleColor::FromColor(NS_RGB(255, 255, 255));
-  for (auto side : AllPhysicalSides()) {
-    border.BorderColorFor(side) = kOpaqueMaskColor;
-  }
-  auto renderer = nsCSSRendering::CreateNullBorderRendererWithStyleBorder(
-      aFrame->PresContext(), maskDT, aFrame, aBackgroundRect, aBackgroundRect,
-      border, aFrame->Style(), nullptr, aFrame->GetSkipSides());
-  if (renderer) {
-    renderer->DrawBorders();
-  }
-
-  Matrix inverse = aContext->CurrentMatrix();
-  if (!inverse.Invert()) {
-    return false;
-  }
-  RefPtr<SourceSurface> mask = maskDT->Snapshot();
-  if (!mask) {
-    return false;
-  }
-  aContext->PushGroupForBlendBack(gfxContentType::COLOR_ALPHA, 1.0, mask,
-                                  inverse);
-  return true;
-}
-
 void nsCSSRendering::CreateWebRenderCommandsForNullBorder(
     nsDisplayItem* aItem, nsIFrame* aForFrame, const nsRect& aBorderArea,
     mozilla::wr::DisplayListBuilder& aBuilder,
@@ -1519,9 +1483,8 @@ void nsCSSRendering::PresShellChanged() {
 
 bool nsCSSRendering::HasBoxShadowNativeTheme(nsIFrame* aFrame,
                                              bool& aMaybeHasBorderRadius) {
-  const nsStyleDisplay* styleDisplay = aFrame->StyleDisplay();
   nsITheme::Transparency transparency;
-  if (aFrame->IsThemed(styleDisplay, &transparency)) {
+  if (aFrame->IsThemed(&transparency)) {
     aMaybeHasBorderRadius = false;
     // For opaque (rectangular) theme widgets we can take the generic
     // border-box path with border-radius disabled.
@@ -2138,9 +2101,9 @@ static inline void SetupDirtyRects(const nsRect& aBGClipArea,
 }
 
 static bool IsSVGStyleGeometryBox(StyleGeometryBox aBox) {
-  return (aBox == StyleGeometryBox::FillBox ||
-          aBox == StyleGeometryBox::StrokeBox ||
-          aBox == StyleGeometryBox::ViewBox);
+  return aBox == StyleGeometryBox::FillBox ||
+         aBox == StyleGeometryBox::StrokeBox ||
+         aBox == StyleGeometryBox::ViewBox;
 }
 
 static StyleGeometryBox ComputeBoxValueForOrigin(
@@ -2203,6 +2166,8 @@ static StyleGeometryBox ComputeBoxValueForClip(const nsIFrame* aForFrame,
       return StyleGeometryBox::Text;
     case StyleBackgroundClip::BorderArea:
       return StyleGeometryBox::BorderArea;
+    case StyleBackgroundClip::BorderAreaText:
+      return StyleGeometryBox::BorderAreaText;
   }
   MOZ_ASSERT_UNREACHABLE("Unknown background-clip/mask-clip value");
   return StyleGeometryBox::BorderBox;
@@ -2345,7 +2310,8 @@ void nsCSSRendering::GetImageLayerClip(
   // (see PushBorderAreaClipOut / ClipBackgroundToBorderArea).
   if (layerClip != StyleGeometryBox::BorderBox &&
       layerClip != StyleGeometryBox::Text &&
-      layerClip != StyleGeometryBox::BorderArea) {
+      layerClip != StyleGeometryBox::BorderArea &&
+      layerClip != StyleGeometryBox::BorderAreaText) {
     nsMargin border = aForFrame->GetUsedBorder();
     if (layerClip == StyleGeometryBox::MozAlmostPadding) {
       // Reduce |border| by 1px (device pixels) on all sides, if
@@ -2614,31 +2580,16 @@ ImgDrawResult nsCSSRendering::PaintStyleImageLayerWithSC(
   MOZ_ASSERT(aParams.layer != -1 ||
              aParams.compositionOp == CompositionOp::OP_OVER);
 
-  // Check to see if we have an appearance defined.  If so, we let the theme
-  // renderer draw the background and bail out.
-  // XXXzw this ignores aParams.bgClipRect.
-  StyleAppearance appearance =
-      aParams.frame->StyleDisplay()->EffectiveAppearance();
-  if (appearance != StyleAppearance::None) {
-    nsITheme* theme = aParams.presCtx.Theme();
-    if (theme->ThemeSupportsWidget(&aParams.presCtx, aParams.frame,
-                                   appearance)) {
-      nsRect drawing(aParams.borderArea);
-      theme->GetWidgetOverflow(aParams.presCtx.DeviceContext(), aParams.frame,
-                               appearance, &drawing);
-      drawing.IntersectRect(drawing, aParams.dirtyRect);
-      theme->DrawWidgetBackground(&aRenderingCtx, aParams.frame, appearance,
-                                  aParams.borderArea, drawing);
-      return ImgDrawResult::SUCCESS;
-    }
-  }
-
   // For canvas frames (in the CSS sense) we draw the background color using
   // a solid color item that gets added in nsLayoutUtils::PaintFrame, or
   // nsSubDocumentFrame::BuildDisplayList (bug 488242).  Either way we don't
   // need to paint the background color here.
   bool isCanvasFrame = aParams.frame->IsCanvasFrame();
   const bool paintMask = aParams.paintFlags & PAINTBG_MASK_IMAGE;
+  // Themed frames get their background painted by nsDisplayThemedBackground,
+  // so we should only get here for them when painting mask layers.
+  MOZ_ASSERT(paintMask || !aParams.frame->IsThemed(),
+             "Shouldn't paint background layers of themed frames");
 
   // Determine whether we are drawing background images and/or
   // background colors.

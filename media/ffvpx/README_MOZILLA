@@ -179,6 +179,9 @@ Finally, apply the patches:
 - mediacodec_xiph_flac.patch to add Opus, Vorbis and FLAC decoders via Android
   MediaCodec, with the codec specific data layout each of them expects, and to
   reorder Opus and Vorbis output from the Vorbis channel order.
+- mediacodec_max_size.patch to add max_width and max_height options to the
+  Android MediaCodec video decoders, which set the maximum resolution for
+  adaptive playback.
 - bug1603271-videodsp-pointer-overflow.patch to avoid a UBSan pointer-overflow
   by combining a two-step pointer adjustment into a single positive-offset step.
 - vp9-get-format-rollback.patch to fix a VP9 decoder error handling issue.
@@ -196,6 +199,13 @@ Finally, apply the patches:
 - dxva2-bind-shader-resource.patch to add `D3D11_BIND_SHADER_RESOURCE` to the
   bind flags of the D3D11VA decoder frames pool, so the compositor can sample
   the decoded textures directly instead of going through a copy.
+- d3d11va-separate-textures.patch to let the D3D11VA hwaccel decode into a
+  frames context without an array texture, with one decoder output view per
+  separate texture, when the decoder configuration supports it
+  (ConfigDecoderSpecific bit 14). Reading a slice of an array texture on the
+  compositor device waits for pending decodes into other slices (bug 1978703).
+  It also adds `max_separate_textures` to `AVD3D11VAFramesContext`, to cap the
+  number of separate textures that the frames pool allocates.
 - parseutils-no-random-seed.patch to stub out the `av_get_random_seed()`
   call in `av_parse_color()`'s "random"/"bikeshed" branch, which
   Gecko never reaches. This keeps `random_seed.c` / `sha.c` out of the
@@ -238,3 +248,10 @@ Finally, apply the patches:
   nasm cannot parse a relational operator inside parentheses until 2.15, and
   our minimum supported nasm (used by the base-toolchains builds) is 2.14.02.
   Drop this patch once that minimum is raised past 2.15.
+- nvidia-rewrite-enable-ref-frame-mvs.patch to clear enable_ref_frame_mvs in
+  the sequence headers sent with a frame when VK_KHR_video_maintenance2 is
+  available, if the frame doesn't use ref frame mvs, to avoid an NVIDIA driver
+  bug present up to at least version 620 that makes inter frames repeat their
+  prior keyframe when they use 8 or more tiles (bug 2084563). Without the
+  extension, the bug may still occur. This patch can be dropped or version-
+  capped once a driver fix ships.

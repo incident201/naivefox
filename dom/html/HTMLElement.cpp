@@ -171,14 +171,6 @@ void HTMLElement::RestoreFormAssociatedCustomElementState() {
                                                               ce.state()));
 }
 
-void HTMLElement::InhibitRestoration(bool aShouldInhibit) {
-  if (aShouldInhibit) {
-    SetFlags(HTML_ELEMENT_INHIBIT_RESTORATION);
-  } else {
-    UnsetFlags(HTML_ELEMENT_INHIBIT_RESTORATION);
-  }
-}
-
 void HTMLElement::SetCustomElementDefinition(
     CustomElementDefinition* aDefinition) {
   nsGenericHTMLFormElement::SetCustomElementDefinition(aDefinition);
@@ -314,11 +306,9 @@ void HTMLElement::UpdateFormOwner() {
 }
 
 bool HTMLElement::IsDisabledForEvents(WidgetEvent* aEvent) {
-  if (IsFormAssociatedElement()) {
-    return IsElementDisabledForEvents(aEvent, GetPrimaryFrame());
-  }
-
-  return false;
+  // IsFormAssociatedElement is the more expensive check.
+  return IsElementDisabledForEvents(aEvent, GetPrimaryFrame()) &&
+         IsFormAssociatedElement();
 }
 
 void HTMLElement::AfterSetAttr(int32_t aNameSpaceID, nsAtom* aName,

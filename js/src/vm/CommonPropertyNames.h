@@ -183,6 +183,7 @@
   MACRO_(fractionalSecond, "fractionalSecond")                                 \
   MACRO_(fractionalSecondDigits, "fractionalSecondDigits")                     \
   MACRO_(frame, "frame")                                                       \
+  MACRO_(freeze, "freeze")                                                     \
   MACRO_(from, "from")                                                         \
   MACRO_(fromBase64, "fromBase64")                                             \
   MACRO_(fromHex, "fromHex")                                                   \
@@ -261,6 +262,7 @@
   MACRO_(isNaN, "isNaN")                                                       \
   MACRO_(IsNullOrUndefined, "IsNullOrUndefined")                               \
   MACRO_(iso8601, "iso8601")                                                   \
+  MACRO_(isPromise, "isPromise")                                               \
   MACRO_(isRawJSON, "isRawJSON")                                               \
   MACRO_(isStepStart, "isStepStart")                                           \
   MACRO_(IterableToList, "IterableToList")                                     \
@@ -355,6 +357,7 @@
   MACRO_(notes, "notes")                                                       \
   MACRO_(Now, "Now")                                                           \
   MACRO_(null, "null")                                                         \
+  MACRO_(nullPrototypeObjects, "nullPrototypeObjects")                         \
   MACRO_(numberingSystem, "numberingSystem")                                   \
   MACRO_(numeric, "numeric")                                                   \
   MACRO_(object_Arguments_, "[object Arguments]")                              \

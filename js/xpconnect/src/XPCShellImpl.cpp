@@ -727,7 +727,8 @@ static bool ProcessFile(AutoJSAPI& jsapi, const char* filename, FILE* file,
     }
     ungetc(ch, file);
 
-    JS::UniqueChars filenameUtf8 = JS::EncodeNarrowToUtf8(jsapi.cx(), filename);
+    JS::UniqueChars filenameUtf8 =
+        JS::EncodeNarrowToUtf8(jsapi.cx(), filename ? filename : "-");
     if (!filenameUtf8) {
       return false;
     }
@@ -1013,7 +1014,7 @@ int XRE_XPCShellMain(int argc, char** argv, char** envp,
 #endif
   gInFile = stdin;
 
-  NS_LogInit();
+  ScopedLogging log;
 
   mozilla::LogModule::Init(argc, argv);
 
@@ -1421,8 +1422,6 @@ int XRE_XPCShellMain(int argc, char** argv, char** envp,
   // This must precede NS_LogTerm(), otherwise xpcshell return non-zero
   // during some tests, which causes failures.
   profiler_shutdown();
-
-  NS_LogTerm();
 
   XRE_DeinitCommandLine();
 

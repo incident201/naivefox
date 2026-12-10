@@ -20,11 +20,14 @@ interface TopSiteInteractor {
     fun onOpenInPrivateTabClicked(topSite: TopSite)
 
     /**
-     * Opens a dialog to edit the given top site. Called when an user clicks on the "Edit" top site menu item.
+     * Saves the new title and URL of the given top site. Called when the user clicks on "Save" in the edit shortcut
+     * dialog.
      *
-     * @param topSite The top site that will be edited.
+     * @param topSite The top site that was edited.
+     * @param title The new title of the top site.
+     * @param url The new URL of the top site.
      */
-    fun onEditTopSiteClicked(topSite: TopSite)
+    fun onSaveTopSite(topSite: TopSite, title: String, url: String)
 
     /**
      * Removes the given top site. Called when an user clicks on the "Remove" top site menu item.
@@ -66,12 +69,6 @@ interface TopSiteInteractor {
     fun onTopSiteLongClicked(topSite: TopSite)
 
     /**
-     * Navigates to the Shortcuts screen. Called when an user clicks on the "Show all" button for shortcuts on the
-     * homepage.
-     */
-    fun onShowAllTopSitesClicked()
-
-    /**
      * Records telemetry when the user expands or collapses the shortcuts section. Called when an user clicks on the
      * expand/collapse control.
      *
@@ -104,8 +101,8 @@ class DefaultTopSiteInteractor(private val controller: TopSiteController) : TopS
         controller.handleOpenInPrivateTabClicked(topSite)
     }
 
-    override fun onEditTopSiteClicked(topSite: TopSite) {
-        controller.handleEditTopSiteClicked(topSite)
+    override fun onSaveTopSite(topSite: TopSite, title: String, url: String) {
+        controller.handleSaveTopSite(topSite = topSite, title = title, url = url)
     }
 
     override fun onRemoveTopSiteClicked(topSite: TopSite) {
@@ -136,10 +133,6 @@ class DefaultTopSiteInteractor(private val controller: TopSiteController) : TopS
 
     override fun onTopSiteLongClicked(topSite: TopSite) {
         controller.handleTopSiteLongClicked(topSite)
-    }
-
-    override fun onShowAllTopSitesClicked() {
-        controller.handleShowAllTopSitesClicked()
     }
 
     override fun onExpandToggleClicked(isExpanded: Boolean) {

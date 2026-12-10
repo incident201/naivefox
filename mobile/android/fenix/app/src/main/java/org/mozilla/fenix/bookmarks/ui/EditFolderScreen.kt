@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -32,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import mozilla.appservices.places.BookmarkRoot
 import mozilla.components.compose.base.annotation.FlexibleWindowLightDarkPreview
 import mozilla.components.compose.base.button.IconButton
+import mozilla.components.compose.base.list.IconListItem
 import mozilla.components.compose.base.textfield.TextField
 import mozilla.components.ui.icons.R as iconsR
 import org.mozilla.fenix.R
@@ -49,7 +49,6 @@ import org.mozilla.fenix.bookmarks.DeletionDialogAction
 import org.mozilla.fenix.bookmarks.DeletionDialogState
 import org.mozilla.fenix.bookmarks.EditFolderAction
 import org.mozilla.fenix.bookmarks.OpenTabsConfirmationDialog
-import org.mozilla.fenix.compose.list.IconListItem
 import org.mozilla.fenix.theme.FirefoxTheme
 
 /** Top-level composable for the "Edit folder" screen */
@@ -122,7 +121,6 @@ internal fun EditFolderScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class) // TopAppBar
 @Composable
 private fun EditFolderTopBar(
     onBackClick: () -> Unit,

@@ -8,7 +8,7 @@
 # documentation and how to modify this file.
 repo: mozilla-central
 created_at: '2021-10-14T12:50:40.073465'
-updated_at: '2026-11-20T18:30:34.130881+00:00'
+updated_at: '2026-12-09T20:21:53.348138+00:00'
 export:
   path: ./docs/mots/index.md
   format: md
@@ -26,6 +26,10 @@ people:
     bmo_id: 689628
     name: Noah Bond
     nick: '007'
+  - &aborondo
+    bmo_id: 783730
+    name: Antonio Borondo
+    nick: aborondo
   - &acottner
     bmo_id: 736702
     name: Alex Cottner
@@ -97,6 +101,10 @@ people:
     bmo_id: 555858
     name: Andi
     nick: andi
+  - &andip
+    bmo_id: 742676
+    name: Andi Pieper
+    nick: andip
   - &annaweine
     bmo_id: 697976
     name: Anna Weine
@@ -199,6 +207,10 @@ people:
   - bmo_id: 560379
     name: Bryce Seager van Dyk
     nick: bryce
+  - &bsmth
+    bmo_id: 711767
+    name: Brian Thomas Smith
+    nick: bsmth
   - bmo_id: 596517
     name: Brian Stack
     nick: bstack
@@ -214,8 +226,7 @@ people:
     bmo_id: 478411
     name: Byron Campen
     nick: bwc
-  - &bytesized
-    bmo_id: 563604
+  - bmo_id: 563604
     name: Robin Steuber
     nick: bytesized
   - &calixte
@@ -229,12 +240,15 @@ people:
     bmo_id: 693351
     name: Cathy Lu
     nick: calu
+  - &canalun
+    bmo_id: 761401
+    name: Kanaru Sato
+    nick: canalun
   - &canova
     bmo_id: 525693
     name: Nazım Can Altınova
     nick: canova
-  - &cdupuis
-    bmo_id: 760375
+  - bmo_id: 760375
     name: Chris DuPuis
     nick: cdupuis
   - &charlie
@@ -408,6 +422,10 @@ people:
     bmo_id: 710281
     name: Fred Chasen
     nick: fchasen
+  - &fiji
+    bmo_id: 512518
+    name: Florian Dieminger
+    nick: fiji
   - bmo_id: 417695
     name: Nick Fitzgerald
     nick: fitzgen
@@ -447,6 +465,10 @@ people:
     bmo_id: 151147
     name: Gian-Carlo Pascutto
     nick: gcp
+  - &gerardmajax
+    bmo_id: 41385
+    name: Alexandre Lissy
+    nick: gerard-majax
   - &Gijs
     bmo_id: 159069
     name: ''
@@ -526,6 +548,10 @@ people:
     bmo_id: 623993
     name: Iain Ireland
     nick: iain
+  - &iholmes
+    bmo_id: 783766
+    name: Iain Holmes
+    nick: iholmes
   - &ini
     bmo_id: 741020
     name: Irene Ni
@@ -630,10 +656,18 @@ people:
     bmo_id: 504868
     name: Johan Lorenzo
     nick: jlorenzo
+  - &jmaclean
+    bmo_id: 799833
+    name: James MacLean
+    nick: jmaclean
   - &jmaher
     bmo_id: 324370
     name: Joel Maher
     nick: jmaher
+  - &jmendez
+    bmo_id: 780585
+    name: Jonathan Mendez
+    nick: jmendez
   - &jnicol
     bmo_id: 541747
     name: Jamie Nicol
@@ -654,6 +688,10 @@ people:
     bmo_id: 621062
     name: Josh Groves
     nick: josh
+  - &jporter
+    bmo_id: 781157
+    name: Josh Porter
+    nick: jporter
   - &jprickett
     bmo_id: 708280
     name: Jason Prickett
@@ -698,6 +736,10 @@ people:
     bmo_id: 656418
     name: Julian Gaibler
     nick: Julian
+  - &julienw
+    bmo_id: 364883
+    name: Julien Wajsberg
+    nick: julienw
   - &jwatt
     bmo_id: 32767
     name: Jonathan Watt
@@ -857,6 +899,10 @@ people:
     bmo_id: 403756
     name: Mike Conley
     nick: mconley
+  - &mferreiro
+    bmo_id: 797527
+    name: Mauro Ferreiro
+    nick: mferreiro
   - &mgaudet
     bmo_id: 607045
     name: Matthew Gaudet
@@ -865,6 +911,10 @@ people:
     bmo_id: 585815
     name: Micah Tigley
     nick: micah
+  - &michael
+    bmo_id: 735724
+    name: Michael van Straten
+    nick: michael
   - bmo_id: 547538
     name: Miko Mynttinen
     nick: mikokm
@@ -880,6 +930,10 @@ people:
     bmo_id: 7313
     name: Mike Kaply
     nick: mkaply
+  - &mkolodziej
+    bmo_id: 798663
+    name: Marcin Kołodziej
+    nick: mkolodziej
   - &molly
     bmo_id: 550257
     name: Molly Howell
@@ -1245,6 +1299,10 @@ people:
     bmo_id: 415378
     name: Valentin Gosu
     nick: valentin
+  - &vhilla
+    bmo_id: 725173
+    name: Vincent Hilla
+    nick: vhilla
   - &whimboo
     bmo_id: 76551
     name: Henrik Skupin
@@ -1261,6 +1319,10 @@ people:
     bmo_id: 712696
     name: Yannis Juglaret
     nick: yannis
+  - &yazan
+    bmo_id: 753849
+    name: Yazan Al Macki
+    nick: yazan
   - &yulia
     bmo_id: 600802
     name: Yulia Startsev
@@ -1396,6 +1458,26 @@ modules:
       components:
         - 'Testing :: Code Coverage'
 
+  - machine_name: content_analysis
+    name: Content Analysis
+    description: Data loss prevention (DLP) integration, sending content to a local
+      analysis agent or an in-process rules engine before it leaves the browser.
+    includes:
+      - toolkit/components/contentanalysis/**/*
+      - browser/components/contentanalysis/**/*
+      - third_party/content_analysis_sdk/**/*
+      - toolkit/locales/en-US/toolkit/contentanalysis/**/*
+    excludes: []
+    owners:
+      - *gstoll
+      - *handyman
+    peers:
+      - *jmendez
+    meta:
+      components:
+        - Firefox::Data Loss Prevention
+      review_group: dlp-reviewers
+
   - name: 'Core: Accessibility'
     description: Support for platform accessibility APIs. Accessibility APIs are used
       by 3rd party software like screen readers, screen magnifiers, and voice dictation
@@ -1483,17 +1565,20 @@ modules:
         - Kartikaya Gupta
       peers_emeritus:
         - Ryan Hunt
+        - *dlrobertson
       group: dev-platform
       url: <https://wiki.mozilla.org/Platform/GFX/APZ>
       components:
         - Core::Panning and Zooming
+      review_group: apz-reviewers
     owners:
       - *botond
     peers:
       - *tnikkel
-      - *dlrobertson
       - *hiro
       - *mstange
+      - *canalun
+      - *jmaclean
     machine_name: core_apz_graphics_submodule
 
   - name: 'Core: Build and Release Tools'
@@ -1577,6 +1662,11 @@ modules:
           and releases; as well as Docker and VM images used to execute those tasks.
         includes:
           - taskcluster
+        excludes:
+          - taskcluster/kinds/fetch/toolchain*.yml
+          - taskcluster/kinds/toolchain/**/*
+          - taskcluster/scripts/misc/build-*.sh
+          - taskcluster/scripts/misc/repack-*
         meta:
           components:
             - Firefox Build System::Task Configuration
@@ -1597,6 +1687,26 @@ modules:
           - *jlorenzo
           - *jmaher
         machine_name: core_build_config_taskgraph
+
+      - name: 'Core: Build Config - Toolchains'
+        description: Toolchain build and fetch tasks, used in CI and installed locally
+          by `mach bootstrap`.
+        includes:
+          - taskcluster/kinds/fetch/toolchain*.yml
+          - taskcluster/kinds/toolchain/**/*
+          - taskcluster/scripts/misc/build-*.sh
+          - taskcluster/scripts/misc/repack-*
+        meta:
+          group: dev-builds
+          components:
+            - Firefox Build System::Toolchains
+          review_group: firefox-build-system-reviewers
+        owners:
+          - *glandium
+        peers:
+          - *ahochheiden
+          - *sergesanspaille
+        machine_name: core_build_config_toolchains
     machine_name: core_build_config
 
   - name: 'Core: Canvas (Graphics submodule)'
@@ -1880,6 +1990,7 @@ modules:
       - *saschanaz
       - *tschuster
       - *jjaschke
+      - *vhilla
     machine_name: core_document_object_model
 
   - name: 'Core: DOM File'
@@ -1971,7 +2082,7 @@ modules:
     meta:
       components:
         - Developer Infrastructure::Source Documentation
-      url: <https://firefox-source-docs.mozilla.org/>
+      url: <https://source.firefox.dev/docs/>
       review_group: firefox-source-docs-reviewers
   - name: 'Core: Gecko Profiler'
     description: Gecko's built-in profiler
@@ -1991,7 +2102,7 @@ modules:
         - Beth Rennie
         - Greg Tatum
       group: dev-platform
-      url: <https://firefox-source-docs.mozilla.org/tools/profiler/>
+      url: <https://source.firefox.dev/docs/tools/profiler/>
       components:
         - Core::Gecko Profiler
       review_group: profiler-reviewers
@@ -2864,6 +2975,7 @@ modules:
     owners:
     peers:
       - *glandium
+      - *gstoll
     machine_name: core_preferences
 
   - name: 'Core: Private Browsing'
@@ -2941,6 +3053,7 @@ modules:
     peers:
       - *asuth
       - *jstutte
+      - *jjalkanen
     meta:
       review_group: dom-storage-reviewers
   - name: 'Core: Sandboxing (Linux)'
@@ -3103,7 +3216,7 @@ modules:
       - toolkit/modules/Sqlite.sys.mjs
     meta:
       group: dev-platform
-      url: <https://firefox-source-docs.mozilla.org/storage/index.html>
+      url: <https://source.firefox.dev/docs/storage/index.html>
       components:
         - Core::SQLite and Embedded Database Bindings
       owners_emeritus:
@@ -3333,7 +3446,7 @@ modules:
       url: <https://wiki.mozilla.org/Platform/GFX/WebGPU>
       components:
         - Core::Graphics::WebGPU
-      review_group: webgpu-reviewers
+      review_group: gfx-webgpu-reviewers
       owners_emeritus:
         - *kvark
       peers_emeritus:
@@ -3796,16 +3909,22 @@ modules:
         includes:
           - toolkit/mozapps/update/**/*
         owners:
-          - *cdupuis
+          - *spohl
         peers:
-          - *bytesized
+          - *yannis
         machine_name: application_update
         meta:
+          components:
+            - Toolkit::Application Update
           owners_emeritus:
-            - Robin Steuber
-          peers_emeritus:
-            - Adam Gashlin
+            - Robert Strong
             - Molly Howell
+            - Robin Steuber
+            - Chris DuPuis
+          peers_emeritus:
+            - *mossop
+            - Brian Bondy
+            - Adam Gashlin
           review_group: application-update-reviewers
 
 
@@ -3899,42 +4018,6 @@ modules:
           - *Gijs
         machine_name: download_manager
 
-      - name: Enterprise Policies
-        description: System policies for controlling Firefox.
-        includes:
-          - browser/components/enterprisepolicies/**/*
-        meta: {}
-        owners:
-          - *mkaply
-        peers: []
-        machine_name: enterprise_policies
-
-      - name: Experiments/Rollouts
-        description: Desktop clients for our experiments and off-train deployments
-          systems.
-        includes:
-          - browser/components/nimbus/**/*
-          - toolkit/components/nimbus/**/*
-        meta:
-          owners_emeritus:
-            - Michael Cooper
-          peers_emeritus:
-            - Daniel Thorn
-            - Gijs Kruitbosch
-          components:
-            - Firefox::Normandy
-            - Firefox::Nimbus Desktop Client
-          review_group: nimbus-reviewers
-          url: <https://experimenter.info/>
-        owners:
-          - *beth
-        peers:
-          - *emcminn
-          - *charlie
-          - *aminomancer
-          - *ralkhulaidi
-        machine_name: normandy
-
       - machine_name: firefox_view
         name: Firefox View
         description: The Firefox View page and its modules.
@@ -3982,7 +4065,7 @@ modules:
         meta:
           components:
             - Firefox::IP Protection
-          url: <https://firefox-source-docs.mozilla.org/toolkit/ipprotection/>
+          url: <https://source.firefox.dev/docs/toolkit/ipprotection/>
           review_group: ip-protection-reviewers
         owners:
           - *fchasen
@@ -4013,7 +4096,7 @@ modules:
           components:
             - Firefox::Messaging System
             - Firefox::Tours
-          url: <https://firefox-source-docs.mozilla.org/browser/components/asrouter/docs/>
+          url: <https://source.firefox.dev/docs/browser/components/asrouter/docs/>
           review_group: omc-reviewers
           owners_emeritus:
             - *Mardak
@@ -4086,6 +4169,31 @@ modules:
           - *rhamoui
         machine_name: new_tab_page
 
+      - name: Nimbus
+        description: >
+          Desktop client for studies, rollouts, and opt-in experimentation.
+        includes:
+          - browser/components/nimbus/**/*
+          - toolkit/components/nimbus/**/*
+        meta:
+          owners_emeritus:
+            - Michael Cooper
+          peers_emeritus:
+            - Daniel Thorn
+            - Gijs Kruitbosch
+          components:
+            - Firefox::Nimbus Desktop Client
+          review_group: nimbus-reviewers
+          url: <https://experimenter.info/>
+        owners:
+          - *beth
+        peers:
+          - *emcminn
+          - *charlie
+          - *aminomancer
+          - *ralkhulaidi
+        machine_name: nimbus
+
       - name: Password Manager
         description: Managing, saving and filling logins.
         includes:
@@ -4139,6 +4247,23 @@ modules:
         peers:
           - *niklas
           - *hsohaney
+
+      - name: Profile Backup
+        description: Back up a profile to a file and restore it.
+        includes:
+          - browser/components/backup/**/*
+        meta:
+          components:
+            - Firefox::Profile Backup
+          review_group: desktop-integrations-reviewers
+        owners:
+          - *hsohaney
+        peers:
+          - *aborondo
+          - *iholmes
+          - *mferreiro
+          - *yazan
+        machine_name: profile_backup
 
       - name: Profile Migration
         description: Migrating data from other browsers.
@@ -4270,6 +4395,32 @@ modules:
           - *mconley
         machine_name: settings_ui
 
+      - name: Shell Integration
+        description: >
+          Integration with the OS shell, such as setting Firefox as the default
+          browser, pinning to the taskbar and Start menu, setting the desktop
+          background, and Launch on Login.
+        includes:
+          - browser/app/pbproxy/**/*
+          - browser/components/defaultlaunchonlogin/**/*
+          - browser/components/shell/**/*
+          - browser/modules/FirefoxBridgeExtensionUtils.sys.mjs
+          - browser/modules/WindowsJumpLists.sys.mjs
+          - toolkit/modules/launchonlogin/**/*
+          - toolkit/mozapps/msixcomserver-rust/**/*
+          - toolkit/mozapps/msixcomserver/**/*
+        meta:
+          components:
+            - Firefox::Shell Integration
+          review_group: desktop-integrations-reviewers
+        owners:
+          - *aborondo
+          - *hsohaney
+          - *iholmes
+          - *mferreiro
+        peers: []
+        machine_name: shell_integration
+
       - name: Tabbed Browser
         description: The UI component controlling browser tabs.
         includes:
@@ -4297,6 +4448,22 @@ modules:
           - *jsudiaman
         machine_name: tabbed_browser
 
+      - name: Web Apps
+        description: Pin a site to the taskbar and open it in its own window.
+        includes:
+          - browser/components/taskbartabs/**/*
+        meta:
+          components:
+            - Firefox::Web Apps
+          review_group: desktop-integrations-reviewers
+        owners:
+          - *iholmes
+          - *mferreiro
+        peers:
+          - *aborondo
+          - *hsohaney
+        machine_name: web_apps
+
       - name: Windows Installer
         description: The installer for Windows.
         includes:
@@ -4307,13 +4474,19 @@ modules:
             - Firefox::Installer
           review_group: browser-installer-reviewers
           owners_emeritus:
+            - Robert Strong
             - Molly Howell
+            - Chris DuPuis
           peers_emeritus:
+            - Benjamin Smedberg
+            - *jimm
+            - Brian Bondy
             - *agashlin
             - *nalexander
         owners:
-          - *cdupuis
-        peers: []
+          - *yannis
+        peers:
+          - *spohl
         machine_name: windows_installer
     machine_name: desktop_firefox
 
@@ -4366,7 +4539,7 @@ modules:
         - Daisuke Akatsuka
         - Yulia Startsev
         - Logan Smyth
-        - Julien Wajsberg
+        - *julienw
         - Razvan Caliman
         - Micah Tigley
         - Nick Fitzgerald
@@ -4429,6 +4602,7 @@ modules:
           - mobile/android/android-components/components/feature/tabs/**/*
           - mobile/android/android-components/components/feature/tabgroups-storage/**/*
           - mobile/android/android-components/components/feature/tabdata-coordinator/**/*
+          - mobile/android/android-components/components/feature/tab-settings/**/*
           - mobile/android/fenix/app/src/*/java/org/mozilla/fenix/tabstray/**/*
           - mobile/android/fenix/app/src/*/java/org/mozilla/fenix/tabgroups/**/*
           - mobile/android/fenix/app/src/*/java/org/mozilla/fenix/components/tabs/**/*
@@ -4441,6 +4615,91 @@ modules:
         peers:
           - *calu
           - *jdelorenzo
+
+  - machine_name: firefox_enterprise
+    name: Firefox Enterprise
+    description: Firefox Enterprise builds, including Felt, device posture reporting,
+      enterprise policies and the management console.
+    includes: []
+    excludes: []
+    owners:
+      - *fiji
+      - *mkaply
+    peers: []
+    meta:
+      components:
+        - Enterprise Products::General
+    submodules:
+
+      - machine_name: enterprise_console
+        name: Enterprise Console
+        description: Management console and services backing Firefox Enterprise deployments.
+        includes:
+          - https://github.com/mozilla/enterprise-console
+        meta:
+          components:
+            - Enterprise Products::Console
+            - Enterprise Products::Services
+        owners:
+          - *fiji
+        peers:
+          - *julienw
+          - *michael
+          - *andip
+
+      - machine_name: enterprise_policies
+        name: Enterprise Policies
+        description: System policies for controlling Firefox.
+        includes:
+          - browser/components/enterprisepolicies/**/*
+          - toolkit/components/enterprisepolicies/**/*
+        meta:
+          components:
+            - Firefox::Enterprise Policies
+          review_group: enterprise-reviewers
+        owners:
+          - *mkaply
+        peers:
+          - *jmendez
+          - *janika
+          - *bsmth
+          - *gerardmajax
+      - machine_name: enterprise_firefox
+        name: Firefox
+        description: Enterprise-specific code in the Firefox client, including Felt
+          and device posture reporting.
+        includes:
+          - browser/components/enterprise/**/*
+          - browser/components/FeltURLHandler.sys.mjs
+          - browser/branding/enterprise/**/*
+          - browser/locales/en-US/browser/enterprise/**/*
+          - browser/locales/en-US/chrome/overrides/enterprise.properties
+          - dom/locales/en-US/chrome/enterprise.properties
+          - dom/system/android/AndroidImeiProvider.*
+          - dom/system/linux/ModemManagerImeiProvider.*
+          - dom/system/mac/DummyImeiProvider.*
+          - dom/system/tests/xpcshell/**/*
+          - dom/system/windows/MobileBroadbandImeiProvider.*
+          - services/fxaccounts/EnterpriseAccountsStorage.sys.mjs
+          - testing/enterprise/**/*
+          - toolkit/components/enterprise/**/*
+          - toolkit/components/felt/**/*
+          - toolkit/locales/en-US/crashreporter/crashreporter-enterprise.ftl
+          - toolkit/locales/en-US/toolkit/enterprise/**/*
+          - xpcom/system/nsIImeiProvider.idl
+        meta:
+          components:
+            - Enterprise Products::Firefox
+          review_group: enterprise-reviewers
+        owners:
+          - *mkaply
+          - *gerardmajax
+        peers:
+          - *jporter
+          - *janika
+          - *jmendez
+          - *mkolodziej
+          - *gcp
 
   - machine_name: focus_android
     name: Focus for Android
@@ -4554,7 +4813,7 @@ modules:
     meta:
       components:
         - Remote Protocol
-      url: <https://firefox-source-docs.mozilla.org/remote/>
+      url: <https://source.firefox.dev/docs/remote/>
       review_group: webdriver-reviewers
     owners:
       - *whimboo
@@ -4667,7 +4926,7 @@ modules:
     peers: []
     meta:
       owners_emeritus: []
-      url: https://firefox-source-docs.mozilla.org/services/settings/
+      url: https://source.firefox.dev/docs/services/settings/
       components:
         - 'Firefox :: Remote Settings Client'
       review_group: remote-settings-reviewers
@@ -4920,6 +5179,59 @@ modules:
             - *froydnj
         machine_name: application_startup
 
+      - name: Background Tasks
+        description: Run Firefox in headless mode to do short tasks without a window.
+        includes:
+          - toolkit/components/backgroundtasks/**/*
+        meta:
+          components:
+            - Toolkit::Background Tasks
+          review_group: desktop-integrations-reviewers
+        owners:
+          - *aborondo
+          - *hsohaney
+        peers:
+          - *iholmes
+          - *mferreiro
+        machine_name: background_tasks
+
+      - name: Default Browser Agent
+        description: >
+          Windows scheduled task that reports default browser telemetry and
+          shows notifications.
+        includes:
+          - toolkit/mozapps/defaultagent/**/*
+        meta:
+          components:
+            - Toolkit::Default Browser Agent
+          review_group: desktop-integrations-reviewers
+        owners:
+          - *aborondo
+          - *hsohaney
+          - *iholmes
+        peers:
+          - *mferreiro
+        machine_name: default_browser_agent
+
+      - name: Push Service
+        description: >
+          The Web Push client and the helper that wakes Firefox for push
+          messages.
+        includes:
+          - toolkit/components/push/**/*
+          - toolkit/mozapps/pushnotificationhelper/**/*
+        meta:
+          components:
+            - Toolkit::Push Service
+          review_group: desktop-integrations-reviewers
+        owners:
+          - *aborondo
+        peers:
+          - *hsohaney
+          - *iholmes
+          - *mferreiro
+        machine_name: push_service
+
       - name: Telemetry
         description: >
           The core infrastructure in the Firefox client to send back telemetry
@@ -5081,5 +5393,5 @@ modules:
         - Ryan Tilder
       group: dev-platform
 hashes:
-  config: ba181b5af70cb7515dab697a6934585c04359d1e
-  export: 9b96c6babf6dd5ba48f9378c997779633d6dcd1b
+  config: a9b8f46c03a6e3a65a532deda650499e5e8b927e
+  export: 75a491ab0d10b3c99730931e952cda7c9abc14bd

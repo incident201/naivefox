@@ -33,8 +33,6 @@ CGPathRef CGFontGetGlyphPath(CGFontRef fontRef,
 };
 #endif
 
-#include "cairo-quartz.h"
-
 namespace mozilla {
 namespace gfx {
 
@@ -365,9 +363,7 @@ bool UnscaledFontMac::GetFontFileData(FontFileDataOutput aDataCallback,
          sizeof(fontChecksum));
 
   // we always use an index of 0
-  aDataCallback(buf.data, buf.offset, 0, aBaton);
-
-  return true;
+  return aDataCallback(buf.data, buf.offset, 0, aBaton);
 }
 
 bool UnscaledFontMac::GetFontDescriptor(FontDescriptorOutput aCb,
@@ -410,9 +406,8 @@ bool UnscaledFontMac::GetFontDescriptor(FontDescriptorOutput aCb,
     descriptor.Append(cstr);
   }
 
-  aCb(reinterpret_cast<const uint8_t*>(descriptor.get()), descriptor.Length(),
-      psNameLen, aBaton);
-  return true;
+  return aCb(reinterpret_cast<const uint8_t*>(descriptor.get()),
+             descriptor.Length(), psNameLen, aBaton);
 }
 
 static void CollectVariationsFromDictionary(const void* aKey,
@@ -458,9 +453,8 @@ bool ScaledFontMac::GetFontInstanceData(FontInstanceDataOutput aCb,
   }
 
   InstanceData instance(this);
-  aCb(reinterpret_cast<uint8_t*>(&instance), sizeof(instance),
-      variations.data(), variations.size(), aBaton);
-  return true;
+  return aCb(reinterpret_cast<uint8_t*>(&instance), sizeof(instance),
+             variations.data(), variations.size(), aBaton);
 }
 
 bool ScaledFontMac::GetWRFontInstanceOptions(
@@ -775,12 +769,6 @@ already_AddRefed<ScaledFont> UnscaledFontMac::CreateScaledFontFromWRFont(
   ScaledFontMac::InstanceData instanceData(aOptions, aPlatformOptions);
   return CreateScaledFont(aGlyphSize, reinterpret_cast<uint8_t*>(&instanceData),
                           sizeof(instanceData), aVariations, aNumVariations);
-}
-
-cairo_font_face_t* ScaledFontMac::CreateCairoFontFace(
-    cairo_font_options_t* aFontOptions) {
-  MOZ_ASSERT(mFont);
-  return cairo_quartz_font_face_create_for_cgfont(mFont);
 }
 
 already_AddRefed<UnscaledFont> UnscaledFontMac::CreateFromFontDescriptor(

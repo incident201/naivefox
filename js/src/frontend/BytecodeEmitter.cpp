@@ -65,6 +65,7 @@
 #include "vm/BytecodeUtil.h"  // JOF_*, IsArgOp, IsLocalOp, SET_UINT24, SET_ICINDEX, BytecodeFallsThrough, BytecodeIsJumpTarget
 #include "vm/CompletionKind.h"          // CompletionKind
 #include "vm/ConstantCompareOperand.h"  // ConstantCompareOperand
+#include "vm/EnvironmentObject.h"       // ClassBodyLexicalEnvironmentObject
 #include "vm/FunctionPrefixKind.h"      // FunctionPrefixKind
 #include "vm/GeneratorObject.h"         // AbstractGeneratorObject
 #include "vm/Opcodes.h"                 // JSOp, JSOpLength_*
@@ -294,6 +295,8 @@ bool BytecodeEmitter::checkStrictOrSloppy(JSOp op) const {
 bool BytecodeEmitter::emit1(JSOp op) {
   MOZ_ASSERT(checkStrictOrSloppy(op));
   MOZ_ASSERT(GetOpLength(op) == 1);
+  MOZ_ASSERT_IF(op == JSOp::GetRval || op == JSOp::SetRval,
+                !sc->noScriptRval());
 
   BytecodeOffset offset;
   if (!emitCheck(op, 1, &offset)) {
@@ -1970,6 +1973,32 @@ bool BytecodeEmitter::emitNumberOp(double dval) {
   return emitDouble(dval);
 }
 
+// Appends the string literal of each non-default case in `cases` to
+// `caseValues`, in source order. Leaves `caseValues` empty if any case isn't a
+// string literal.
+static bool AnalyzeSwitchForStringCases(
+    FrontendContext* fc, ListNode* cases,
+    Vector<TaggedParserAtomIndex, 32, SystemAllocPolicy>* caseValues) {
+  for (ParseNode* item : cases->contents()) {
+    CaseClause* caseClause = &item->as<CaseClause>();
+    if (caseClause->isDefault()) {
+      continue;
+    }
+
+    ParseNode* caseValue = caseClause->caseExpression();
+    if (!caseValue->isKind(ParseNodeKind::StringExpr)) {
+      caseValues->clear();
+      return true;
+    }
+
+    if (!caseValues->append(caseValue->as<NameNode>().atom())) {
+      js::ReportOutOfMemory(fc);
+      return false;
+    }
+  }
+  return true;
+}
+
 /*
  * Using MOZ_NEVER_INLINE in here is a workaround for llvm.org/pr14047.
  * LLVM is deciding to inline this function which uses a lot of stack space
@@ -2056,8 +2085,26 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitSwitch(SwitchStatement* switchStmt) {
   }
 
   bool isTableSwitch = tableGen.isValid();
+  bool isStringCond = false;
+  if (!isTableSwitch) {
+    Vector<TaggedParserAtomIndex, 32, SystemAllocPolicy> caseValues;
+    if (!AnalyzeSwitchForStringCases(fc, cases, &caseValues)) {
+      return false;
+    }
+    if (!caseValues.empty() &&
+        !se.canEmitStringCond(
+            mozilla::Span(caseValues.begin(), caseValues.end()),
+            &isStringCond)) {
+      return false;
+    }
+  }
+
   if (isTableSwitch) {
     if (!se.emitTable(tableGen)) {
+      return false;
+    }
+  } else if (isStringCond) {
+    if (!se.emitStringCond()) {
       return false;
     }
   } else {
@@ -2238,7 +2285,7 @@ bool BytecodeEmitter::emitYieldOp(JSOp op) {
   }
 
   MOZ_ASSERT(op == JSOp::InitialYield || op == JSOp::Yield ||
-             op == JSOp::Await);
+             op == JSOp::AwaitThenYield || op == JSOp::Await);
 
   BytecodeOffset off;
   if (!emitN(op, 3, &off)) {
@@ -2248,7 +2295,8 @@ bool BytecodeEmitter::emitYieldOp(JSOp op) {
   // InitialYield is always the first yield node.
   MOZ_ASSERT_IF(op == JSOp::InitialYield, bytecodeSection().numYields() == 0);
 
-  if (op == JSOp::InitialYield || op == JSOp::Yield) {
+  if (op == JSOp::InitialYield || op == JSOp::Yield ||
+      op == JSOp::AwaitThenYield) {
     bytecodeSection().addNumYields();
   }
 
@@ -3068,7 +3116,7 @@ bool BytecodeEmitter::emitIteratorCloseInScope(EmitterScope& currentScope,
   if (iterKind == IteratorKind::Async) {
     if (completionKind != CompletionKind::Throw) {
       // Await clobbers rval, so save the current rval.
-      if (!emit1(JSOp::GetRval)) {
+      if (!emitSaveRvalForAwait()) {
         //          [stack] ... RESULT RVAL
         return false;
       }
@@ -3088,7 +3136,7 @@ bool BytecodeEmitter::emitIteratorCloseInScope(EmitterScope& currentScope,
         //          [stack] ... RESULT RVAL
         return false;
       }
-      if (!emit1(JSOp::SetRval)) {
+      if (!emitRestoreRvalAfterAwait()) {
         //          [stack] ... RESULT
         return false;
       }
@@ -5226,31 +5274,23 @@ bool BytecodeEmitter::emitIf(TernaryNode* ifNode) {
   }
 
 if_again:
-  ParseNode* testNode = ifNode->kid1();
-  auto conditionKind = IfEmitter::ConditionKind::Positive;
-  if (testNode->isKind(ParseNodeKind::NotExpr)) {
-    testNode = testNode->as<UnaryNode>().kid();
-    conditionKind = IfEmitter::ConditionKind::Negative;
-  }
-
   if (!markStepBreakpoint()) {
     return false;
   }
 
   // Emit code for the condition before pushing stmtInfo.
-  // NOTE: NotExpr of testNode may be unwrapped, and in that case the negation
-  //       is handled by conditionKind.
-  if (!emitTree(testNode)) {
+  if (!emitTreeForCondition(ifNode->kid1(), JSOp::JumpIfFalse,
+                            ifThenElse.condFalseJumps())) {
     return false;
   }
 
   ParseNode* elseNode = ifNode->kid3();
   if (elseNode) {
-    if (!ifThenElse.emitThenElse(conditionKind)) {
+    if (!ifThenElse.emitThenElse(IfEmitter::ConditionKind::Emitted)) {
       return false;
     }
   } else {
-    if (!ifThenElse.emitThen(conditionKind)) {
+    if (!ifThenElse.emitThen(IfEmitter::ConditionKind::Emitted)) {
       return false;
     }
   }
@@ -5827,7 +5867,7 @@ bool BytecodeEmitter::emitSpread(SelfHostedIter selfHostedIter) {
       return false;
     }
 
-    if (!loopInfo.emitLoopEnd(this, JSOp::Goto, TryNoteKind::ForOf)) {
+    if (!loopInfo.emitLoopEnd(this, TryNoteKind::ForOf)) {
       //            [stack] NEXT ITER ARR I
       return false;
     }
@@ -6202,8 +6242,8 @@ bool BytecodeEmitter::emitCStyleFor(
     if (!markStepBreakpoint()) {
       return false;
     }
-    if (!emitTree(cond)) {
-      //            [stack] VAL
+    if (!emitTreeForCondition(cond, JSOp::JumpIfFalse, cfor.condFalseJumps())) {
+      //            [stack]
       return false;
     }
   }
@@ -6354,7 +6394,8 @@ bool BytecodeEmitter::emitDo(BinaryNode* doNode) {
   if (!markStepBreakpoint()) {
     return false;
   }
-  if (!emitTree(condNode)) {
+  if (!emitTreeForCondition(condNode, JSOp::JumpIfFalse,
+                            doWhile.condFalseJumps())) {
     return false;
   }
 
@@ -6382,7 +6423,7 @@ bool BytecodeEmitter::emitWhile(BinaryNode* whileNode) {
   if (!markStepBreakpoint()) {
     return false;
   }
-  if (!emitTree(condNode)) {
+  if (!emitTreeForCondition(condNode, JSOp::JumpIfFalse, wh.condFalseJumps())) {
     return false;
   }
 
@@ -6794,13 +6835,9 @@ bool BytecodeEmitter::emitYield(UnaryNode* yieldNode) {
     }
   }
 
-  if (sc->asSuspendableContext()->isAsync()) {
-    MOZ_ASSERT(!needsIteratorResult);
-    if (!emitAwaitInInnermostScope()) {
-      //            [stack] RESULT
-      return false;
-    }
-  }
+  // In async generators, JSOp::AwaitThenYield performs the Await.
+  bool isAsync = sc->asSuspendableContext()->isAsync();
+  MOZ_ASSERT_IF(isAsync, !needsIteratorResult);
 
   if (needsIteratorResult) {
     if (!emitFinishIteratorResult(false)) {
@@ -6817,7 +6854,7 @@ bool BytecodeEmitter::emitYield(UnaryNode* yieldNode) {
     return false;
   }
 
-  if (!emitYieldOp(JSOp::Yield)) {
+  if (!emitYieldOp(isAsync ? JSOp::AwaitThenYield : JSOp::Yield)) {
     //              [stack] YIELDRESULT RESUMEKIND
     return false;
   }
@@ -6838,6 +6875,22 @@ bool BytecodeEmitter::emitAwaitInInnermostScope(UnaryNode* awaitNode) {
     return false;
   }
   return emitAwaitInInnermostScope();
+}
+
+bool BytecodeEmitter::emitSaveRvalForAwait() {
+  if (sc->noScriptRval()) {
+    // Push |undefined| to keep the same stack layout.
+    return emit1(JSOp::Undefined);
+  }
+  return emit1(JSOp::GetRval);
+}
+
+bool BytecodeEmitter::emitRestoreRvalAfterAwait() {
+  if (sc->noScriptRval()) {
+    // Pop the |undefined| value pushed in |emitSaveRvalForAwait|.
+    return emit1(JSOp::Pop);
+  }
+  return emit1(JSOp::SetRval);
 }
 
 bool BytecodeEmitter::emitAwaitInScope(EmitterScope& currentScope) {
@@ -7330,7 +7383,7 @@ bool BytecodeEmitter::emitYieldStar(ParseNode* iter) {
     //              [stack] NEXT ITER RVAL RESUMEKIND
     return false;
   }
-  if (!loopInfo.emitLoopEnd(this, JSOp::Goto, TryNoteKind::Loop)) {
+  if (!loopInfo.emitLoopEnd(this, TryNoteKind::Loop)) {
     //              [stack] NEXT ITER RVAL RESUMEKIND
     return false;
   }
@@ -9361,6 +9414,79 @@ bool BytecodeEmitter::emitOptionalPrivateExpression(
   return true;
 }
 
+bool BytecodeEmitter::emitTreeForCondition(ParseNode* cond, JSOp jumpOp,
+                                           JumpList* jumps) {
+  MOZ_ASSERT(jumpOp == JSOp::JumpIfFalse || jumpOp == JSOp::JumpIfTrue);
+
+  while (true) {
+    // Emit `!x` as `x` with an inverted |jumpOp|.
+    if (cond->isKind(ParseNodeKind::NotExpr)) {
+      cond = cond->as<UnaryNode>().kid();
+      jumpOp =
+          jumpOp == JSOp::JumpIfFalse ? JSOp::JumpIfTrue : JSOp::JumpIfFalse;
+      continue;
+    }
+    // Emit `x, y` as `x` for its side effects followed by `y` as the condition.
+    // This is a common pattern in minified code.
+    if (cond->isKind(ParseNodeKind::CommaExpr)) {
+      ListNode* operands = &cond->as<ListNode>();
+      if (!emitSequenceExprUnusedOperands(operands)) {
+        return false;
+      }
+      cond = operands->last();
+      if (!updateSourceCoordNotes(cond->pn_pos.begin)) {
+        return false;
+      }
+      continue;
+    }
+    break;
+  }
+
+  if (cond->isKind(ParseNodeKind::AndExpr) ||
+      cond->isKind(ParseNodeKind::OrExpr)) {
+    AutoCheckRecursionLimit recursion(fc);
+    if (!recursion.check(fc)) {
+      return false;
+    }
+
+    // Operands before the last one need a short-circuit jump. There are two
+    // cases:
+    // * If |jumpOp| matches the operator (JumpIfFalse for &&, JumpIfTrue for
+    //   ||), they jump directly to |jumps|. For example, for `if (x && y)` a
+    //   falsy |x| jumps to the else-branch.
+    // * Otherwise, they jump to the code after this condition, skipping the
+    //   remaining operands. For example, for `if (x || y)` a truthy |x| skips
+    //   |y| and enters the then-branch.
+    JumpList afterCondition;
+    JSOp shortCircuitOp = cond->isKind(ParseNodeKind::AndExpr)
+                              ? JSOp::JumpIfFalse
+                              : JSOp::JumpIfTrue;
+    JumpList* shortCircuitJumps =
+        shortCircuitOp == jumpOp ? jumps : &afterCondition;
+    TDZCheckCache tdzCache(this);
+    ListNode* operands = &cond->as<ListNode>();
+    for (ParseNode* operand : operands->contentsTo(operands->last())) {
+      if (!emitTreeForCondition(operand, shortCircuitOp, shortCircuitJumps)) {
+        return false;
+      }
+    }
+    if (!emitTreeForCondition(operands->last(), jumpOp, jumps)) {
+      return false;
+    }
+    return emitJumpTargetAndPatch(afterCondition);
+  }
+
+  if (!emitTree(cond)) {
+    //              [stack] VAL
+    return false;
+  }
+  if (!emitJump(jumpOp, jumps)) {
+    //              [stack]
+    return false;
+  }
+  return true;
+}
+
 bool BytecodeEmitter::emitShortCircuit(ListNode* node, ValueUsage valueUsage) {
   MOZ_ASSERT(node->isKind(ParseNodeKind::OrExpr) ||
              node->isKind(ParseNodeKind::CoalesceExpr) ||
@@ -9421,7 +9547,7 @@ bool BytecodeEmitter::emitShortCircuit(ListNode* node, ValueUsage valueUsage) {
   return true;
 }
 
-bool BytecodeEmitter::emitSequenceExpr(ListNode* node, ValueUsage valueUsage) {
+bool BytecodeEmitter::emitSequenceExprUnusedOperands(ListNode* node) {
   for (ParseNode* child : node->contentsTo(node->last())) {
     if (!updateSourceCoordNotes(child->pn_pos.begin)) {
       return false;
@@ -9433,7 +9559,13 @@ bool BytecodeEmitter::emitSequenceExpr(ListNode* node, ValueUsage valueUsage) {
       return false;
     }
   }
+  return true;
+}
 
+bool BytecodeEmitter::emitSequenceExpr(ListNode* node, ValueUsage valueUsage) {
+  if (!emitSequenceExprUnusedOperands(node)) {
+    return false;
+  }
   ParseNode* child = node->last();
   if (!updateSourceCoordNotes(child->pn_pos.begin)) {
     return false;
@@ -9489,20 +9621,12 @@ bool BytecodeEmitter::emitConditionalExpression(
     return false;
   }
 
-  ParseNode* conditionNode = &conditional.condition();
-  auto conditionKind = IfEmitter::ConditionKind::Positive;
-  if (conditionNode->isKind(ParseNodeKind::NotExpr)) {
-    conditionNode = conditionNode->as<UnaryNode>().kid();
-    conditionKind = IfEmitter::ConditionKind::Negative;
-  }
-
-  // NOTE: NotExpr of conditionNode may be unwrapped, and in that case the
-  //       negation is handled by conditionKind.
-  if (!emitTree(conditionNode)) {
+  if (!emitTreeForCondition(&conditional.condition(), JSOp::JumpIfFalse,
+                            cond.condFalseJumps())) {
     return false;
   }
 
-  if (!cond.emitThenElse(conditionKind)) {
+  if (!cond.emitThenElse()) {
     return false;
   }
 
@@ -9683,7 +9807,7 @@ bool BytecodeEmitter::emitPropertyList(ListNode* obj, PropertyEmitter& pe,
     // involving "__proto__", performs [[Prototype]] mutation.
     if (propdef->isKind(ParseNodeKind::MutateProto)) {
       //            [stack] OBJ
-      MOZ_ASSERT(type == ObjectLiteral);
+      MOZ_ASSERT(type == ObjectLiteral || type == ObjectLiteralClone);
       if (!pe.prepareForProtoValue(propdef->pn_pos.begin)) {
         //          [stack] OBJ
         return false;
@@ -9700,7 +9824,11 @@ bool BytecodeEmitter::emitPropertyList(ListNode* obj, PropertyEmitter& pe,
     }
 
     if (propdef->isKind(ParseNodeKind::Spread)) {
-      MOZ_ASSERT(type == ObjectLiteral);
+      MOZ_ASSERT(type == ObjectLiteral || type == ObjectLiteralClone);
+      if (type == ObjectLiteralClone && propdef == obj->head()) {
+        // JSOp::CloneObject already copied this one.
+        continue;
+      }
       //            [stack] OBJ
       if (!pe.prepareForSpreadOperand(propdef->pn_pos.begin)) {
         //          [stack] OBJ OBJ
@@ -10422,12 +10550,12 @@ static bool IsPrivateInstanceAccessor(const ClassMethod* classMethod) {
          classMethod->accessorType() != AccessorType::None;
 }
 
-bool BytecodeEmitter::emitCreateMemberInitializers(ClassEmitter& ce,
-                                                   ListNode* obj,
-                                                   FieldPlacement placement
+bool BytecodeEmitter::emitCreateMemberInitializers(
+    ClassEmitter& ce, ListNode* obj, FieldPlacement placement,
+    mozilla::Span<const InlinedField> alreadyInlinedFields
 #ifdef ENABLE_DECORATORS
-                                                   ,
-                                                   bool hasHeritage
+    ,
+    bool hasHeritage
 #endif
 ) {
   // FieldPlacement::Instance, hasHeritage == false
@@ -10449,6 +10577,8 @@ bool BytecodeEmitter::emitCreateMemberInitializers(ClassEmitter& ce,
   }
 
   size_t numInitializers = memberInitializers->numMemberInitializers;
+  MOZ_ASSERT(alreadyInlinedFields.size() <= numInitializers);
+  numInitializers -= alreadyInlinedFields.size();
   if (numInitializers == 0) {
     return true;
   }
@@ -10472,8 +10602,17 @@ bool BytecodeEmitter::emitCreateMemberInitializers(ClassEmitter& ce,
     }
   }
 
+  // The leading instance fields were inlined into the constructor.
+  size_t numSkipped = 0;
   for (ParseNode* propdef : obj->contents()) {
     if (!HasInitializer(propdef, isStatic)) {
+      continue;
+    }
+    if (numSkipped < alreadyInlinedFields.size()) {
+      MOZ_ASSERT(propdef->as<ClassField>().name().is<NameNode>());
+      MOZ_ASSERT(propdef->as<ClassField>().name().as<NameNode>().atom() ==
+                 alreadyInlinedFields[numSkipped].name);
+      numSkipped++;
       continue;
     }
 
@@ -11056,6 +11195,92 @@ const MemberInitializers& BytecodeEmitter::findMemberInitializersForCall()
   return *compilationState.scopeContext.memberInitializers;
 }
 
+bool BytecodeEmitter::emitGetConstructorPrivateBrand(
+    const MemberInitializers& memberInitializers) {
+  // Load the |.privateBrand| for the constructor found by
+  // |findMemberInitializersForCall|. This is used at the start of base class
+  // constructors and after |super()| calls in derived class constructors.
+  //
+  // We can't look up |.privateBrand| by name here. Each class with private
+  // methods has its own |.privateBrand| binding in its class body scope, and
+  // |super()| can be inside the class body of a nested class. For example:
+  //
+  //   class Outer extends Base {
+  //     #outerMethod() {}
+  //     constructor() {
+  //       class Inner {
+  //         #innerMethod() {}
+  //         [super()]() {}
+  //       }
+  //     }
+  //   }
+  //
+  // Here a name lookup from |super()| would find Inner's |.privateBrand|, but
+  // the |super()| belongs to Outer's constructor, so the brand must come from
+  // Outer.
+
+  MOZ_ASSERT(memberInitializers.hasPrivateBrand);
+
+  // Find the constructor (the nearest non-arrow function scope), then load
+  // |.privateBrand| from the class body scope enclosing it.
+  uint32_t numHops = 0;
+  bool foundConstructor = false;
+  for (const auto* current = this; current; current = current->parent) {
+    for (EmitterScope* es = current->innermostEmitterScope(); es;
+         es = es->enclosingInFrame()) {
+      AbstractScopePtr scope = es->scope(current);
+      if (foundConstructor && scope.is<ClassBodyScope>()) {
+        MOZ_RELEASE_ASSERT(scope.hasEnvironment());
+        return emitGetPrivateBrandAtHops(numHops);
+      }
+      if (scope.is<FunctionScope>() && !scope.isArrow()) {
+        MOZ_ASSERT(!foundConstructor);
+        MOZ_ASSERT(&current->sc->asFunctionBox()->memberInitializers() ==
+                   &memberInitializers);
+        foundConstructor = true;
+      }
+      if (scope.hasEnvironment()) {
+        numHops++;
+      }
+    }
+  }
+
+  MOZ_ASSERT(compilationState.input.target ==
+                 CompilationInput::CompilationTarget::Delazification ||
+             compilationState.input.target ==
+                 CompilationInput::CompilationTarget::Eval);
+
+  // For lazy functions and direct eval, continue at the compilation's enclosing
+  // scope.
+  for (InputScopeIter si(compilationState.input.enclosingScope); si; si++) {
+    if (foundConstructor && si.kind() == ScopeKind::ClassBody) {
+      MOZ_RELEASE_ASSERT(si.hasSyntacticEnvironment());
+      return emitGetPrivateBrandAtHops(numHops);
+    }
+    if (si.kind() == ScopeKind::Function && !si.scope().isArrow()) {
+      MOZ_ASSERT(!foundConstructor);
+      MOZ_ASSERT(si.scope().useMemberInitializers());
+      MOZ_ASSERT(si.scope().getMemberInitializers().serialize() ==
+                 memberInitializers.serialize());
+      foundConstructor = true;
+    }
+    if (si.hasSyntacticEnvironment()) {
+      numHops++;
+    }
+  }
+
+  MOZ_CRASH("Class constructor without enclosing class body scope");
+}
+
+bool BytecodeEmitter::emitGetPrivateBrandAtHops(uint32_t numHops) {
+  MOZ_RELEASE_ASSERT(numHops < ENVCOORD_HOPS_LIMIT - 1);
+  NameLocation loc = NameLocation::EnvironmentCoordinate(
+      BindingKind::Synthetic, numHops,
+      ClassBodyLexicalEnvironmentObject::privateBrandSlot());
+  return emitGetNameAtLocation(
+      TaggedParserAtomIndex::WellKnown::dot_privateBrand_(), loc);
+}
+
 bool BytecodeEmitter::emitInlinedFieldValue(const InlinedField& field) {
   switch (field.valueKind) {
     case InlinedFieldValueKind::Number:
@@ -11080,6 +11305,29 @@ bool BytecodeEmitter::emitInlinedFieldValue(const InlinedField& field) {
       }
       return emitGCIndexOp(JSOp::NewObject, index);
     }
+    case InlinedFieldValueKind::StaticRead: {
+      // This read can run a getter or throw. It runs in the constructor's
+      // frame, so stack traces have no initializer frame for the field.
+      TaggedParserAtomIndex ownerName = sc->asFunctionBox()->explicitName();
+      MOZ_ASSERT(ownerName);
+      NameLocation owner = lookupName(ownerName);
+      bool skipTDZCheck = false;
+#ifndef ENABLE_DECORATORS
+      // A constructor only runs once the class binding is initialized.
+      skipTDZCheck = owner.kind() == NameLocation::Kind::EnvironmentCoordinate;
+#endif
+      if (skipTDZCheck ? !emitEnvCoordOp(JSOp::GetAliasedVar,
+                                         owner.environmentCoordinate())
+                       : !emitGetNameAtLocation(ownerName, owner)) {
+        return false;
+      }
+      if (field.staticMemberIsPrivate) {
+        PrivateOpEmitter xoe(this, PrivateOpEmitter::Kind::Get,
+                             field.staticMember);
+        return xoe.emitReference() && xoe.emitGet();
+      }
+      return emitAtomOp(JSOp::GetProp, field.staticMember);
+    }
   }
   MOZ_CRASH("unexpected InlinedFieldValueKind");
 }
@@ -11096,7 +11344,7 @@ bool BytecodeEmitter::emitInitializeInstanceMembers(
       //            [stack] THIS
       return false;
     }
-    if (!emitGetName(TaggedParserAtomIndex::WellKnown::dot_privateBrand_())) {
+    if (!emitGetConstructorPrivateBrand(memberInitializers)) {
       //            [stack] THIS BRAND
       return false;
     }
@@ -11125,8 +11373,10 @@ bool BytecodeEmitter::emitInitializeInstanceMembers(
     }
   }
 
+  size_t numInlinedFields = 0;
   if (memberInitializers.hasInlinedFields) {
     MOZ_ASSERT(!isDerivedClassConstructor);
+    numInlinedFields = sc->asFunctionBox()->inlinedFields().size();
     for (const InlinedField& field : sc->asFunctionBox()->inlinedFields()) {
       if (!emitGetName(TaggedParserAtomIndex::WellKnown::dot_this_())) {
         //              [stack] THIS
@@ -11171,10 +11421,11 @@ bool BytecodeEmitter::emitInitializeInstanceMembers(
         return false;
       }
     }
-    return true;
   }
 
-  size_t numInitializers = memberInitializers.numMemberInitializers;
+  // The remaining fields run through .initializers, after the inlined ones.
+  size_t numInitializers =
+      memberInitializers.numMemberInitializers - numInlinedFields;
   if (numInitializers > 0) {
     if (!emitGetName(TaggedParserAtomIndex::WellKnown::dot_initializers_())) {
       //              [stack] ARRAY
@@ -11570,7 +11821,7 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitObject(ListNode* objNode) {
   // limit us to evaluating object literals at the end of parse, when we're
   // allowed to allocate GC things.
   //
-  // There are four cases here, in descending order of preference:
+  // There are five cases here, in descending order of preference:
   //
   // 1. The list of property names is "normal" and constant (no computed
   //    values, no integer indices), the values are all simple constants
@@ -11595,7 +11846,14 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitObject(ListNode* objNode) {
   //    of the object each time it executes. The emitted bytecode still needs
   //    InitProp ops to set the values in this case.
   //
-  // 4. Any other case. As a fallback, we use NewInit to create a new, empty
+  // 4. The literal begins with a spread, as in `{...x}` or `{...x, a: 1}`. Its
+  //    property names are only known at run time, from |x|, and can differ
+  //    each time it executes, so we emit JSOp::CloneObject, which allocates the
+  //    result knowing |x| and copies its own enumerable properties, and then
+  //    emit bytecode to initialize the remaining properties one-by-one. This is
+  //    still faster than the fallback.
+  //
+  // 5. Any other case. As a fallback, we use NewInit to create a new, empty
   //    object (i.e., `{}`) and then emit bytecode to initialize its properties
   //    one-by-one.
 
@@ -11603,6 +11861,9 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitObject(ListNode* objNode) {
   bool useObjLiteralValues = false;
   isPropertyListObjLiteralCompatible(objNode, &useObjLiteralValues,
                                      &useObjLiteral);
+  bool useClone =
+      objNode->head() && objNode->head()->isKind(ParseNodeKind::Spread);
+  MOZ_ASSERT_IF(useClone, !useObjLiteral);
 
   //                [stack]
   //
@@ -11644,8 +11905,18 @@ MOZ_NEVER_INLINE bool BytecodeEmitter::emitObject(ListNode* objNode) {
         return false;
       }
     }
+  } else if (useClone) {
+    // Case 4 above
+    if (!oe.emitObjectClone(objNode)) {
+      //            [stack] OBJ
+      return false;
+    }
+    if (!emitPropertyList(objNode, oe, ObjectLiteralClone)) {
+      //            [stack] OBJ
+      return false;
+    }
   } else {
-    // Case 4 above: no ObjLiteral use, just bytecode to build the object from
+    // Case 5 above: no ObjLiteral use, just bytecode to build the object from
     // scratch.
     if (!oe.emitObject(objNode->count())) {
       //            [stack] OBJ
@@ -12529,11 +12800,11 @@ bool BytecodeEmitter::emitClass(
       }
 #endif
       // Any class with field initializers will have a constructor
-      if (!ctor->funbox()->memberInitializers().hasInlinedFields &&
-          !emitCreateMemberInitializers(ce, classMembers,
-                                        FieldPlacement::Instance
+      if (!emitCreateMemberInitializers(ce, classMembers,
+                                        FieldPlacement::Instance,
+                                        ctor->funbox()->inlinedFields()
 #ifdef ENABLE_DECORATORS
-                                        ,
+                                            ,
                                         isDerived
 #endif
                                         )) {
@@ -12583,7 +12854,7 @@ bool BytecodeEmitter::emitClass(
   }
 #endif
 
-  if (!emitCreateMemberInitializers(ce, classMembers, FieldPlacement::Static
+  if (!emitCreateMemberInitializers(ce, classMembers, FieldPlacement::Static, {}
 #ifdef ENABLE_DECORATORS
                                     ,
                                     false

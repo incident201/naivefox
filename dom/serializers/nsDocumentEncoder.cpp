@@ -2018,8 +2018,6 @@ Result<RawRangeBoundary, nsresult> nsHTMLCopyEncoder::GetPromotedStartPoint(
     const RawRangeBoundary& aPoint, const nsINode* const aCommon) const {
   MOZ_ASSERT(aPoint.IsSet());
 
-  using OffsetFilter = RawRangeBoundary::OffsetFilter;
-
   // default values
   if (aCommon == aPoint.GetContainer() ||
       IsRoot(aPoint.GetContainer(), aPoint.GetTreeKind())) {
@@ -2037,7 +2035,7 @@ Result<RawRangeBoundary, nsresult> nsHTMLCopyEncoder::GetPromotedStartPoint(
       // general solution that truly detects all cases of non-significant
       // whitesace with no false alarms.
       if (!nodeAsText->TextStartsWithOnlyWhitespace(
-              *aPoint.Offset(OffsetFilter::kValidOrInvalidOffsets))) {
+              aPoint.ValidOrInvalidOffset())) {
         return aPoint;
       }
       resetPromotion = true;
@@ -2113,8 +2111,8 @@ Result<RawRangeBoundary, nsresult> nsHTMLCopyEncoder::GetPromotedStartPoint(
       nsIContent* const parentContent =
           nsIContent::FromNodeOrNull(point.GetContainer());
       if (parentContent && parentContent->IsHTMLElement() &&
-          nsHTMLElement::IsBlock(
-              nsHTMLTags::AtomTagToId(parentContent->NodeInfo()->NameAtom()))) {
+          nsHTMLElement::IsBlock(parentContent->NodeInfo()->HTMLTag().valueOr(
+              eHTMLTag_userdefined))) {
         resetPromotion = false;
       }
     }
@@ -2140,8 +2138,6 @@ Result<RawRangeBoundary, nsresult> nsHTMLCopyEncoder::GetPromotedEndPoint(
     const RawRangeBoundary& aPoint, const nsINode* const aCommon) const {
   MOZ_ASSERT(aPoint.IsSet());
 
-  using OffsetFilter = RawRangeBoundary::OffsetFilter;
-
   // default values
   if (aCommon == aPoint.GetContainer() ||
       IsRoot(aPoint.GetContainer(), aPoint.GetTreeKind())) {
@@ -2160,7 +2156,7 @@ Result<RawRangeBoundary, nsresult> nsHTMLCopyEncoder::GetPromotedEndPoint(
         // general solution that truly detects all cases of non-significant
         // whitespace with no false alarms.
         if (!nodeAsText->TextEndsWithOnlyWhitespace(
-                *aPoint.Offset(OffsetFilter::kValidOrInvalidOffsets))) {
+                aPoint.ValidOrInvalidOffset())) {
           return aPoint;
         }
         resetPromotion = true;
@@ -2210,8 +2206,8 @@ Result<RawRangeBoundary, nsresult> nsHTMLCopyEncoder::GetPromotedEndPoint(
       nsIContent* const parentContent =
           nsIContent::FromNodeOrNull(point.GetContainer());
       if (parentContent && parentContent->IsHTMLElement() &&
-          nsHTMLElement::IsBlock(
-              nsHTMLTags::AtomTagToId(parentContent->NodeInfo()->NameAtom()))) {
+          nsHTMLElement::IsBlock(parentContent->NodeInfo()->HTMLTag().valueOr(
+              eHTMLTag_userdefined))) {
         resetPromotion = false;
       }
     }

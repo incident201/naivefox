@@ -5,24 +5,18 @@
 from setuptools import setup
 
 PACKAGE_NAME = "mozdevice"
-PACKAGE_VERSION = "4.3.0"
+PACKAGE_VERSION = "4.4.0"
 
-deps = ["mozlog >= 6.0"]
+deps = ["mozlog >= 6.0", "mozprocess >= 1.3.0"]
 
 setup(
     name=PACKAGE_NAME,
     version=PACKAGE_VERSION,
     description="Mozilla-authored device management",
-    long_description="see https://firefox-source-docs.mozilla.org/mozbase/index.html",
+    long_description="see https://source.firefox.dev/docs/mozbase/index.html",
     classifiers=[
         "Programming Language :: Python",
         "Programming Language :: Python :: 3 :: Only",
-        "Programming Language :: Python :: 3.8",
-        "Programming Language :: Python :: 3.9",
-        "Programming Language :: Python :: 3.10",
-        "Programming Language :: Python :: 3.11",
-        "Programming Language :: Python :: 3.12",
-        "Programming Language :: Python :: 3.13",
     ],
     # Get strings from http://pypi.python.org/pypi?%3Aaction=list_classifiers
     keywords="",
@@ -37,5 +31,5 @@ setup(
     entry_points="""
       # -*- Entry points: -*-
       """,
-    python_requires=">=3.8",
+    python_requires=">=3.9",
 )

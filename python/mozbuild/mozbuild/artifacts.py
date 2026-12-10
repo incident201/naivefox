@@ -44,6 +44,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import threading
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
@@ -80,6 +81,9 @@ NUM_PUSHHEADS_TO_QUERY_PER_PARENT = 50
 NUM_REVISIONS_TO_QUERY = 500
 
 MAX_CACHED_TASKS = 400  # Number of pushheads to cache Task Cluster task data for.
+
+# Number of (tree, pushhead) candidates to look up in the index concurrently.
+MAX_CONCURRENT_ARTIFACT_FINDS = 8
 
 # Downloaded artifacts are cached, and a subset of their contents extracted for
 # easy installation.  This is most noticeable on Mac OS X: since mounting and
@@ -745,6 +749,7 @@ class LinuxArtifactJob(ArtifactJob):
         "{product}/plugin-container",
         "{product}/updater",
         "{product}/gfxtest",
+        "{product}/llvm-symbolizer",
         "{product}/**/*.so",
         # Preserve signatures when present.
         "{product}/**/*.sig",
@@ -846,6 +851,7 @@ class MacArtifactJob(ArtifactJob):
                 "{product}",
                 "{product}-bin",
                 "*.dylib",
+                "llvm-symbolizer",
                 "nmhproxy",
                 "pingsender",
                 "plugin-container.app/Contents/MacOS/plugin-container",
@@ -1097,26 +1103,19 @@ class UnfilteredProjectPackageArtifactJob(ArtifactJob):
                 )
 
 
-def startswithwhich(s, prefixes):
-    for prefix in prefixes:
-        if s.startswith(prefix):
-            return prefix
-
-
-JOB_DETAILS = {
-    j: {
-        "android": AndroidArtifactJob,
-        "linux": LinuxArtifactJob,
-        "macosx": MacArtifactJob,
-        "win": WinArtifactJob,
-    }[startswithwhich(j, ("android", "linux", "macosx", "win"))]
-    for j in JOB_CHOICES
+JOB_CLASSES = {
+    "android": AndroidArtifactJob,
+    "linux64": LinuxArtifactJob,
+    "macosx64": MacArtifactJob,
+    "win32": WinArtifactJob,
+    "win64": WinArtifactJob,
 }
 
 
-def cachedmethod(cachefunc):
+def cachedmethod(cachefunc, lockfunc):
     """Decorator to wrap a class or instance method with a memoizing callable that
-    saves results in a (possibly shared) cache.
+    saves results in a (possibly shared) cache. `lockfunc` returns the lock
+    guarding accesses to that cache.
     """
 
     def decorator(method):
@@ -1124,14 +1123,16 @@ def cachedmethod(cachefunc):
             mapping = cachefunc(self)
             if mapping is None:
                 return method(self, *args, **kwargs)
+            lock = lockfunc(self)
             key = (method.__name__, args, tuple(sorted(kwargs.items())))
-            try:
-                value = mapping[key]
-                return value
-            except KeyError:
-                pass
+            with lock:
+                try:
+                    return mapping[key]
+                except KeyError:
+                    pass
             result = method(self, *args, **kwargs)
-            mapping[key] = result
+            with lock:
+                mapping[key] = result
             return result
 
         return functools.update_wrapper(wrapper, method)
@@ -1158,6 +1159,7 @@ class CacheManager:
     ):
         self._skip_cache = skip_cache
         self._cache = pylru.lrucache(cache_size, callback=cache_callback)
+        self._cache_lock = threading.Lock()
         self._cache_filename = mozpath.join(cache_dir, cache_name + "-cache.pickle")
         self._log = log
         mkdir(cache_dir, not_indexed=True)
@@ -1234,7 +1236,7 @@ class PushheadCache(CacheManager):
             skip_cache=skip_cache,
         )
 
-    @cachedmethod(operator.attrgetter("_cache"))
+    @cachedmethod(operator.attrgetter("_cache"), operator.attrgetter("_cache_lock"))
     def parent_push(self, tree, revision):
         """Return the id and head revision of the push containing ``revision``
         on ``tree``."""
@@ -1252,11 +1254,11 @@ class PushheadCache(CacheManager):
         [(found_pushid, push)] = result["pushes"].items()
         return int(found_pushid), push["changesets"][-1]
 
-    @cachedmethod(operator.attrgetter("_cache"))
+    @cachedmethod(operator.attrgetter("_cache"), operator.attrgetter("_cache_lock"))
     def parent_pushhead_id(self, tree, revision):
         return self.parent_push(tree, revision)[0]
 
-    @cachedmethod(operator.attrgetter("_cache"))
+    @cachedmethod(operator.attrgetter("_cache"), operator.attrgetter("_cache_lock"))
     def pushid_range(self, tree, start, end):
         pushid_url_tmpl = (
             "https://hg.mozilla.org/{tree}/json-pushes?"
@@ -1269,6 +1271,29 @@ class PushheadCache(CacheManager):
         )
         result = req.json()
         return [p["changesets"][-1] for p in result["pushes"].values()]
+
+
+def _index_trees(tree, job):
+    """Index names under which tree may publish job, most likely first."""
+    # Grab the second part of the repo name, which is generally how things
+    # are indexed. Eg: 'integration/autoland' is indexed as 'autoland'
+    tree = tree.rpartition("/")[2]
+
+    # Optimized builds are normally only published to the `.shippable`
+    # index. Some consumers (e.g. the Android Gradle python tests) run on
+    # autoland, where shippable Android builds aren't scheduled by default;
+    # with MOZ_ARTIFACT_ALLOW_NON_SHIPPABLE they fall back to the regular
+    # per-push opt builds. The shippable index is still tried first, so
+    # branches that only publish shippable builds (central, beta, release,
+    # esr) are unaffected. See bug 1768186 for lifting this more generally.
+    # The app-services duplicates are not shippable builds, so they
+    # publish the plain namespace rather than the shippable one.
+    if job.endswith("-opt") and "-appservices-" not in job:
+        # With the opt-in, and for jobs outside JOB_CHOICES, try both.
+        if os.environ.get("MOZ_ARTIFACT_ALLOW_NON_SHIPPABLE") or job not in JOB_CHOICES:
+            return [f"{tree}.shippable", tree]
+        return [f"{tree}.shippable"]
+    return [tree]
 
 
 class TaskCache(CacheManager):
@@ -1284,34 +1309,12 @@ class TaskCache(CacheManager):
             skip_cache=skip_cache,
         )
 
-    @cachedmethod(operator.attrgetter("_cache"))
+    @cachedmethod(operator.attrgetter("_cache"), operator.attrgetter("_cache_lock"))
     def artifacts(self, tree, job, job_configuration, rev):
-        # Grab the second part of the repo name, which is generally how things
-        # are indexed. Eg: 'integration/autoland' is indexed as
-        # 'autoland'
-        tree = tree.split("/")[1] if "/" in tree else tree
-
-        # Optimized builds are normally only published to the `.shippable`
-        # index. Some consumers (e.g. the Android Gradle python tests) run on
-        # autoland, where shippable Android builds aren't scheduled by default;
-        # with MOZ_ARTIFACT_ALLOW_NON_SHIPPABLE they fall back to the regular
-        # per-push opt builds. The shippable index is still tried first, so
-        # branches that only publish shippable builds (central, beta, release,
-        # esr) are unaffected. See bug 1768186 for lifting this more generally.
-        # The app-services duplicates are not shippable builds, so they
-        # publish the plain namespace rather than the shippable one.
-        if job.endswith("-opt") and "-appservices-" not in job:
-            if os.environ.get("MOZ_ARTIFACT_ALLOW_NON_SHIPPABLE"):
-                trees = [f"{tree}.shippable", tree]
-            else:
-                trees = [f"{tree}.shippable"]
-        else:
-            trees = [tree]
-
         from taskcluster.exceptions import TaskclusterRestFailure
 
         index = get_taskcluster_client("index")
-        for candidate_tree in trees:
+        for candidate_tree in _index_trees(tree, job):
             namespace = f"{job_configuration.trust_domain}.v2.{candidate_tree}.revision.{rev}.{job_configuration.product}.{job}"
             self.log(
                 logging.DEBUG,
@@ -1370,7 +1373,8 @@ class Artifacts:
         self._substs = substs
         self._defines = defines
         self._tree = tree
-        self._job = job or self._guess_artifact_job()
+        default_job = self._guess_artifact_job()
+        self._job = job or substs.get("MOZ_ARTIFACT_JOB") or default_job
         self._log = log
         self._topsrcdir = topsrcdir
         self._hg = hg
@@ -1391,22 +1395,25 @@ class Artifacts:
             else None
         )
         if not self._unfiltered_project_package:
-            try:
-                cls = JOB_DETAILS[self._job]
-                self._artifact_job = cls(
-                    log=self._log,
-                    download_tests=download_tests,
-                    download_symbols=download_symbols,
-                    artifact_filters=artifact_filters,
-                    override_job_configuration=job_configuration,
-                    substs=self._substs,
-                    mozbuild=mozbuild,
+            cls = JOB_CLASSES.get(self._job.partition("-")[0])
+            if not cls:
+                raise UserError(
+                    f"Unknown platform in job {self._job} "
+                    f"(expected {'-, '.join(JOB_CLASSES)}-)"
                 )
-            except KeyError:
-                self.log(
-                    logging.INFO, "artifact", {"job": self._job}, "Unknown job {job}"
+            if cls is not JOB_CLASSES.get(default_job.partition("-")[0]):
+                raise UserError(
+                    f"Build job {self._job} doesn't match the target OS ({default_job})"
                 )
-                raise KeyError("Unknown job")
+            self._artifact_job = cls(
+                log=self._log,
+                download_tests=download_tests,
+                download_symbols=download_symbols,
+                artifact_filters=artifact_filters,
+                override_job_configuration=job_configuration,
+                substs=self._substs,
+                mozbuild=mozbuild,
+            )
         else:
             self._artifact_job = UnfilteredProjectPackageArtifactJob(
                 log=self._log,
@@ -1688,7 +1695,7 @@ class Artifacts:
 There are no public revisions.
 This can happen if the repository is created from bundle file and never pulled
 from remote.  Please run `hg pull` and build again.
-https://firefox-source-docs.mozilla.org/contributing/vcs/mercurial_bundles.html
+https://source.firefox.dev/docs/contributing/vcs/mercurial_bundles.html
 """
             )
 
@@ -1783,7 +1790,7 @@ https://firefox-source-docs.mozilla.org/contributing/vcs/mercurial_bundles.html
             raise Exception(
                 f"Could not find any candidate pushheads in the last {NUM_PUSHHEADS_TO_QUERY_PER_PARENT} revisions.\n"
                 f"Search started with {last_revs[0]}, which must be known to Mozilla automation.\n\n"
-                f"see https://firefox-source-docs.mozilla.org/contributing/build/artifact_builds.html"
+                f"see https://source.firefox.dev/docs/contributing/build/artifact_builds.html"
             )
 
     def find_pushhead_artifacts(self, task_cache, job, tree, pushhead):
@@ -1961,26 +1968,53 @@ https://firefox-source-docs.mozilla.org/contributing/vcs/mercurial_bundles.html
         install from each.
         """
 
-        urls = None
+        candidates = (
+            (tree, hg_hash) for trees, hg_hash in hg_pushheads for tree in trees
+        )
+        pending = collections.deque()
         count = 0
-        # with blocks handle handle persistence.
-        with self._task_cache as task_cache:
-            for trees, hg_hash in hg_pushheads:
-                for tree in trees:
-                    count += 1
-                    self.log(
-                        logging.DEBUG,
-                        "artifact",
-                        {"hg_hash": hg_hash, "tree": tree},
-                        # XXXgijs this log is now correct (these are git revs);
-                        # Updating the variable naming is bug 1993477.
-                        "Trying to find artifacts for git revision {hg_hash} on tree {tree}.",
-                    )
-                    urls = self.find_pushhead_artifacts(
-                        task_cache, self._job, tree, hg_hash
-                    )
-                    if urls:
+
+        def submit_next():
+            nonlocal count
+            candidate = next(candidates, None)
+            if candidate is None:
+                return False
+            tree, hg_hash = candidate
+            count += 1
+            self.log(
+                logging.DEBUG,
+                "artifact",
+                {"hg_hash": hg_hash, "tree": tree},
+                # XXXgijs this log is now correct (these are git revs);
+                # Updating the variable naming is bug 1993477.
+                "Trying to find artifacts for git revision {hg_hash} on tree {tree}.",
+            )
+            pending.append(
+                executor.submit(
+                    self.find_pushhead_artifacts, task_cache, self._job, tree, hg_hash
+                )
+            )
+            return True
+
+        # Look candidates up concurrently, but consume the results in order so
+        # that the most recent pushhead with artifacts wins. The executor is
+        # exited before the task cache, which persists it.
+        with self._task_cache as task_cache, ThreadPoolExecutor(
+            max_workers=MAX_CONCURRENT_ARTIFACT_FINDS
+        ) as executor:
+            try:
+                while len(pending) < MAX_CONCURRENT_ARTIFACT_FINDS and submit_next():
+                    pass
+                while pending:
+                    if urls := _future_result(pending.popleft()):
+                        for future in pending:
+                            future.cancel()
                         return self.install_from_urls(urls, distdir)
+                    submit_next()
+            except BaseException:
+                for future in pending:
+                    future.cancel()
+                raise
 
         self.log(
             logging.ERROR,
@@ -1990,7 +2024,30 @@ https://firefox-source-docs.mozilla.org/contributing/vcs/mercurial_bundles.html
         )
         return 1
 
+    def _check_job_is_indexed(self, trees):
+        """Bail on an unknown job, not indexed on any of trees."""
+        from taskcluster.exceptions import TaskclusterRestFailure
+
+        if self._job in JOB_CHOICES:
+            return
+
+        config = self._artifact_job.job_configuration
+        index = get_taskcluster_client("index")
+        for tree in trees:
+            for n in _index_trees(tree, self._job):
+                ns = f"{config.trust_domain}.v2.{n}.latest.{config.product}.{self._job}"
+                try:
+                    index.findTask(ns)
+                    return
+                except TaskclusterRestFailure as e:
+                    if e.status_code != 404:
+                        raise
+        raise UserError(
+            f"Unknown build job {self._job}, not found on {', '.join(trees)}"
+        )
+
     def install_from_recent(self, distdir):
+        self._check_job_is_indexed(self._artifact_job.candidate_trees)
         hg_pushheads = self._find_pushheads()
         return self._install_from_hg_pushheads(hg_pushheads, distdir)
 
@@ -2044,14 +2101,11 @@ https://firefox-source-docs.mozilla.org/contributing/vcs/mercurial_bundles.html
             '(matched revset "{revset}").',
         )
         # Include try in our search to allow pulling from a specific push.
-        pushheads = [
-            (
-                self._artifact_job.candidate_trees
-                + [self._artifact_job.job_configuration.try_tree],
-                revision,
-            )
+        trees = self._artifact_job.candidate_trees + [
+            self._artifact_job.job_configuration.try_tree
         ]
-        return self._install_from_hg_pushheads(pushheads, distdir)
+        self._check_job_is_indexed(trees)
+        return self._install_from_hg_pushheads([(trees, revision)], distdir)
 
     def install_from_task(self, taskId, distdir):
         queue = get_taskcluster_client("queue")

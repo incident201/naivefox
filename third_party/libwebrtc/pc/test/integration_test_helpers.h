@@ -78,7 +78,6 @@
 #include "rtc_base/socket_address.h"
 #include "rtc_base/socket_server.h"
 #include "rtc_base/ssl_stream_adapter.h"
-#include "rtc_base/system/plan_b_only.h"
 #include "rtc_base/thread.h"
 #include "rtc_base/virtual_socket_server.h"
 #include "test/gmock.h"
@@ -302,6 +301,11 @@ class PeerConnectionIntegrationWrapper : public PeerConnectionObserver,
     remote_offer_handler_ = std::move(handler);
   }
 
+  void SetDataChannelHandler(
+      std::function<void(DataChannelInterface*)> handler) {
+    data_channel_handler_ = std::move(handler);
+  }
+
   void SetRemoteAsyncResolver(MockAsyncDnsResolver* resolver) {
     remote_async_dns_resolver_ = resolver;
   }
@@ -452,12 +456,6 @@ class PeerConnectionIntegrationWrapper : public PeerConnectionObserver,
   int local_rendered_height();
 
   double local_rendered_aspect_ratio();
-
-  PLAN_B_ONLY size_t number_of_remote_streams();
-
-  PLAN_B_ONLY StreamCollectionInterface* remote_streams() const;
-
-  PLAN_B_ONLY StreamCollectionInterface* local_streams();
 
   PeerConnectionInterface::SignalingState signaling_state();
 
@@ -692,6 +690,7 @@ class PeerConnectionIntegrationWrapper : public PeerConnectionObserver,
   std::function<void(std::unique_ptr<SessionDescriptionInterface>&)>
       generated_sdp_munger_;
   std::function<void()> remote_offer_handler_;
+  std::function<void(DataChannelInterface*)> data_channel_handler_;
   MockAsyncDnsResolver* remote_async_dns_resolver_ = nullptr;
   // Result variables for the mock DNS resolver
   NiceMock<MockAsyncDnsResolverResult> remote_async_dns_resolver_result_;

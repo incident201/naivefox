@@ -48,12 +48,6 @@ globalThis.ChromeUtils = {
   generateQI: () => ({}),
 };
 
-// ImportHelper needs the real module, which the importESModule shim above
-// never returns.
-jest.mock("resource://newtab/lib/ImportHelper.sys.mjs", () => ({
-  ImportHelper: { import: moduleURI => jest.requireActual(moduleURI) },
-}));
-
 globalThis.XPCOMUtils = {
   defineLazyGlobalGetters: updateGlobalOrObject,
   defineLazyServiceGetter: updateGlobalOrObject,
@@ -153,6 +147,15 @@ if (globalThis.performance && !globalThis.performance.getEntriesByType) {
     value: () => [],
   });
 }
+
+// jsdom has no ResizeObserver, and CardSections observes its grid whenever Nova
+// is on. This one never calls back. A test that needs callbacks installs its
+// own and puts this one back afterwards.
+globalThis.ResizeObserver = class ResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 
 // Fail any test that logs to console.error (React act() warnings, PropType
 // errors, error-boundary logging, etc.). Tests that expect an error must spy

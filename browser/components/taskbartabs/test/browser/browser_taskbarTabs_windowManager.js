@@ -28,6 +28,24 @@ const userContextId2 = 1;
 const taskbarTab2 = createTaskbarTab(registry, url2, userContextId2);
 const id2 = taskbarTab2.id;
 
+// TODO (Bug 1938594): SessionStore throws when a tab moves to a new window
+// before it loads, so wait for the load first
+async function addLoadedTab(aUrl) {
+  let tab = BrowserTestUtils.addTab(window.gBrowser, aUrl);
+  await BrowserTestUtils.browserLoaded(tab.linkedBrowser);
+  return tab;
+}
+
+async function waitForTabLoaded(aTab) {
+  let browser = aTab.linkedBrowser;
+  await TestUtils.waitForCondition(
+    () =>
+      !browser.webProgress.isLoadingDocument &&
+      browser.currentURI.spec !== "about:blank",
+    "Waiting for the tab to load"
+  );
+}
+
 add_task(async function test_count_for_id() {
   const wm = new TaskbarTabsWindowManager();
   let testWindowCount = (aCount1, aCount2) => {
@@ -63,7 +81,7 @@ add_task(async function test_count_for_id() {
 
   testWindowCount(2, 1);
 
-  let tab1_adopted = await BrowserTestUtils.addTab(window.gBrowser, url1.spec);
+  let tab1_adopted = await addLoadedTab(url1.spec);
   windowPromise = BrowserTestUtils.waitForNewWindow();
   await wm.replaceTabWithWindow(taskbarTab1, tab1_adopted);
   let win4 = await windowPromise;
@@ -121,6 +139,7 @@ add_task(async function test_user_context_id() {
     let tab = (await tabOpenPromise).target;
     win = tab.documentGlobal;
     checkUserContextId(win, taskbarTab);
+    await waitForTabLoaded(tab);
 
     windowPromise = BrowserTestUtils.waitForNewWindow();
     await wm.replaceTabWithWindow(taskbarTab, tab);
@@ -261,6 +280,14 @@ add_task(async function test_open_window_raises_existing_windows() {
 }).skip(AppConstants.platform !== "win"); // Existing windows are only raised on Windows.
 
 add_task(async function test_window_class() {
+  // On Linux, windows only open with the web app's window class once its
+  // desktop entry exists. Windows opened before that are tested in
+  // browser_taskbarTabs_windowClass.js.
+  if (AppConstants.platform === "linux") {
+    registry.patchTaskbarTab(taskbarTab1, {
+      shortcutRelativePath: `${TaskbarTabsUtils._determineNewDesktopEntryName(id1)}.desktop`,
+    });
+  }
   const wm = new TaskbarTabsWindowManager();
 
   let winOpen = await wm.openWindow(taskbarTab1);
@@ -272,7 +299,7 @@ add_task(async function test_window_class() {
   checkWindowAssociatedApp(taskbarTab1, winOpen);
   await BrowserTestUtils.closeWindow(winOpen);
 
-  let tab1_adopted = await BrowserTestUtils.addTab(window.gBrowser, url1.spec);
+  let tab1_adopted = await addLoadedTab(url1.spec);
   let winReplace = await wm.replaceTabWithWindow(taskbarTab1, tab1_adopted);
   is(
     TaskbarTabsUtils.getTaskbarTabIdFromWindow(winReplace),
@@ -281,7 +308,78 @@ add_task(async function test_window_class() {
   );
   checkWindowAssociatedApp(taskbarTab1, winReplace);
   await BrowserTestUtils.closeWindow(winReplace);
+
+  registry.patchTaskbarTab(taskbarTab1, { shortcutRelativePath: null });
 });
+
+add_task(async function test_aumid_set_before_shown() {
+  if (AppConstants.platform !== "win") {
+    ok(true, "AUMIDs only apply to Windows.");
+    return;
+  }
+
+  const wm = new TaskbarTabsWindowManager();
+
+  let { win: winOpen, aumid } = await getAumidWhenShown(() =>
+    wm.openWindow(taskbarTab1)
+  );
+  is(
+    aumid,
+    getExpectedAumid(taskbarTab1),
+    "An opened Taskbar Tab window should have its AUMID when first shown."
+  );
+  await BrowserTestUtils.closeWindow(winOpen);
+
+  let tab = await addLoadedTab(url1.spec);
+  let { win: winReplace, aumid: aumidReplace } = await getAumidWhenShown(() =>
+    wm.replaceTabWithWindow(taskbarTab1, tab)
+  );
+  is(
+    aumidReplace,
+    getExpectedAumid(taskbarTab1),
+    "A Taskbar Tab window replacing a tab should have its AUMID when first shown."
+  );
+  await BrowserTestUtils.closeWindow(winReplace);
+});
+
+// Records the AUMID of the window opened by aOpen at the moment it's shown.
+async function getAumidWhenShown(aOpen) {
+  let opened = null;
+  let aumid = null;
+  let onOpened = aSubject => {
+    opened ??= aSubject;
+  };
+  let onVisible = () => {
+    if (opened && aumid === null) {
+      aumid = WinTaskbar.getGroupIdForWindow(opened);
+    }
+  };
+
+  Services.obs.addObserver(onOpened, "domwindowopened");
+  Services.obs.addObserver(onVisible, "xul-window-visible");
+  let win;
+  try {
+    win = await aOpen();
+  } finally {
+    Services.obs.removeObserver(onOpened, "domwindowopened");
+    Services.obs.removeObserver(onVisible, "xul-window-visible");
+  }
+
+  is(opened, win, "The observed window should be the Taskbar Tab window.");
+  return { win, aumid };
+}
+
+function getExpectedAumid(aTaskbarTab) {
+  if (TaskbarTabsUtils.isMSIX()) {
+    // The format of this doesn't seem to be documented anywhere; I got it
+    // through a small custom utility using the undocumented IPinnedList3 API
+    // (the one we use for pinning on Windows 10). It's possible that Windows
+    // could change it, in which case the Taskbar Tab window wouldn't line up
+    // with its taskbar entry.
+    return `${Services.sysinfo.getProperty("winPackageFamilyName")}!App:taskbartab-${aTaskbarTab.id}`;
+  }
+  return aTaskbarTab.id;
+}
 
 /**
  * Asserts that aWindow has the expected AUMID (on Windows) or 'windowclass' (on
@@ -292,24 +390,11 @@ add_task(async function test_window_class() {
  */
 function checkWindowAssociatedApp(aTaskbarTab, aWindow) {
   if (AppConstants.platform === "win") {
-    if (TaskbarTabsUtils.isMSIX()) {
-      // The format of this doesn't seem to be documented anywhere; I got it
-      // through a small custom utility using the undocumented IPinnedList3 API
-      // (the one we use for pinning on Windows 10). It's possible that Windows
-      // could change it, in which case the Taskbar Tab window wouldn't line up
-      // with its taskbar entry.
-      is(
-        WinTaskbar.getGroupIdForWindow(aWindow),
-        `${Services.sysinfo.getProperty("winPackageFamilyName")}!App:taskbartab-${aTaskbarTab.id}`,
-        "The window AUMID should match the ID likely assigned by Windows."
-      );
-    } else {
-      is(
-        WinTaskbar.getGroupIdForWindow(aWindow),
-        taskbarTab1.id,
-        "The window AUMID should match the Taskbar Tab ID when opened."
-      );
-    }
+    is(
+      WinTaskbar.getGroupIdForWindow(aWindow),
+      getExpectedAumid(aTaskbarTab),
+      "The window AUMID should match the Taskbar Tab's taskbar entry."
+    );
   } else if (AppConstants.platform === "linux") {
     is(
       aWindow.document.documentElement.getAttribute("windowclass"),
@@ -381,7 +466,7 @@ add_task(async function testTaskbarTabCount() {
   await BrowserTestUtils.closeWindow(window1);
   is(await count(), 1, "window count decreases on first close");
 
-  const addedTab = BrowserTestUtils.addTab(gBrowser, url1.spec);
+  const addedTab = await addLoadedTab(url1.spec);
   const window3 = await TaskbarTabs.replaceTabWithWindow(taskbarTab1, addedTab);
   is(await count(), 2, "window count increases on replace");
 
@@ -399,6 +484,33 @@ add_task(async function testTaskbarTabCount() {
 
   TaskbarTabs.removeTaskbarTab(taskbarTab1.id);
 });
+
+add_task(async function testLinuxWindowIconSet() {
+  const wm = new TaskbarTabsWindowManager();
+
+  let expectedIcon = TaskbarTabsUtils.getTaskbarTabIconFile(taskbarTab1.id);
+
+  async function check(win, cause) {
+    is(
+      win.document.documentElement.getAttribute("icon"),
+      expectedIcon.path,
+      `${cause} set the window icon to the saved Taskbar Tab icon`
+    );
+    await BrowserTestUtils.closeWindow(win);
+  }
+
+  let win = await wm.openWindow(taskbarTab1);
+  await check(win, "openWindow");
+
+  let tab = await addLoadedTab(url1.spec);
+  win = await wm.replaceTabWithWindow(taskbarTab1, tab);
+  await check(win, "replaceTabWithWindow");
+}).skip(
+  // The icon path is only set on Linux, and not on Wayland.
+  AppConstants.platform !== "linux" ||
+    Cc["@mozilla.org/gfx/info;1"].getService(Ci.nsIGfxInfo).windowProtocol ===
+      "wayland"
+);
 
 add_task(async function testWindowIconSet() {
   const wm = new TaskbarTabsWindowManager();
@@ -447,7 +559,7 @@ add_task(async function testWindowIconSet() {
   let win = await wm.openWindow(taskbarTab1, img);
   await check(win, "openWindow (explicit)");
 
-  let tab = BrowserTestUtils.addTab(window.gBrowser, url1.spec);
+  let tab = await addLoadedTab(url1.spec);
   win = await wm.replaceTabWithWindow(taskbarTab1, tab, img);
   await check(win, "replaceTabWithWindow (explicit)");
 

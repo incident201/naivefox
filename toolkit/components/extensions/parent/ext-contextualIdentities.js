@@ -124,11 +124,13 @@ this.contextualIdentities = class extends ExtensionAPIPersistent {
     return ({ fire }) => {
       let topic = "contextual-identity-site-association-changed";
       let observer = subject => {
-        let { site, userContextId } = subject.wrappedJSObject;
+        let { site, userContextId, includeSubdomains } =
+          subject.wrappedJSObject;
         let changeInfo = { site };
         if (userContextId) {
           changeInfo.cookieStoreId =
             getCookieStoreIdForContainer(userContextId);
+          changeInfo.includeSubdomains = includeSubdomains;
         }
         fire.async(changeInfo);
       };
@@ -367,12 +369,30 @@ this.contextualIdentities = class extends ExtensionAPIPersistent {
             throw new ExtensionError(`Invalid site: ${details.site}`);
           }
 
-          ContextualIdentityService.setSiteAssociation(site, containerId);
+          if (
+            details.includeSubdomains &&
+            !ContextualIdentityService.siteCanIncludeSubdomains(site)
+          ) {
+            throw new ExtensionError(
+              `Site cannot include subdomains: ${details.site}`
+            );
+          }
+
+          ContextualIdentityService.setSiteAssociation(
+            site,
+            containerId,
+            details.includeSubdomains
+          );
         },
 
         async removeSiteAssociation(details) {
           checkAPIEnabled();
-          ContextualIdentityService.removeSiteAssociation(details.site);
+          let site = ContextualIdentityService.normalizeSite(details.site);
+          if (!site) {
+            throw new ExtensionError(`Invalid site: ${details.site}`);
+          }
+
+          ContextualIdentityService.removeSiteAssociation(site);
         },
 
         async getSiteAssociation(details) {
@@ -382,14 +402,18 @@ this.contextualIdentities = class extends ExtensionAPIPersistent {
             throw new ExtensionError(`Invalid site: ${details.site}`);
           }
 
-          let containerId = ContextualIdentityService.getSiteAssociation(site);
-          if (!containerId) {
+          let association =
+            ContextualIdentityService.lookupSiteAssociation(site);
+          if (!association) {
             return null;
           }
 
           return {
-            site,
-            cookieStoreId: getCookieStoreIdForContainer(containerId),
+            site: association.site,
+            cookieStoreId: getCookieStoreIdForContainer(
+              association.userContextId
+            ),
+            includeSubdomains: association.includeSubdomains,
           };
         },
 
@@ -405,14 +429,25 @@ this.contextualIdentities = class extends ExtensionAPIPersistent {
             }
           }
 
-          return ContextualIdentityService.getSiteAssociations(filterId).map(
-            association => ({
+          let filterSite = null;
+          if (details.site != null) {
+            filterSite = ContextualIdentityService.normalizeSite(details.site);
+            if (!filterSite) {
+              throw new ExtensionError(`Invalid site: ${details.site}`);
+            }
+          }
+
+          return ContextualIdentityService.getSiteAssociations(filterId)
+            .filter(
+              association => !filterSite || association.site === filterSite
+            )
+            .map(association => ({
               site: association.site,
               cookieStoreId: getCookieStoreIdForContainer(
                 association.userContextId
               ),
-            })
-          );
+              includeSubdomains: association.includeSubdomains,
+            }));
         },
 
         onCreated: new EventManager({

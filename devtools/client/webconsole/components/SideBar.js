@@ -73,13 +73,18 @@ class SideBar extends Component {
   render() {
     const { front, serviceContainer } = this.props;
 
-    const objectInspector = getObjectInspector(front, serviceContainer, {
-      autoExpandDepth: 1,
-      mode: reps.MODE.SHORT,
-      autoFocusRoot: true,
-      pathPrefix: "WebConsoleSidebar",
-      customFormat: false,
-    });
+    const objectInspector = getObjectInspector(
+      front.targetFront,
+      front,
+      serviceContainer,
+      {
+        autoExpandDepth: 1,
+        mode: reps.MODE.SHORT,
+        autoFocusRoot: true,
+        pathPrefix: "WebConsoleSidebar",
+        customFormat: false,
+      }
+    );
 
     return [
       dom.aside(
@@ -96,7 +101,7 @@ class SideBar extends Component {
           },
           dom.button({
             className: "devtools-button sidebar-close-button",
-            title: l10n.getStr("webconsole.closeSidebarButton.tooltip"),
+            title: l10n.getStr("webconsole-close-sidebar-button-tooltip"),
             onClick: this.onClickSidebarClose,
           })
         ),

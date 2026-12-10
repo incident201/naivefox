@@ -9,35 +9,21 @@ covering GN macros, GoogleTest/GMock usage, and available utilities.
 
 ## Configure GN Macros
 
-### Use `rtc_cc_test` for new unit tests
+### Use `rtc_cc_test` and `rtc_test_suite` to define tests
 
-As part of the "Small Tests" infrastructure, use `rtc_cc_test` for new unit
-tests. It defines a library and a standalone binary (prefixed with the folder
-name and suffixed with `_bin`). To generate the binary, run autoninja with a
-"\_bin" suffix to the target - `autoninja -C out/Default pc:proxy_unittest_bin`
-will generate "out/Default/pc_proxy_unittest_bin" as your binary.
+Define unit tests with `rtc_cc_test`. It defines a library with the test sources
+and a standalone binary (prefixed with the folder name and suffixed with `_bin`)
+to run them locally: `autoninja -C out/Default pc:proxy_unittest_bin` will
+generate "out/Default/pc_proxy_unittest_bin" as your binary.
 
-It should normally have a single source file.
-
-Use `rtc_test_suite` to aggregate `rtc_cc_test` targets into larger
-"mega-targets" for CI/CQ (e.g., `peerconnection_unittests`). Each `rtc_cc_test`
-targets must be in exactly one `rtc_test_suite` target.
-
-Refer to \[add-new-test-binary.md\](add-new-test-binary.md) for details on how
-to add the binary for a new test suite to the infrastructure.
-
-### Legacy: Using `rtc_test` to define test binaries
-
-The `rtc_test` template is the traditional way to define test binaries in
-WebRTC. It automatically adds `//test:test_main` as a dependency, providing the
-standard `main()` function for running GoogleTest.
+It should normally have a single source file, named after the target.
 
 - **Example**:
 
   ```gn
   import("//webrtc.gni")
 
-  rtc_test("my_unittest") {
+  rtc_cc_test("my_unittest") {
     sources = [ "my_unittest.cc" ]
     deps = [
       ":my_library",
@@ -46,7 +32,24 @@ standard `main()` function for running GoogleTest.
   }
   ```
 
-  New test suites should be defined using rtc_test_suite and rtc_cc_test.
+Use `rtc_test_suite` to aggregate `rtc_cc_test` targets into larger
+"mega-targets" for CI/CQ (e.g., `peerconnection_unittests`). Each `rtc_cc_test`
+target must be in exactly one `rtc_test_suite` target.
+
+- **Example**:
+
+  ```gn
+  rtc_test_suite("my_tests") {
+    tests = [ ":my_unittest" ]
+  }
+  ```
+
+The binaries of both templates depend on `//test:test_main`, which provides the
+standard `main()` function for running GoogleTest. iOS tests written with the
+XCTest framework use `rtc_xctest` instead.
+
+Refer to [add-new-test-binary.md](add-new-test-binary.md) for details on how to
+add the binary for a new test suite to the infrastructure.
 
 ### Prefer `rtc_library` for test support
 
@@ -82,7 +85,6 @@ EXPECT_TRUE(integer_value); // BAD: implicit conversion
 ```cpp {.good}
 using ::testing::NotNull;
 
-EXPECT_NE(pointer, nullptr);
 EXPECT_THAT(pointer, NotNull());
 EXPECT_NE(integer_value, 0);
 ```
@@ -91,6 +93,28 @@ See [the relevant Abseil tips](https://abseil.io/tips/141) for details.
 
 Note that `using` at the beginning of the file is
 [recommended in gmock](https://google.github.io/googletest/gmock_cook_book.html).
+
+### Use `NotNull()` for pointer checks
+
+Check pointers with the `NotNull()` and `IsNull()` matchers rather than
+comparing with `nullptr`. Use `ASSERT_THAT` when the test dereferences the
+pointer afterwards.
+
+```cpp {.bad}
+ASSERT_NE(answer, nullptr);
+EXPECT_EQ(group, nullptr);
+```
+
+```cpp {.good}
+using ::testing::IsNull;
+using ::testing::NotNull;
+
+ASSERT_THAT(answer, NotNull());
+EXPECT_THAT(group, IsNull());
+```
+
+When changing a test, also convert the pointer checks in the code you touch and
+its surrounding context. Leave the rest of the file alone.
 
 ### Prefer `EXPECT_THAT` for complex evaluations
 
@@ -213,13 +237,14 @@ Some of the available frameworks:
   evaluation (e.g., bandwidth estimation, congestion control).
 - **`PeerScenario`** (`test/peer_scenario`): Best for **signaling and
   PeerConnection API** level tests that require multiple threads and a simulated
-  network but want to stay lightweight. **`PCLF** (`api/test/pclf`) is a
-  framework for full integration tests.
-- \*\*`IntegrationTestHelpers` (`pc/test/integration_test_helpers`) is an older
+  network but want to stay lightweight.
+- **`PCLF`** (`api/test/pclf`) is a framework for full integration tests.
+- **`IntegrationTestHelpers`** (`pc/test/integration_test_helpers`) is an older
   set of tools that is heavily used for PeerConnection-related unit testing.
 
-Other frameworks for more specialized purposes also exist. <--! Question: Should
-we recommend one over the others? -->
+Other frameworks for more specialized purposes also exist.
+
+<!-- Question: Should we recommend one over the others? -->
 
 ### Mocking
 

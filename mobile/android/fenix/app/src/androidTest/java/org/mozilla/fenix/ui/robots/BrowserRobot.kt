@@ -2,8 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-@file:Suppress("TooManyFunctions", "TooGenericExceptionCaught")
-
 package org.mozilla.fenix.ui.robots
 
 import android.content.Context
@@ -13,7 +11,6 @@ import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -95,6 +92,8 @@ import org.mozilla.fenix.helpers.ext.waitNotNull
 import org.mozilla.fenix.home.ui.HomepageTestTag.HOMEPAGE
 import org.mozilla.fenix.pdf.PdfToolsTestTag
 import org.mozilla.fenix.settings.SupportUtils
+import org.mozilla.fenix.tabhistory.ui.TAB_HISTORY_ITEM_TEST_TAG
+import org.mozilla.fenix.tabhistory.ui.TAB_HISTORY_LIST_TEST_TAG
 import org.mozilla.fenix.tabstray.TabsTrayTestTag
 import org.mozilla.fenix.webcompat.BrokenSiteReporterTestTags
 import org.mozilla.fenix.webcompat.BrokenSiteReporterTestTags.BROKEN_SITE_REPORTER_CHOOSE_REASON_BUTTON
@@ -104,7 +103,6 @@ import org.mozilla.fenix.webcompat.BrokenSiteReporterTestTags.BROKEN_SITE_REPORT
 class BrowserRobot(private val composeTestRule: ComposeTestRule) {
     private lateinit var sessionLoadedIdlingResource: SessionLoadedIdlingResource
 
-    @OptIn(ExperimentalTestApi::class)
     fun waitForPageToLoad(pageLoadWaitingTime: Long = waitingTime) {
         Log.i(TAG, "waitForPageToLoad: Waiting for page load to complete.")
         try {
@@ -491,24 +489,21 @@ class BrowserRobot(private val composeTestRule: ComposeTestRule) {
     }
 
     fun verifyTabHistorySheetIsDisplayed(isDisplayed: Boolean) {
-        assertUIObjectExists(
-            itemWithResId("$packageName:id/tabHistoryRecyclerView"),
-            exists = isDisplayed,
+        Log.i(
+            TAG,
+            "verifyTabHistorySheetIsDisplayed: Trying to verify that the tab history sheet is displayed: $isDisplayed",
         )
+        composeTestRule.waitUntil(waitingTime) {
+            composeTestRule.onAllNodesWithTag(TAB_HISTORY_LIST_TEST_TAG).fetchSemanticsNodes().isNotEmpty() ==
+                isDisplayed
+        }
+        Log.i(TAG, "verifyTabHistorySheetIsDisplayed: Verified that the tab history sheet is displayed: $isDisplayed")
     }
 
     fun verifyTabHistoryContainsWebsite(websiteUrl: String, isDisplayed: Boolean) {
         Log.i(TAG, "verifyTabHistoryContainsWebsite: Trying to verify that tab history contains website: $websiteUrl")
-        val historyList = itemWithResId("$packageName:id/tabHistoryRecyclerView")
-        val websiteItem =
-            historyList.getChild(
-                // selector =
-                UiSelector().resourceId("$packageName:id/site_list_item").childSelector(UiSelector().text(websiteUrl))
-            )
-        assertUIObjectExists(
-            websiteItem,
-            exists = isDisplayed,
-        )
+        val websiteItem = composeTestRule.onNodeWithTag("$TAB_HISTORY_ITEM_TEST_TAG.$websiteUrl")
+        if (isDisplayed) websiteItem.assertIsDisplayed() else websiteItem.assertDoesNotExist()
         Log.i(TAG, "verifyTabHistoryContainsWebsite: Verified that the tab history contains website: $websiteUrl")
     }
 
@@ -565,7 +560,6 @@ class BrowserRobot(private val composeTestRule: ComposeTestRule) {
     fun longClickPDFImage() =
         longClickPageObject(this@BrowserRobot.composeTestRule, itemWithResId("pdfjs_internal_id_13R"))
 
-    @OptIn(ExperimentalTestApi::class)
     fun verifyPDFReaderToolbarItems() {
         // Bug 2081247 to switch to new toolbar for testing
         if (!Config.channel.isNightlyOrDebug) {
@@ -686,7 +680,6 @@ class BrowserRobot(private val composeTestRule: ComposeTestRule) {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun clickSuggestedLogin(userName: String) {
         Log.i(TAG, "clickSuggestedLogin: Waiting for the suggested user name: $userName to exist")
         this@BrowserRobot.composeTestRule.waitUntilAtLeastOneExists(hasText(userName))
@@ -848,7 +841,6 @@ class BrowserRobot(private val composeTestRule: ComposeTestRule) {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun verifySuggestedUserName(userName: String) {
         Log.i(TAG, "verifySuggestedUserName: Waiting for the suggested user name: $userName to exist")
         this@BrowserRobot.composeTestRule.waitUntilAtLeastOneExists(hasText(userName))
@@ -1592,7 +1584,6 @@ class BrowserRobot(private val composeTestRule: ComposeTestRule) {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun clickTheDismissButtonOnSummarizeCFR() {
         Log.i(TAG, "clickTheDismissButtonOnSummarizeCFR: Waiting for the summarize CFR dismiss button to exist")
         composeTestRule.waitUntilAtLeastOneExists(hasTestTag("cfr.dismiss"), waitingTime)
@@ -1669,7 +1660,6 @@ class BrowserRobot(private val composeTestRule: ComposeTestRule) {
             return ThreeDotMenuMainRobot.Transition(composeTestRule)
         }
 
-        @OptIn(ExperimentalTestApi::class)
         fun openSearch(interact: SearchRobot.() -> Unit): SearchRobot.Transition {
             Log.i(TAG, "openSearch: Waiting for $waitingTime until the URL bar exists")
             composeTestRule.waitUntilAtLeastOneExists(hasTestTag(ADDRESSBAR_URL_BOX), waitingTime)
@@ -1682,7 +1672,6 @@ class BrowserRobot(private val composeTestRule: ComposeTestRule) {
             return SearchRobot.Transition(composeTestRule)
         }
 
-        @OptIn(ExperimentalTestApi::class)
         fun openNavigationToolbar(interact: NavigationToolbarRobot.() -> Unit): NavigationToolbarRobot.Transition {
             composeTestRule.waitUntilAtLeastOneExists(hasTestTag(ADDRESSBAR_URL_BOX), waitingTime)
             Log.i(TAG, "openNavigationToolbar: Trying to click navigation toolbar")
@@ -1723,7 +1712,6 @@ class BrowserRobot(private val composeTestRule: ComposeTestRule) {
             return NotificationRobot.Transition()
         }
 
-        @OptIn(ExperimentalTestApi::class)
         fun goToHomescreen(
             isPrivateModeEnabled: Boolean = false,
             interact: HomeScreenRobot.() -> Unit,
@@ -1961,7 +1949,6 @@ class BrowserRobot(private val composeTestRule: ComposeTestRule) {
             return SettingsRobot.Transition()
         }
 
-        @OptIn(ExperimentalTestApi::class)
         fun clickDownloadPDFButton(
             confirmDownloadPrompt: Boolean = true,
             interact: DownloadRobot.() -> Unit,
@@ -1992,8 +1979,7 @@ class BrowserRobot(private val composeTestRule: ComposeTestRule) {
             return DownloadRobot.Transition(composeTestRule)
         }
 
-        @OptIn(ExperimentalTestApi::class)
-        fun closeWebCompatReporter(interact: BrowserRobot.() -> Unit): BrowserRobot.Transition {
+        fun closeWebCompatReporter(interact: BrowserRobot.() -> Unit): Transition {
             val backDescription = "Navigate back"
             Log.i(TAG, "closeWebCompatReporter: Waiting for $waitingTime until the \"Navigate back\" button exists")
             composeTestRule.waitUntilAtLeastOneExists(
@@ -2006,7 +1992,7 @@ class BrowserRobot(private val composeTestRule: ComposeTestRule) {
             Log.i(TAG, "closeWebCompatReporter: Clicked the \"Navigate back\" button")
 
             BrowserRobot(composeTestRule).interact()
-            return BrowserRobot.Transition(composeTestRule)
+            return Transition(composeTestRule)
         }
     }
 }

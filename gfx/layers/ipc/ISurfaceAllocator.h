@@ -10,6 +10,7 @@
 
 #include "gfxTypes.h"
 #include "mozilla/Atomics.h"  // for Atomic
+#include "mozilla/ProcessType.h"
 #include "mozilla/dom/ipc/IdType.h"
 #include "mozilla/gfx/Point.h"  // for IntSize
 #include "mozilla/ipc/Shmem.h"
@@ -31,27 +32,13 @@ namespace layers {
 
 class PTextureParent;
 class AsyncParentMessageData;
-class CompositableForwarder;
 class CompositorBridgeParentBase;
 class TextureForwarder;
 class UntrustedShmemSection;
 
 class ShmemSectionAllocator;
-class LegacySurfaceDescriptorAllocator;
 class HostIPCAllocator;
 class LayersIPCChannel;
-
-enum BufferCapabilities {
-  DEFAULT_BUFFER_CAPS = 0,
-  /**
-   * The allocated buffer must be efficiently mappable as a DataSourceSurface.
-   */
-  MAP_AS_IMAGE_SURFACE = 1 << 0,
-  /**
-   * The allocated buffer will be used for GL rendering only
-   */
-  USING_GL_RENDERING_ONLY = 1 << 1
-};
 
 class SurfaceDescriptor;
 
@@ -74,18 +61,7 @@ class ISurfaceAllocator {
 
   virtual mozilla::ipc::IShmemAllocator* AsShmemAllocator() { return nullptr; }
 
-  virtual ShmemSectionAllocator* AsShmemSectionAllocator() { return nullptr; }
-
-  virtual CompositableForwarder* AsCompositableForwarder() { return nullptr; }
-
   virtual RefPtr<TextureForwarder> GetTextureForwarder();
-
-  virtual HostIPCAllocator* AsHostIPCAllocator() { return nullptr; }
-
-  virtual LegacySurfaceDescriptorAllocator*
-  AsLegacySurfaceDescriptorAllocator() {
-    return nullptr;
-  }
 
   virtual CompositorBridgeParentBase* AsCompositorBridgeParentBase() {
     return nullptr;
@@ -98,8 +74,6 @@ class ISurfaceAllocator {
   virtual bool IsSameProcess() const = 0;
 
   virtual bool UsesImageBridge() const { return false; }
-
-  virtual bool UsesWebRenderBridge() const { return false; }
 
   virtual dom::ContentParentId GetContentId() { return dom::ContentParentId(); }
 
@@ -114,12 +88,10 @@ class HostIPCAllocator : public ISurfaceAllocator {
  public:
   HostIPCAllocator() = default;
 
-  HostIPCAllocator* AsHostIPCAllocator() override { return this; }
-
   /**
    * Get child side's process Id.
    */
-  virtual base::ProcessId GetChildProcessId() = 0;
+  virtual GeckoChildID GetChildID() = 0;
 
   virtual void NotifyNotUsed(PTextureParent* aTexture,
                              uint64_t aTransactionId) = 0;
@@ -167,23 +139,6 @@ class ShmemSectionAllocator {
   virtual void DeallocShmemSection(ShmemSection& aShmemSection) = 0;
 
   virtual void MemoryPressure() {}
-};
-
-/// Some old stuff that's still around and used for screenshots.
-///
-/// New code should not need this (see TextureClient).
-class LegacySurfaceDescriptorAllocator {
- public:
-  virtual bool AllocSurfaceDescriptor(const gfx::IntSize& aSize,
-                                      gfxContentType aContent,
-                                      SurfaceDescriptor* aBuffer) = 0;
-
-  virtual bool AllocSurfaceDescriptorWithCaps(const gfx::IntSize& aSize,
-                                              gfxContentType aContent,
-                                              uint32_t aCaps,
-                                              SurfaceDescriptor* aBuffer) = 0;
-
-  virtual void DestroySurfaceDescriptor(SurfaceDescriptor* aSurface) = 0;
 };
 
 bool IsSurfaceDescriptorValid(const SurfaceDescriptor& aSurface);

@@ -14,6 +14,7 @@ import UrlbarPrefs from "chrome://browser/content/urlbar/UrlbarContentPrefs.mjs"
 
 /**
  * @import { URILoadingHelper } from "resource:///modules/URILoadingHelper.sys.mjs"
+ * @import { SearchMode } from "moz-src:///browser/components/urlbar/content/UrlbarInputBase.mjs"
  */
 
 /**
@@ -126,6 +127,8 @@ export const UrlbarShared = {
   REGEXP_SPACES: /\s+/,
   // Regex matching scheme and colon, plus, if present, two slashes.
   REGEXP_PREFIX: /^[a-z-]+:(?:\/){0,2}/i,
+  // Regex matching a string that looks like an email address.
+  REGEXP_COMMON_EMAIL: /^[\w!#$%&'*+/=?^`{|}~.-]+@[\[\]A-Z0-9.-]+$/i,
 
   // The notifications the controller dispatches to its listeners. Defined here
   // so both the parent controller and the content-side child controller name
@@ -696,7 +699,7 @@ export const UrlbarShared = {
    * toolbar search bar and New Tab's -- as opposed to the address bar and its
    * variants, whose search also covers history and bookmarks.
    */
-  SEARCHBAR_SAPS: ["searchbar", "newtab_searchbar"],
+  SEARCHBAR_SAPS: ["searchbar", "newtab_searchbar", "private_newtab_searchbar"],
 
   /**
    * Whether a SAP is one of SEARCHBAR_SAPS.
@@ -725,6 +728,26 @@ export const UrlbarShared = {
   },
 
   /**
+   * Whether a string should be searched for rather than visited because it is
+   * an email address typed or pasted without a protocol. The host must have a
+   * known public suffix, so local hosts like `admin@192.168.1.1` or
+   * `user@intranet` are still visited.
+   *
+   * @param {string} str
+   */
+  shouldSearchEmailAddress(str) {
+    str = str.trim();
+    if (
+      !UrlbarPrefs.get("searchEmailAddresses") ||
+      !this.REGEXP_COMMON_EMAIL.test(str)
+    ) {
+      return false;
+    }
+    let host = str.slice(str.lastIndexOf("@") + 1).toLowerCase();
+    return host.includes(".") && UrlbarContentUtils.hasKnownPublicSuffix(host);
+  },
+
+  /**
    * Whether a string that is a URL may be navigated to. The toolbar search bar
    * only searches; the address bar and New Tab's bar both navigate.
    *
@@ -738,21 +761,31 @@ export const UrlbarShared = {
   },
 
   /**
-   * Whether a string that is a URL may be navigated to in an engine search
-   * mode, as it would be outside of search mode, rather than searched for. This
-   * holds where the unified search button is always available.
+   * Whether a string that is a URL may be navigated to in a search mode, as it
+   * would be outside of search mode, rather than only searched for or ignored.
+   * In an engine search mode this holds where the unified search button is
+   * always available, and the URL is offered alongside the default search for
+   * it. In a local search mode it holds except in actions search mode, and the
+   * default engine is used to search for other strings.
    *
    * @param {UrlbarSapName} sapName
    *   The SAP name to check.
+   * @param {SearchMode} searchMode
+   *   The search mode to check.
    * @returns {boolean}
-   *   Whether navigation is enabled in an engine search mode.
+   *   Whether navigation is enabled in the search mode.
    */
-  navigationInSearchModeEnabled(sapName) {
-    return (
-      this.navigationEnabled(sapName) &&
-      (this.isSearchbarSAP(sapName) ||
-        UrlbarPrefs.get("unifiedSearchButton.always"))
-    );
+  navigationInSearchModeEnabled(sapName, searchMode) {
+    if (!this.navigationEnabled(sapName)) {
+      return false;
+    }
+    if (searchMode.engineName) {
+      return (
+        this.isSearchbarSAP(sapName) ||
+        UrlbarPrefs.get("unifiedSearchButton.always")
+      );
+    }
+    return searchMode.source != this.RESULT_SOURCE.ACTIONS;
   },
 
   /**
@@ -1392,9 +1425,12 @@ export const UrlbarShared = {
             return "tip_unknown";
         }
       case UrlbarShared.RESULT_TYPE.URL:
+        // A typed URL, which in an engine search mode is offered after the
+        // heuristic search.
         if (
           result.source === UrlbarShared.RESULT_SOURCE.OTHER_LOCAL &&
-          result.heuristic
+          (result.heuristic ||
+            result.providerName === "UrlbarProviderSearchModeUrl")
         ) {
           return "url";
         }

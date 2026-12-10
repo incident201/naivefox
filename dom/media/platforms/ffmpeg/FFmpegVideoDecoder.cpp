@@ -34,9 +34,11 @@
 #include <algorithm>
 #include <memory>
 
+#include "mozilla/Components.h"
 #include "mozilla/ToString.h"
 #include "mozilla/gfx/gfxVars.h"
 #include "mozilla/layers/KnowsCompositor.h"
+#include "nsIGfxInfo.h"
 #include "nsPrintfCString.h"
 #if LIBAVCODEC_VERSION_MAJOR >= 57
 #  include "mozilla/layers/TextureClient.h"
@@ -101,6 +103,7 @@
 #ifdef MOZ_ENABLE_D3D11VA
 #  include "D3D11TextureWrapper.h"
 #  include "DXVA2Manager.h"
+#  include "MediaCodecsSupport.h"
 #  include "ffvpx/hwcontext_d3d11va.h"
 #endif
 
@@ -273,6 +276,10 @@ static AVPixelFormat ChooseD3D11VAPixelFormat(AVCodecContext* aCodecContext,
     switch (*aFormats) {
       case AV_PIX_FMT_D3D11:
         FFMPEGV_LOG("Requesting pixel format D3D11");
+        if (auto* decoder = static_cast<FFmpegVideoDecoder<LIBAV_VER>*>(
+                aCodecContext->opaque)) {
+          decoder->MaybeUseSeparateTextures(aCodecContext);
+        }
         return AV_PIX_FMT_D3D11;
       default:
         break;
@@ -1057,8 +1064,8 @@ FFmpegVideoDecoder<LIBAV_VER>::InitHWDecoderIfAllowed() {
 FFmpegVideoDecoder<LIBAV_VER>::~FFmpegVideoDecoder() {
 #ifdef MOZ_WIDGET_ANDROID
   if (mAndroidImageReaderClient) {
-    // Release the reader's cached image to break its reference cycle. Images
-    // still held by the compositor keep the reader and their AImages alive.
+    // Retire the codec producer. Display users that hold the reader keep its
+    // cached image.
     mAndroidImageReaderClient->Shutdown();
   }
   // We must wait to release mSurfaceTextureHandle because there may be
@@ -1731,10 +1738,13 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::DoDecode(
       mLib->av_strerror(res, errStr, AV_ERROR_MAX_STRING_SIZE);
       FFMPEG_LOG("avcodec_send_packet error: {} (code={})", errStr, res);
       nsresult rv;
-      if (res == int(AVERROR_EOF)) {
+      if (res == int(AVERROR_EOF) && !aData) {
         rv = MaybeQueueDrain(aResults) ? NS_ERROR_NOT_AVAILABLE
                                        : NS_ERROR_DOM_MEDIA_END_OF_STREAM;
       } else {
+        // AVERROR_EOF for data means that it was sent after a drain without a
+        // flush. The data is lost, so it is a decode error rather than the end
+        // of the stream.
         rv = NS_ERROR_DOM_MEDIA_DECODE_ERR;
       }
       return MediaResult(
@@ -1802,6 +1812,7 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::DoDecode(
     int64_t pts = GetFramePts(mFrame);
     int64_t duration = Duration(mFrame);
     int64_t timecode = -1;
+    gfx::IntSize display = mInfo.mDisplay;
 #  ifdef MOZ_USE_HWDECODE
     if (IsHardwareAccelerated()) {
 #    ifdef MOZ_WIDGET_GTK
@@ -1818,9 +1829,11 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::DoDecode(
 #    elif defined(MOZ_WIDGET_ANDROID)
       InputInfo info(aSample);
       info.mTimecode = -1;
+      info.mDisplay.reset();
       TakeInputInfo(mFrame, info);
       duration = info.mDuration;
       timecode = info.mTimecode;
+      display = info.mDisplay.valueOr(mInfo.mDisplay);
       mDecodeStats.UpdateDecodeTimes(duration);
 #    else
       mDecodeStats.UpdateDecodeTimes(duration);
@@ -1831,12 +1844,15 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::DoDecode(
       mDecodeStats.UpdateDecodeTimes(duration);
     }
 
-    if (MaybeDropFrame(pts, duration)) {
+    if (MaybeDropFrame(fpos, pts, duration, aResults)) {
+      if (aGotFrame) {
+        *aGotFrame = true;
+      }
       continue;
     }
 
     MediaResult rv =
-        CreateImageForFrame(fpos, pts, duration, timecode, aResults);
+        CreateImageForFrame(fpos, pts, duration, timecode, display, aResults);
     if (NS_FAILED(rv)) {
       return rv;
     }
@@ -1885,7 +1901,7 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::DoDecode(
   InputInfo info(aSample);
   TakeInputInfo(mFrame, info);
 
-  if (MaybeDropFrame(pts, info.mDuration)) {
+  if (MaybeDropFrame(aSample->mOffset, pts, info.mDuration, aResults)) {
     // Report the frame so that a drain continues.
     if (aGotFrame) {
       *aGotFrame = true;
@@ -2590,8 +2606,9 @@ void FFmpegVideoDecoder<LIBAV_VER>::SetSeekThreshold(const TimeUnit& aTime) {
       }));
 }
 
-bool FFmpegVideoDecoder<LIBAV_VER>::MaybeDropFrame(int64_t aPts,
-                                                   int64_t aDuration) {
+bool FFmpegVideoDecoder<LIBAV_VER>::MaybeDropFrame(
+    int64_t aOffset, int64_t aPts, int64_t aDuration,
+    MediaDataDecoder::DecodedData& aResults) {
   MOZ_ASSERT(mTaskQueue->IsOnCurrentThread());
   if (!mSeekTarget) {
     return false;
@@ -2604,13 +2621,16 @@ bool FFmpegVideoDecoder<LIBAV_VER>::MaybeDropFrame(int64_t aPts,
   }
   FFMPEG_LOGV("  Dropping frame ending at {} before seek target {}",
               endTime.ToMicroseconds(), mSeekTarget->ToMicroseconds());
+  aResults.AppendElement(
+      MakeRefPtr<NullData>(aOffset, TimeUnit::FromMicroseconds(aPts),
+                           TimeUnit::FromMicroseconds(aDuration)));
   return true;
 }
 
 #if LIBAVCODEC_VERSION_MAJOR >= 58
 MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageForFrame(
     int64_t aOffset, int64_t aPts, int64_t aDuration, int64_t aTimecode,
-    MediaDataDecoder::DecodedData& aResults) {
+    const gfx::IntSize& aDisplay, MediaDataDecoder::DecodedData& aResults) {
 #  ifdef MOZ_USE_HWDECODE
   if (IsHardwareAccelerated()) {
 #    ifdef MOZ_WIDGET_GTK
@@ -2637,7 +2657,8 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageForFrame(
 #    elif defined(MOZ_ENABLE_D3D11VA)
     return CreateImageD3D11(aOffset, aPts, aDuration, aResults);
 #    elif defined(MOZ_WIDGET_ANDROID)
-    return CreateImageMediaCodec(aOffset, aPts, aTimecode, aDuration, aResults);
+    return CreateImageMediaCodec(aOffset, aPts, aTimecode, aDuration, aDisplay,
+                                 aResults);
 #    else
     return MediaResult(NS_ERROR_DOM_MEDIA_DECODE_ERR,
                        RESULT_DETAIL("No HW decoding implementation!"));
@@ -2695,6 +2716,10 @@ bool FFmpegVideoDecoder<LIBAV_VER>::MediaCodecSupportsColorDepth(
               .isEmpty();
 }
 
+bool FFmpegVideoDecoder<LIBAV_VER>::SupportDecoderRecycling() const {
+  return mMediaCodecDeviceContext && mMediaCodecAdaptivePlayback;
+}
+
 /* static */ bool FFmpegVideoDecoder<LIBAV_VER>::ShouldDecodeInGPUProcess() {
   return XRE_IsRDDProcess() && StaticPrefs::media_gpu_process_decoder() &&
          gfx::gfxVars::GPUProcessEnabled();
@@ -2743,10 +2768,6 @@ void FFmpegVideoDecoder<LIBAV_VER>::ProcessShutdown() {
 #ifdef MOZ_WIDGET_ANDROID
   mShouldResumeDrain = false;
   ReleaseFramesMediaCodec();
-  if (mAndroidImageReaderClient) {
-    mAndroidImageReaderClient->Shutdown();
-    mAndroidImageReaderClient = nullptr;
-  }
   if (mMediaCodecDeviceContext) {
     mLib->av_buffer_unref(&mMediaCodecDeviceContext);
   }
@@ -2765,6 +2786,15 @@ void FFmpegVideoDecoder<LIBAV_VER>::ProcessShutdown() {
   // 4. VulkanDeviceHolder::Drop — always (no-op if already nullptr); last
   //    process-wide client may vkDestroyDevice under sDeviceHolders.
   FFmpegDataDecoder<LIBAV_VER>::ProcessShutdown();
+#ifdef MOZ_WIDGET_ANDROID
+  // Keep the reader's output Surface alive while FFmpeg closes the codec.
+  if (mAndroidImageReaderClient) {
+    // A selected frame rendered by ReleaseFramesMediaCodec() stays queued for
+    // the compositor.
+    mAndroidImageReaderClient->Shutdown();
+    mAndroidImageReaderClient = nullptr;
+  }
+#endif
 #if defined(MOZ_USE_HWDECODE) && defined(MOZ_WIDGET_GTK)
   if (IsHardwareAccelerated()) {
 #  ifdef MOZ_USE_HWDECODE_VULKAN
@@ -3003,6 +3033,25 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitD3D11VADecoder() {
                        RESULT_DETAIL("not supported color depth"));
   }
 
+  // NVIDIA's D3D11VA decoder fails to create VP9 and AV1 decoders for frames
+  // smaller than kMinD3D11VAFrameDimension in either dimension. Decode those in
+  // software instead.
+  static constexpr int kMinD3D11VAFrameDimension = 128;
+  if ((mCodecID == AV_CODEC_ID_VP9 || mCodecID == AV_CODEC_ID_AV1) &&
+      !mInfo.mImage.IsEmpty() &&
+      (mInfo.mImage.width < kMinD3D11VAFrameDimension ||
+       mInfo.mImage.height < kMinD3D11VAFrameDimension)) {
+    nsCOMPtr<nsIGfxInfo> gfxInfo = components::GfxInfo::Service();
+    nsString vendorID;
+    gfxInfo->GetAdapterVendorID(vendorID);
+    if (vendorID.EqualsLiteral("0x10de")) {
+      FFMPEG_LOG("  frame size {}x{} is too small for d3d11va",
+                 mInfo.mImage.width, mInfo.mImage.height);
+      return MediaResult(NS_ERROR_DOM_MEDIA_FATAL_ERR,
+                         RESULT_DETAIL("frame size too small"));
+    }
+  }
+
   AVCodec* codec = FindVideoHardwareAVCodec(mLib, mCodecID);
   if (!codec) {
     FFMPEG_LOG("  couldn't find d3d11va decoder for {}",
@@ -3056,6 +3105,23 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitD3D11VADecoder() {
     return NS_ERROR_DOM_MEDIA_FATAL_ERR;
   }
 
+  int profile = 0;
+  if (mCodecID == AV_CODEC_ID_VP9) {
+    if (mInfo.mExtraData && !mInfo.mExtraData->IsEmpty()) {
+      VPXDecoder::VPXStreamInfo vp9Info;
+      VPXDecoder::ReadVPCCBox(vp9Info, mInfo.mExtraData);
+      profile = vp9Info.mProfile;
+    } else {
+      profile = mInfo.mColorDepth == gfx::ColorDepth::COLOR_8 ? 0 : 2;
+    }
+  }
+  mUseSeparateTextures =
+      StaticPrefs::media_ffvpx_hw_d3d11_separate_textures() &&
+      mLib->avcodec_get_hw_frames_parameters && mLib->av_hwframe_ctx_init &&
+      SupportsSeparateTextures(profile, mInfo.mColorDepth, mInfo.mImage);
+  FFMPEG_LOG("  D3D11VA decodes into {}",
+             mUseSeparateTextures ? "separate textures" : "a texture array");
+
   AVHWDeviceContext* hwctx = (AVHWDeviceContext*)mD3D11VADeviceContext->data;
   AVD3D11VADeviceContext* d3d11vactx = (AVD3D11VADeviceContext*)hwctx->hwctx;
   d3d11vactx->device = device;
@@ -3080,6 +3146,68 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitD3D11VADecoder() {
   FFMPEG_LOG("  D3D11VA FFmpeg init successful");
   releaseResources.release();
   return NS_OK;
+}
+
+bool FFmpegVideoDecoder<LIBAV_VER>::SupportsSeparateTextures(
+    int aProfile, gfx::ColorDepth aColorDepth,
+    const gfx::IntSize& aSize) const {
+  media::MediaCodec codec;
+  if (mCodecID == AV_CODEC_ID_VP9) {
+    codec = media::MediaCodec::VP9;
+  } else if (mCodecID == AV_CODEC_ID_AV1) {
+    codec = media::MediaCodec::AV1;
+  } else {
+    return false;
+  }
+  return mDXVA2Manager->SupportsSeparateDecoderTextures(codec, aProfile,
+                                                        aColorDepth, aSize);
+}
+
+void FFmpegVideoDecoder<LIBAV_VER>::MaybeUseSeparateTextures(
+    AVCodecContext* aCodecContext) {
+  if (!mUseSeparateTextures) {
+    return;
+  }
+  // Check again with the values that the FFmpeg hwaccel gives the driver,
+  // which can differ from the container information used at init.
+  const AVPixelFormat swFormat = aCodecContext->sw_pix_fmt;
+  if ((swFormat != AV_PIX_FMT_YUV420P && swFormat != AV_PIX_FMT_YUV420P10) ||
+      !SupportsSeparateTextures(aCodecContext->profile,
+                                swFormat == AV_PIX_FMT_YUV420P10
+                                    ? gfx::ColorDepth::COLOR_10
+                                    : gfx::ColorDepth::COLOR_8,
+                                gfx::IntSize(aCodecContext->coded_width,
+                                             aCodecContext->coded_height))) {
+    FFMPEG_LOG("  the stream does not allow separate textures, use an array");
+    mUseSeparateTextures = false;
+    return;
+  }
+  AVBufferRef* framesRef = nullptr;
+  if (mLib->avcodec_get_hw_frames_parameters(
+          aCodecContext, aCodecContext->hw_device_ctx, AV_PIX_FMT_D3D11,
+          &framesRef) < 0 ||
+      !framesRef) {
+    FFMPEG_LOG("  failed to get the D3D11 frames parameters, use an array");
+    mUseSeparateTextures = false;
+    return;
+  }
+  // Without an initial pool size, the frames pool allocates one texture for
+  // each frame instead of one texture array. It allocates at most as many
+  // textures as FFmpeg's texture array has slices: the frame parameters,
+  // which already include the frames that we hold, and 3 more work surfaces.
+  auto* framesCtx = reinterpret_cast<AVHWFramesContext*>(framesRef->data);
+  auto* framesHwCtx =
+      reinterpret_cast<AVD3D11VAFramesContext*>(framesCtx->hwctx);
+  framesHwCtx->max_separate_textures = framesCtx->initial_pool_size + 3;
+  framesCtx->initial_pool_size = 0;
+  if (mLib->av_hwframe_ctx_init(framesRef) < 0) {
+    FFMPEG_LOG("  failed to init the D3D11 frames context, use an array");
+    mLib->av_buffer_unref(&framesRef);
+    mUseSeparateTextures = false;
+    return;
+  }
+  mLib->av_buffer_unref(&aCodecContext->hw_frames_ctx);
+  aCodecContext->hw_frames_ctx = framesRef;
 }
 
 MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageD3D11(
@@ -3191,7 +3319,12 @@ bool FFmpegVideoDecoder<LIBAV_VER>::CanUseZeroCopyVideoFrame() const {
   return gfx::gfxVars::HwDecodedVideoZeroCopy() && mImageAllocator &&
          mImageAllocator->UsingHardwareWebRender() && mDXVA2Manager &&
          mDXVA2Manager->SupportsZeroCopyNV12Texture() &&
-         mNumOfHWTexturesInUse <= EXTRA_HW_FRAMES / 2;
+         // The separate texture pool keeps EXTRA_HW_FRAMES textures for the
+         // frames that we hold.
+         (mUseSeparateTextures
+              ? mNumOfHWTexturesInUse < EXTRA_HW_FRAMES &&
+                    mDXVA2Manager->CanUseOneMoreZeroCopyNV12Texture()
+              : mNumOfHWTexturesInUse <= EXTRA_HW_FRAMES / 2);
 }
 #endif
 
@@ -3298,6 +3431,23 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitMediaCodecDecoder() {
   mCodecContext->opaque = this;
   InitHWCodecContext(ContextType::MediaCodec);
 
+  bool adaptivePlayback = false;
+#  ifdef USING_MOZFFVPX
+  const gfx::IntSize maxSize =
+      media::MCSInfo::GetMediaCodecAdaptivePlaybackMaxSize(
+          media::MCSInfo::GetMediaCodecFromMimeType(mInfo.mMimeType),
+          mInfo.mImage);
+  if (!maxSize.IsEmpty()) {
+    FFMPEG_LOG("  adaptive playback max size {}x{}", maxSize.width,
+               maxSize.height);
+    mLib->av_opt_set_int(mCodecContext->priv_data, "max_width", maxSize.width,
+                         0);
+    mLib->av_opt_set_int(mCodecContext->priv_data, "max_height", maxSize.height,
+                         0);
+    adaptivePlayback = true;
+  }
+#  endif
+
   // MOZ_REQUIRES isn't recognized in MakeScopeExit, but InitMediaCodecDecoder
   // already locks sMutex at the start, so just escape thread analysis.
   auto releaseResources = MakeScopeExit([&]() MOZ_NO_THREAD_SAFETY_ANALYSIS {
@@ -3395,13 +3545,14 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitMediaCodecDecoder() {
   }
 
   FFMPEG_LOG("  MediaCodec FFmpeg init successful");
+  mMediaCodecAdaptivePlayback = adaptivePlayback;
   releaseResources.release();
   return NS_OK;
 }
 
 MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageMediaCodec(
     int64_t aOffset, int64_t aPts, int64_t aTimecode, int64_t aDuration,
-    MediaDataDecoder::DecodedData& aResults) {
+    const gfx::IntSize& aDisplay, MediaDataDecoder::DecodedData& aResults) {
   MOZ_DIAGNOSTIC_ASSERT(mFrame);
 
   if (!mFrame || !mFrame->buf[0]) {
@@ -3447,11 +3598,13 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageMediaCodec(
           NS_ERROR_DOM_MEDIA_REMOTE_CRASHED_RDD_OR_GPU_ERR,
           RESULT_DETAIL("compositor ImageReader surface was lost"));
     }
-    auto listener = std::make_unique<CompositeListener>(this);
-    mFrameMap.Insert(listener.get(), frame);
     auto readerImage = MakeRefPtr<layers::AndroidImageReaderImage>(
         mAndroidImageReaderClient, gfx::IntSize(mFrame->width, mFrame->height),
         mInfo.HasAlpha());
+    auto listener = std::make_unique<CompositeListener>(this);
+    mFrameMap.Insert(
+        listener.get(),
+        {frame, Some(layers::FrameIdToTimestamp(readerImage->mFrameId))});
     readerImage->RegisterSetCurrentCallback(std::move(listener));
     img = readerImage.forget();
   } else {
@@ -3461,13 +3614,13 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageMediaCodec(
         false /* force color space stuff */,
         /* aTransformOverride */ Nothing());
     auto listener = std::make_unique<CompositeListener>(this);
-    mFrameMap.Insert(listener.get(), frame);
+    mFrameMap.Insert(listener.get(), {frame, Nothing()});
     img->AsSurfaceTextureImage()->RegisterSetCurrentCallback(
         std::move(listener));
   }
 
   RefPtr<VideoData> v = VideoData::CreateFromImage(
-      mInfo.mDisplay, aOffset, TimeUnit::FromMicroseconds(aPts),
+      aDisplay, aOffset, TimeUnit::FromMicroseconds(aPts),
       TimeUnit::FromMicroseconds(aDuration),
       img.forget().downcast<layers::Image>(), mFrame->flags & AV_FRAME_FLAG_KEY,
       TimeUnit::FromMicroseconds(aTimecode));
@@ -3482,31 +3635,42 @@ bool FFmpegVideoDecoder<LIBAV_VER>::ReleaseFrameMediaCodec(void* aKey,
   // ensure that the underlying AMediaCodec decoder is not flushed or stopped on
   // the task queue while we are in the middle of releasing on the
   // MediaSupervisor thread.
-  bool success = true;
-  bool hasCodecBuffer = false;
-  const bool released = mFrameMap.Take(aKey, [&](AVFrame* aFrame) {
-    FFMPEG_LOG("Release MediaCodec frame {}, render={}", fmt::ptr(aFrame),
-               aRender);
-    for (int i = 0; i < AV_NUM_DATA_POINTERS; ++i) {
-      if (aFrame->data[i]) {
-        hasCodecBuffer = true;
-        const int rv = mLib->av_mediacodec_release_buffer(
-            (AVMediaCodecBuffer*)aFrame->data[i], aRender ? 1 : 0);
-        if (rv < 0) {
-          FFMPEG_LOG("Failed to release MediaCodec frame {}, render={}, rv={}",
-                     fmt::ptr(aFrame), aRender, rv);
-          success = false;
-        }
-      }
-    }
-    mLib->av_frame_free(&aFrame);
+  bool success = false;
+  const bool released = mFrameMap.Take(aKey, [&](MediaCodecFrame& aEntry) {
+    success = ReleaseMediaCodecBuffers(aEntry, aRender);
+    mLib->av_frame_free(&aEntry.mFrame);
   });
   if (released) {
     // A frame was removed even if rendering failed. Resume draining after
     // dropping the map lock, without reporting a successful image submission.
     QueueResumeDrain();
   }
-  return released && hasCodecBuffer && success;
+  return released && success;
+}
+
+bool FFmpegVideoDecoder<LIBAV_VER>::ReleaseMediaCodecBuffers(
+    const MediaCodecFrame& aEntry, bool aRender) {
+  FFMPEG_LOG("Release MediaCodec frame {}, render={}", fmt::ptr(aEntry.mFrame),
+             aRender);
+  bool hasCodecBuffer = false;
+  bool success = true;
+  for (int i = 0; i < AV_NUM_DATA_POINTERS; ++i) {
+    if (aEntry.mFrame->data[i]) {
+      hasCodecBuffer = true;
+      auto* buffer = (AVMediaCodecBuffer*)aEntry.mFrame->data[i];
+      const int rv =
+          aRender && aEntry.mRenderTimestamp
+              ? mLib->av_mediacodec_render_buffer_at_time(
+                    buffer, *aEntry.mRenderTimestamp)
+              : mLib->av_mediacodec_release_buffer(buffer, aRender ? 1 : 0);
+      if (rv < 0) {
+        FFMPEG_LOG("Failed to release MediaCodec frame {}, render={}, rv={}",
+                   fmt::ptr(aEntry.mFrame), aRender, rv);
+        success = false;
+      }
+    }
+  }
+  return hasCodecBuffer && success;
 }
 
 void FFmpegVideoDecoder<LIBAV_VER>::ReleaseSurfaceMediaCodec() {
@@ -3520,12 +3684,27 @@ void FFmpegVideoDecoder<LIBAV_VER>::ReleaseSurfaceMediaCodec() {
 }
 
 void FFmpegVideoDecoder<LIBAV_VER>::ReleaseFramesMediaCodec() {
+  // Render the frame selected for display, so the compositor can still
+  // acquire it after decoder shutdown, as on a dormancy flush. Under the map
+  // lock, it is rendered exactly once, here or by a concurrent compositor
+  // release.
+  Maybe<int64_t> selectedTimestamp;
+  if (mAndroidImageReaderClient) {
+    if (auto selectedFrame = mAndroidImageReaderClient->GetSelectedFrame()) {
+      selectedTimestamp = Some(layers::FrameIdToTimestamp(*selectedFrame));
+    }
+  }
   // Since we take the lock to explicitly release/clear, we know that we can't
   // be attempting to release on the MediaSupervisor thread. Freeing
   // automatically calls AMediaCodec_releaseOutputBuffer with render=0.
-  mFrameMap.Clear([&](void*, AVFrame* aFrame) {
-    FFMPEG_LOG("Flush/shutdown release MediaCodec frame {}", fmt::ptr(aFrame));
-    mLib->av_frame_free(&aFrame);
+  mFrameMap.Clear([&](void*, MediaCodecFrame aEntry) {
+    if (selectedTimestamp && aEntry.mRenderTimestamp == selectedTimestamp) {
+      ReleaseMediaCodecBuffers(aEntry, /* aRender */ true);
+    } else {
+      FFMPEG_LOG("Flush/shutdown release MediaCodec frame {}",
+                 fmt::ptr(aEntry.mFrame));
+    }
+    mLib->av_frame_free(&aEntry.mFrame);
   });
   if (mAndroidImageReaderClient) {
     mAndroidImageReaderClient->DiscardFrames();

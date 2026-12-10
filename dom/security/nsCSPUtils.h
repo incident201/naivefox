@@ -108,16 +108,17 @@ inline const char* CSP_CSPDirectiveToString(CSPDirective aDir) {
 
 CSPDirective CSP_StringToCSPDirective(const nsAString& aDir);
 
-#define FOR_EACH_CSP_KEYWORD(MACRO)                 \
-  MACRO(CSP_SELF, "'self'")                         \
-  MACRO(CSP_UNSAFE_INLINE, "'unsafe-inline'")       \
-  MACRO(CSP_UNSAFE_EVAL, "'unsafe-eval'")           \
-  MACRO(CSP_UNSAFE_HASHES, "'unsafe-hashes'")       \
-  MACRO(CSP_NONE, "'none'")                         \
-  MACRO(CSP_REPORT_SAMPLE, "'report-sample'")       \
-  MACRO(CSP_STRICT_DYNAMIC, "'strict-dynamic'")     \
-  MACRO(CSP_WASM_UNSAFE_EVAL, "'wasm-unsafe-eval'") \
-  MACRO(CSP_ALLOW_DUPLICATES, "'allow-duplicates'") \
+#define FOR_EACH_CSP_KEYWORD(MACRO)                     \
+  MACRO(CSP_SELF, "'self'")                             \
+  MACRO(CSP_UNSAFE_INLINE, "'unsafe-inline'")           \
+  MACRO(CSP_UNSAFE_EVAL, "'unsafe-eval'")               \
+  MACRO(CSP_UNSAFE_HASHES, "'unsafe-hashes'")           \
+  MACRO(CSP_NONE, "'none'")                             \
+  MACRO(CSP_REPORT_SAMPLE, "'report-sample'")           \
+  MACRO(CSP_STRICT_DYNAMIC, "'strict-dynamic'")         \
+  MACRO(CSP_STRICT_DYNAMIC_URL, "'strict-dynamic-url'") \
+  MACRO(CSP_WASM_UNSAFE_EVAL, "'wasm-unsafe-eval'")     \
+  MACRO(CSP_ALLOW_DUPLICATES, "'allow-duplicates'")     \
   MACRO(CSP_TRUSTED_TYPES_EVAL, "'trusted-types-eval'")
 
 enum CSPKeyword {
@@ -230,6 +231,7 @@ class nsCSPBaseSrc {
   virtual void toString(nsAString& outStr) const = 0;
 
   virtual bool isReportSample() const { return false; }
+  virtual bool isSelf() const { return false; }
 
   virtual bool isHash() const { return false; }
   virtual bool isUrlHash() const { return false; }
@@ -268,6 +270,8 @@ class nsCSPHostSrc : public nsCSPBaseSrc {
   bool visit(nsCSPSrcVisitor* aVisitor) const override;
   void toString(nsAString& outStr) const override;
 
+  bool isSelf() const override { return mGeneratedFromSelfKeyword; }
+
   void setScheme(const nsAString& aScheme);
   void setPort(const nsAString& aPort);
   void appendPath(const nsAString& aPath);
@@ -295,7 +299,9 @@ class nsCSPHostSrc : public nsCSPBaseSrc {
   nsString mScheme;
   nsString mHost;
   nsString mPort;
+  // Preserve the original spelling for serialization.
   nsString mPath;
+  nsString mDecodedPath;
   mutable bool mGeneratedFromSelfKeyword;
   mutable bool mIsUniqueOrigin;
   mutable bool mWithinFrameAncstorsDir;
@@ -587,6 +593,10 @@ class nsCSPDirective {
 
   bool hasReportSampleKeyword() const;
 
+  // Whether this base-uri directive allows only 'none' or 'self', optionally
+  // with 'report-sample', as a strict CSP requires.
+  bool isStrict() const;
+
  private:
   bool ContainsTrustedTypesDirectivePolicyName(
       const nsAString& aPolicyName) const;
@@ -755,7 +765,7 @@ class nsCSPPolicy {
 
   bool permits(CSPDirective aDirective, nsILoadInfo* aLoadInfo, nsIURI* aUri,
                nsIURI* aOriginalURIIfRedirect, bool aSpecific,
-               nsAString& outViolatedDirective,
+               bool aUpgradeInsecure, nsAString& outViolatedDirective,
                nsAString& outViolatedDirectiveString) const;
   bool allows(CSPDirective aDirective, enum CSPKeyword aKeyword) const;
   bool allowsByNonce(CSPDirective aDirective, const nsAString& aNonce) const;
@@ -769,11 +779,6 @@ class nsCSPPolicy {
       mHasRequireTrustedTypesForDirective = true;
     }
     mDirectives.AppendElement(aDir);
-  }
-
-  inline void addUpgradeInsecDir(nsUpgradeInsecureDirective* aDir) {
-    mUpgradeInsecDir = aDir;
-    addDirective(aDir);
   }
 
   bool hasDirective(CSPDirective aDir) const;
@@ -823,7 +828,7 @@ class nsCSPPolicy {
 
   // Bug 2072122: Trusted Types readiness experiment only, to be removed.
   // Whether this is a strict CSP: the directive governing script elements
-  // contains 'strict-dynamic' and base-uri is 'none'.
+  // contains 'strict-dynamic' and base-uri is 'none' or 'self'.
   bool isStrict() const;
 
   /*
@@ -847,7 +852,6 @@ class nsCSPPolicy {
  private:
   nsCSPDirective* matchingOrDefaultDirective(CSPDirective aDirective) const;
 
-  nsUpgradeInsecureDirective* mUpgradeInsecDir;
   nsTArray<nsCSPDirective*> mDirectives;
   bool mHasRequireTrustedTypesForDirective = false;
   bool mReportOnly;

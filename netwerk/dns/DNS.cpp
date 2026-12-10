@@ -58,6 +58,10 @@ uint8_t const* moz_netaddr_get_ipv6(const NetAddr* addr) {
   return addr->inet6.ip.u8;
 }
 
+uint32_t moz_netaddr_get_ipv6_scope_id(const NetAddr* addr) {
+  return addr->inet6.scope_id;
+}
+
 uint16_t moz_netaddr_get_network_order_port(const NetAddr* addr) {
   if (addr->raw.family == PR_AF_INET) {
     return addr->inet.port;
@@ -90,6 +94,26 @@ void NetAddrToPRNetAddr(const NetAddr* addr, PRNetAddr* prAddr) {
     memcpy(prAddr->local.path, addr->local.path, sizeof(addr->local.path));
   }
 #endif
+}
+
+nsresult RawBytesToNetAddr(uint16_t aFamily, const uint8_t* aRemoteAddr,
+                           uint16_t aRemotePort, uint32_t aFlowinfo,
+                           uint32_t aScopeId, NetAddr* aNetAddr) {
+  if (aFamily == AF_INET) {
+    aNetAddr->inet.family = AF_INET;
+    aNetAddr->inet.port = htons(aRemotePort);
+    memcpy(&aNetAddr->inet.ip, aRemoteAddr, 4);
+  } else if (aFamily == AF_INET6) {
+    aNetAddr->inet6.family = AF_INET6;
+    aNetAddr->inet6.port = htons(aRemotePort);
+    memcpy(&aNetAddr->inet6.ip.u8, aRemoteAddr, 16);
+    aNetAddr->inet6.flowinfo = aFlowinfo;
+    aNetAddr->inet6.scope_id = aScopeId;
+  } else {
+    return NS_ERROR_UNEXPECTED;
+  }
+
+  return NS_OK;
 }
 
 bool NetAddr::ToStringBuffer(char* buf, uint32_t bufSize) const {
@@ -182,6 +206,10 @@ void NetAddr::ToAddrPortString(nsACString& aOutput) const {
   aOutput.AppendPrintf(":%d", port);
 }
 
+static bool isLoopbackIPv4(uint32_t networkEndianIP) {
+  return (ntohl(networkEndianIP) >> 24) == 127;
+}
+
 bool NetAddr::IsLoopbackAddr() const {
   if (IsLoopBackAddressWithoutIPv6Mapping()) {
     return true;
@@ -192,8 +220,7 @@ bool NetAddr::IsLoopbackAddr() const {
   }
 
   if (IPv6ADDR_IS_V4MAPPED(&addr->inet6.ip)) {
-    return IPv6ADDR_V4MAPPED_TO_IPADDR(&addr->inet6.ip) ==
-           htonl(INADDR_LOOPBACK);
+    return isLoopbackIPv4(IPv6ADDR_V4MAPPED_TO_IPADDR(&addr->inet6.ip));
   }
 
   // IPv6 loopback address ::1
@@ -209,7 +236,7 @@ bool NetAddr::IsBenchMarkingAddress() const {
     return addr == (0xC612 >> 1);
   }
 
-  if (IPv6ADDR_IS_V4MAPPED(&this->inet6.ip)) {
+  if (this->raw.family == AF_INET6 && IPv6ADDR_IS_V4MAPPED(&this->inet6.ip)) {
     uint32_t addr = ntohl(IPv6ADDR_V4MAPPED_TO_IPADDR(&this->inet6.ip)) >> 17;
     return addr == (0xC612 >> 1);
   }
@@ -221,8 +248,7 @@ bool NetAddr::IsLoopBackAddressWithoutIPv6Mapping() const {
   const NetAddr* addr = this;
   if (addr->raw.family == AF_INET) {
     // Consider 127.0.0.1/8 as loopback
-    uint32_t ipv4Addr = ntohl(addr->inet.ip);
-    return (ipv4Addr >> 24) == 127;
+    return isLoopbackIPv4(addr->inet.ip);
   }
 
   return addr->raw.family == AF_INET6 && IPv6ADDR_IS_LOOPBACK(&addr->inet6.ip);
@@ -366,16 +392,19 @@ bool NetAddr::IsIPAddrLocal() const {
 bool NetAddr::IsIPAddrShared() const {
   const NetAddr* addr = this;
 
-  // IPv4 RFC6598.
+  uint32_t networkEndianIP;
   if (addr->raw.family == AF_INET) {
-    uint32_t addr32 = ntohl(addr->inet.ip);
-    if (addr32 >> 22 == 0x644 >> 2) {  // 100.64/10 prefix (RFC 6598).
-      return true;
-    }
+    networkEndianIP = addr->inet.ip;
+  } else if (addr->raw.family == AF_INET6 &&
+             IPv6ADDR_IS_V4MAPPED(&addr->inet6.ip)) {
+    networkEndianIP = IPv6ADDR_V4MAPPED_TO_IPADDR(&addr->inet6.ip);
+  } else {
+    return false;
   }
 
-  // Not an IPv4 shared address.
-  return false;
+  // IPv4 RFC6598.
+  uint32_t addr32 = ntohl(networkEndianIP);
+  return addr32 >> 22 == 0x644 >> 2;  // 100.64/10 prefix (RFC 6598).
 }
 
 nsresult NetAddr::GetPort(uint16_t* aResult) const {

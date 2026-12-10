@@ -97,6 +97,8 @@ skip-if = [
 
 ["TestIntegerRange"]
 
+["TestIntrusiveRedBlackTree"]
+
 ["TestJSONWriter"]
 
 ["TestLauncherRegistryInfo"]
@@ -107,7 +109,7 @@ run-if = [
 ["TestLinkedList"]
 
 ["TestMARFindItem"]
-skip-if = ["os == 'android'"] # Not built on Android.
+run-if = ["updater"]
 
 ["TestMMPolicy"]
 run-if = [

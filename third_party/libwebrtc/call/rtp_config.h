@@ -31,13 +31,6 @@ struct RtpPayloadState {
   int64_t frame_id = 0;
 };
 
-// Settings for LNTF (LossNotification). Still highly experimental.
-struct LntfConfig {
-  std::string ToString() const;
-
-  bool enabled{false};
-};
-
 // Settings for NACK, see RFC 4585 for details.
 struct NackConfig {
   NackConfig() : rtp_history_ms(0) {}
@@ -145,9 +138,6 @@ struct RtpConfig {
   // Configurations for each RTP stream
   std::vector<RtpStreamConfig> stream_configs;
 
-  // See LntfConfig for description.
-  LntfConfig lntf;
-
   // See NackConfig for description.
   NackConfig nack;
 
@@ -162,7 +152,7 @@ struct RtpConfig {
     int payload_type = -1;
 
     // SSRC of FlexFEC stream.
-    uint32_t ssrc = 0;
+    std::optional<uint32_t> ssrc;
 
     // Vector containing a single element, corresponding to the SSRC of the
     // media stream being protected by this FlexFEC stream.

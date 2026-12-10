@@ -16,8 +16,6 @@
 #include "mozilla/Services.h"
 #include "nsIObserverService.h"
 #include "mozilla/RuntimeExceptionModule.h"
-#include "mozilla/StaticPrefs_browser.h"
-#include "mozilla/ToString.h"
 #include "mozilla/TimeStamp.h"
 
 #include "nsPrintfCString.h"
@@ -1386,10 +1384,6 @@ static void WriteAnnotations(AnnotationWriter& aWriter,
   }
 }
 
-static void WriteSynthesizedAnnotations(AnnotationWriter& aWriter) {
-  AnnotateMemoryStatus(aWriter);
-}
-
 // WARNING: This function is called from within the exception handler, and must
 // not do things that are unsafe from an exception handler (like allocating
 // memory).
@@ -1452,7 +1446,7 @@ static void WriteAnnotationsForMainProcessCrash(PlatformWriter& pw,
     }
   }
 
-  WriteSynthesizedAnnotations(writer);
+  AnnotateMemoryStatus(writer);
   writer.Write(Annotation::CrashTime, uint64_t(crashTime));
   // Add a unique identifier for this main process crash event (generated in
   // SetExceptionHandler). We cannot have reached this point of the exception
@@ -1545,21 +1539,6 @@ static void WriteCrashEventFile(time_t crashTime, const char* crashTimeString,
   }
 }
 
-void SetUpMemtestEnv() {
-  if (StaticPrefs::browser_crashReporter_memtest()) {
-    const char* env = "MOZ_CRASHREPORTER_RUN_MEMTEST=1";
-    PR_SetEnv(env);
-
-    auto memtestKindsLock = StaticPrefs::browser_crashReporter_memtestKinds();
-    if (!memtestKindsLock->IsEmpty()) {
-      char* env = strdup(
-          ("MOZ_CRASHREPORTER_MEMTEST_KINDS=" + ToString(*memtestKindsLock))
-              .c_str());
-      PR_SetEnv(env);
-    }
-  }
-}
-
 // Callback invoked from breakpad's exception handler, this writes out the
 // last annotations after a crash occurs and launches the crash reporter client.
 //
@@ -1637,8 +1616,6 @@ bool MinidumpCallback(
 #endif
     WriteAnnotationsForMainProcessCrash(apiData, addrInfo, crashTime);
   }
-
-  SetUpMemtestEnv();
 
   bool returnValue = succeeded;
   bool isBackgroundTaskMode = false;
@@ -3134,7 +3111,6 @@ static bool WriteExtraFile(PlatformWriter& pw,
 
   JSONAnnotationWriter writer(pw);
   WriteAnnotations(writer, aAnnotations);
-  WriteSynthesizedAnnotations(writer);
 
   return true;
 }

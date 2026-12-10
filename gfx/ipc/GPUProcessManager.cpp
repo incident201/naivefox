@@ -28,7 +28,7 @@
 #include "mozilla/ipc/Endpoint.h"
 #include "mozilla/ipc/ProcessChild.h"
 #include "mozilla/layers/APZBridgeChild.h"
-#include "mozilla/layers/APZCTreeManagerChild.h"
+#include "mozilla/layers/APZChild.h"
 #include "mozilla/layers/CompositorBridgeChild.h"
 #include "mozilla/layers/CompositorBridgeParent.h"
 #include "mozilla/layers/CompositorManagerChild.h"
@@ -1062,6 +1062,8 @@ void GPUProcessManager::OnProcessUnexpectedShutdown(GPUProcessHost* aHost) {
               StaticPrefs::layers_gpu_process_max_restarts_with_decoder()) &&
       mDecodeVideoOnGpuProcess) {
     mDecodeVideoOnGpuProcess = false;
+    dom::ContentParent::BroadcastMediaCodecsSupportedUpdate(
+        RemoteMediaIn::GpuProcess, media::MediaCodecsSupported{});
     mozilla::glean::gpu_process::crash_fallbacks.Get("decoding_disabled"_ns)
         .Add(1);
     HandleProcessLost();
@@ -1418,12 +1420,11 @@ RefPtr<CompositorSession> GPUProcessManager::CreateRemoteSession(
     return nullptr;
   }
 
-  RefPtr<APZCTreeManagerChild> apz = nullptr;
+  RefPtr<APZChild> apz = nullptr;
   if (aOptions.UseAPZ()) {
-    apz = MakeRefPtr<APZCTreeManagerChild>();
-    if (!child->SendPAPZCTreeManagerConstructor(apz, LayersId{0})) {
-      return nullptr;
-    }
+    // The actor is constructed here but only connected once it has a
+    // GeckoContentController, in RemoteCompositorSession::SetContentController.
+    apz = MakeRefPtr<APZChild>();
 
     ipc::Endpoint<PAPZBridgeParent> parentPipe;
     ipc::Endpoint<PAPZBridgeChild> childPipe;
@@ -1712,7 +1713,7 @@ nsresult GPUProcessManager::EnsureVideoBridge(
 }
 
 void GPUProcessManager::UnmapLayerTreeId(LayersId aLayersId,
-                                         base::ProcessId aOwningId) {
+                                         GeckoChildID aOwningId) {
   // If the GPU process is down, but not disabled, there is no need to relaunch
   // here because the layers ID is already invalid.
   if (mGPUChild) {
@@ -1726,7 +1727,7 @@ void GPUProcessManager::UnmapLayerTreeId(LayersId aLayersId,
 }
 
 bool GPUProcessManager::IsLayerTreeIdMapped(LayersId aLayersId,
-                                            base::ProcessId aRequestingId) {
+                                            GeckoChildID aRequestingId) {
   return LayerTreeOwnerTracker::Get()->IsMapped(aLayersId, aRequestingId);
 }
 
@@ -1757,21 +1758,21 @@ uint32_t GPUProcessManager::AllocateNamespace() {
 }
 
 bool GPUProcessManager::AllocateAndConnectLayerTreeId(
-    PCompositorBridgeChild* aCompositorBridge, base::ProcessId aOtherPid,
+    PCompositorBridgeChild* aCompositorBridge, GeckoChildID aOtherChildID,
     LayersId aEmbedderLayersId, LayersId* aOutLayersId,
     CompositorOptions* aOutCompositorOptions) {
   MOZ_ASSERT(aOutLayersId);
 
   LayersId layersId = AllocateLayerTreeId();
   *aOutLayersId = layersId;
-  LAYERTREE_LOG("Allocated layer tree {:x} for pid {}, embedder {:x}, {}",
-                layersId, aOtherPid, aEmbedderLayersId,
+  LAYERTREE_LOG("Allocated layer tree {:x} for child {}, embedder {:x}, {}",
+                layersId, aOtherChildID, aEmbedderLayersId,
                 aCompositorBridge ? "with compositor" : "without compositor");
 
   // We always map the layer ID in the parent process so that we can recover
   // from GPU process crashes. In that case, the tree will be shared with the
   // new GPU process at initialization.
-  LayerTreeOwnerTracker::Get()->Map(layersId, aOtherPid);
+  LayerTreeOwnerTracker::Get()->Map(layersId, aOtherChildID);
 
   if (NS_WARN_IF(NS_FAILED(EnsureGPUReady()))) {
     return false;
@@ -1784,7 +1785,7 @@ bool GPUProcessManager::AllocateAndConnectLayerTreeId(
   if (aCompositorBridge) {
     if (mGPUChild) {
       return aCompositorBridge->SendMapAndNotifyChildCreated(
-          layersId, aEmbedderLayersId, aOtherPid, aOutCompositorOptions);
+          layersId, aEmbedderLayersId, aOtherChildID, aOutCompositorOptions);
     }
     return aCompositorBridge->SendNotifyChildCreated(
         layersId, aEmbedderLayersId, aOutCompositorOptions);
@@ -1794,7 +1795,7 @@ bool GPUProcessManager::AllocateAndConnectLayerTreeId(
   // LayerTreeOwnerTracker::Map in the compositing process.
   if (mGPUChild) {
     mGPUChild->SendAddLayerTreeIdMapping(
-        LayerTreeIdMapping(layersId, aOtherPid));
+        LayerTreeIdMapping(layersId, aOtherChildID));
   }
   return false;
 }

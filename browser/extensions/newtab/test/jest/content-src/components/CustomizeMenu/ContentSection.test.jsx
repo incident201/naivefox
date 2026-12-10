@@ -306,37 +306,6 @@ describe("ContentSection", () => {
     expect(enabledCall?.[0].data.widget_size).toBe("large");
   });
 
-  it("should dispatch WIDGETS_ENABLED with widget_name=stocks when the stocks toggle fires", () => {
-    const dispatch = jest.fn();
-    const { instance } = renderWithInstance({
-      ...DEFAULT_PROPS,
-      dispatch,
-      enabledWidgets: {
-        listsEnabled: false,
-        timerEnabled: false,
-        widgetsMaximized: false,
-        widgetsMayBeMaximized: false,
-      },
-    });
-
-    instance.onPreferenceSelect({
-      target: {
-        nodeName: "INPUT",
-        checked: true,
-        dataset: {
-          preference: "widgets.stocks.enabled",
-          eventSource: "WIDGET_STOCKS",
-        },
-      },
-    });
-
-    const enabledCall = dispatch.mock.calls.find(
-      ([action]) => action?.type === at.WIDGETS_ENABLED
-    );
-    expect(enabledCall).toBeTruthy();
-    expect(enabledCall?.[0].data.widget_name).toBe("stocks");
-  });
-
   it("should dispatch WIDGETS_ENABLED with widget_name=recent_searches when the recent searches toggle fires", () => {
     const dispatch = jest.fn();
     const { container, instance } = renderWithInstance({
@@ -530,7 +499,7 @@ describe("ContentSection", () => {
     );
 
     expect(
-      container.querySelector(".wallpaper-list .arrow-button")
+      container.querySelector(".wallpaper-list #wallpaper-list-title")
     ).toHaveAttribute(
       "data-l10n-id",
       "newtab-wallpaper-category-title-celestial"
@@ -662,6 +631,36 @@ describe("ContentSection", () => {
       expect(
         container.querySelector(".widgets-section")
       ).not.toBeInTheDocument();
+    });
+
+    it("passes onClose to the WidgetsManagementPanel", () => {
+      const onClose = jest.fn();
+      const { container } = render(
+        <WrapWithProvider
+          state={{
+            ...WALLPAPER_STATE,
+            Prefs: {
+              ...WALLPAPER_STATE.Prefs,
+              values: {
+                ...WALLPAPER_STATE.Prefs.values,
+                widgetStudioAvailable: true,
+              },
+            },
+          }}
+        >
+          <ContentSection
+            {...DEFAULT_PROPS}
+            {...NOVA_PROPS}
+            mayHaveWidgets={true}
+            showWidgetsManagementPanel={true}
+            onClose={onClose}
+          />
+        </WrapWithProvider>
+      );
+
+      fireEvent.click(container.querySelector(".widget-studio-cta moz-button"));
+
+      expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     describe("web notifications toggle", () => {
@@ -868,22 +867,6 @@ describe("<ContentSection>", () => {
       );
       expect(enabledCall?.[0].data).toMatchObject({
         widget_name: "crossword",
-        widget_source: "customize_panel",
-        enabled: true,
-        widget_size: "large",
-      });
-    });
-
-    it("dispatches WIDGETS_ENABLED with widget_name='stocks' when the stocks toggle fires", () => {
-      const dispatch = jest.fn();
-      const instance = getInstance({ dispatch });
-      instance.inputUserEvent("WIDGET_STOCKS", true);
-
-      const enabledCall = dispatch.mock.calls.find(
-        ([action]) => action?.type === at.WIDGETS_ENABLED
-      );
-      expect(enabledCall?.[0].data).toMatchObject({
-        widget_name: "stocks",
         widget_source: "customize_panel",
         enabled: true,
         widget_size: "large",

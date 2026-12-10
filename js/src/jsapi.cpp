@@ -1589,10 +1589,6 @@ JS_PUBLIC_API void JS_SetNativeStackQuota(
   SetNativeStackSize(cx, JS::StackForTrustedScript, trustedScriptStackSize);
   SetNativeStackSize(cx, JS::StackForUntrustedScript, untrustedScriptStackSize);
 
-  if (cx->runtime()->isMainRuntime()) {
-    js::gc::MapStack(systemCodeStackSize);
-  }
-
   cx->initJitStackLimit();
 }
 
@@ -3897,7 +3893,7 @@ JS_PUBLIC_API bool JS_ParseJSON(JSContext* cx, const char16_t* chars,
   AssertHeapIsIdle();
   CHECK_THREAD(cx);
   return ParseJSONWithReviver(cx, mozilla::Range<const char16_t>(chars, len),
-                              NullHandleValue, vp);
+                              NullHandleValue, JSONParseOptions(), vp);
 }
 
 JS_PUBLIC_API bool JS_ParseJSON(JSContext* cx, HandleString str,
@@ -3910,7 +3906,7 @@ JS_PUBLIC_API bool JS_ParseJSON(JSContext* cx, const Latin1Char* chars,
   AssertHeapIsIdle();
   CHECK_THREAD(cx);
   return ParseJSONWithReviver(cx, mozilla::Range<const Latin1Char>(chars, len),
-                              NullHandleValue, vp);
+                              NullHandleValue, JSONParseOptions(), vp);
 }
 
 JS_PUBLIC_API bool JS_ParseJSONWithReviver(JSContext* cx, const char16_t* chars,
@@ -3919,7 +3915,7 @@ JS_PUBLIC_API bool JS_ParseJSONWithReviver(JSContext* cx, const char16_t* chars,
   AssertHeapIsIdle();
   CHECK_THREAD(cx);
   return ParseJSONWithReviver(cx, mozilla::Range<const char16_t>(chars, len),
-                              reviver, vp);
+                              reviver, JSONParseOptions(), vp);
 }
 
 JS_PUBLIC_API bool JS_ParseJSONWithReviver(JSContext* cx, HandleString str,
@@ -3935,9 +3931,10 @@ JS_PUBLIC_API bool JS_ParseJSONWithReviver(JSContext* cx, HandleString str,
   }
 
   return stableChars.isLatin1()
-             ? ParseJSONWithReviver(cx, stableChars.latin1Range(), reviver, vp)
+             ? ParseJSONWithReviver(cx, stableChars.latin1Range(), reviver,
+                                    JSONParseOptions(), vp)
              : ParseJSONWithReviver(cx, stableChars.twoByteRange(), reviver,
-                                    vp);
+                                    JSONParseOptions(), vp);
 }
 
 /************************************************************************/
@@ -4944,7 +4941,7 @@ static bool GetScriptedCallerActivationRealmFast(JSContext* cx,
     jit::JitActivation* act = activationIter->asJit();
     JitFrameIter iter(act);
     while (true) {
-      iter.skipNonScriptedJSFrames();
+      iter.skipNonScriptedFrames();
       if (iter.done()) {
         break;
       }

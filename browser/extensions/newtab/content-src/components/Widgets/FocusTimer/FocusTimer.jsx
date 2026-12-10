@@ -34,7 +34,6 @@ const USER_ACTION_TYPES = {
   TIMER_TOGGLE_BREAK: "timer_toggle_break",
 };
 
-const PREF_NOVA_ENABLED = "nova.enabled";
 const PREF_FOCUS_TIMER_SIZE = "widgets.focusTimer.size";
 
 /**
@@ -166,8 +165,8 @@ export const FocusTimer = ({
   const initialTimerDuration = timerData[timerType].initialDuration;
 
   const prefs = useSelector(state => state.Prefs.values);
-  // @nova-cleanup(remove-pref): Remove novaEnabled and this check; always use resolveWidgetSize directly after Nova ships
-  const novaEnabled = prefs[PREF_NOVA_ENABLED];
+  // @nova-cleanup(remove-conditional): Remove novaEnabled and this check; always use resolveWidgetSize directly after Nova ships
+  const novaEnabled = true;
   const isSmallSize = novaEnabled
     ? false
     : !isMaximized && widgetsMayBeMaximized;
@@ -902,7 +901,7 @@ export const FocusTimer = ({
               <moz-button
                 className="focus-timer-play-button"
                 type="icon ghost"
-                iconsrc={`${prefs.mediaIconsPath}/${isRunning ? "pause" : "play"}-fill.svg`}
+                iconsrc={`resource://content-accessible/media/${isRunning ? "pause" : "play"}-fill.svg`}
                 data-l10n-id={
                   isRunning
                     ? "newtab-widget-timer-pause-aria"
@@ -1068,7 +1067,7 @@ export const FocusTimer = ({
               <div className={`focus-timer-controls timer-running`}>
                 <moz-button
                   {...(!isRunning ? { type: "primary" } : {})}
-                  iconsrc={`${prefs.mediaIconsPath}/${isRunning ? "pause" : "play"}-fill.svg`}
+                  iconsrc={`resource://content-accessible/media/${isRunning ? "pause" : "play"}-fill.svg`}
                   data-l10n-id={
                     isRunning
                       ? "newtab-widget-timer-label-pause"

@@ -14,8 +14,6 @@
 #include "AnnexB.h"
 #include "H264.h"
 #include "ImageContainer.h"
-#include "mozilla/dom/BindingUtils.h"
-#include "mozilla/dom/ImageUtils.h"
 
 namespace mozilla {
 extern LazyLogModule sPEMLog;
@@ -358,54 +356,41 @@ MediaResult AppleVTEncoder::SetColorSpace(
   return MediaResult(NS_OK, msg);
 }
 
-static Result<OSType, MediaResult> MapPixelFormat(
-    dom::ImageBitmapFormat aFormat, gfx::ColorRange aColorRange) {
+static Result<OSType, MediaResult> MapPixelFormat(ImagePixelFormat aFormat,
+                                                  gfx::ColorRange aColorRange) {
   const bool isFullRange = aColorRange == gfx::ColorRange::FULL;
 
-  Maybe<OSType> fmt;
   switch (aFormat) {
-    case dom::ImageBitmapFormat::YUV444P:
+    case ImagePixelFormat::I444:
+    case ImagePixelFormat::I444A:
       return kCVPixelFormatType_444YpCbCr8;
-    case dom::ImageBitmapFormat::YUV420P:
+    case ImagePixelFormat::I420:
+    case ImagePixelFormat::I420A:
       return isFullRange ? kCVPixelFormatType_420YpCbCr8PlanarFullRange
                          : kCVPixelFormatType_420YpCbCr8Planar;
-    case dom::ImageBitmapFormat::YUV420SP_NV12:
+    case ImagePixelFormat::NV12:
       return isFullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
                          : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-    case dom::ImageBitmapFormat::RGBA32:
-      fmt.emplace(kCVPixelFormatType_32RGBA);
-      break;
-    case dom::ImageBitmapFormat::BGRA32:
-      fmt.emplace(kCVPixelFormatType_32BGRA);
-      break;
-    case dom::ImageBitmapFormat::RGB24:
-      fmt.emplace(kCVPixelFormatType_24RGB);
-      break;
-    case dom::ImageBitmapFormat::BGR24:
-      fmt.emplace(kCVPixelFormatType_24BGR);
-      break;
-    case dom::ImageBitmapFormat::GRAY8:
-      fmt.emplace(kCVPixelFormatType_OneComponent8);
-      break;
+    case ImagePixelFormat::RGBA:
+    case ImagePixelFormat::RGBX:
+    case ImagePixelFormat::BGRA:
+    case ImagePixelFormat::BGRX:
+      // Limited RGB formats are not supported on MacOS (Bug 1957758).
+      if (!isFullRange) {
+        return Err(MediaResult(
+            NS_ERROR_NOT_IMPLEMENTED,
+            RESULT_DETAIL("format %s with limited colorspace is not supported",
+                          EnumValueToString(aFormat))));
+      }
+      return aFormat == ImagePixelFormat::RGBA ||
+                     aFormat == ImagePixelFormat::RGBX
+                 ? kCVPixelFormatType_32RGBA
+                 : kCVPixelFormatType_32BGRA;
     default:
-      MOZ_ASSERT_UNREACHABLE("Unsupported image format");
+      return Err(MediaResult(NS_ERROR_NOT_IMPLEMENTED,
+                             RESULT_DETAIL("format %s is not supported",
+                                           EnumValueToString(aFormat))));
   }
-
-  // Limited RGB formats are not supported on MacOS (Bug 1957758).
-  if (fmt) {
-    if (!isFullRange) {
-      return Err(
-          MediaResult(NS_ERROR_NOT_IMPLEMENTED,
-                      RESULT_DETAIL("format %s with limited colorspace is "
-                                    "not supported",
-                                    dom::GetEnumString(aFormat).get())));
-    }
-    return fmt.value();
-  }
-
-  return Err(MediaResult(NS_ERROR_NOT_IMPLEMENTED,
-                         RESULT_DETAIL("format %s is not supported",
-                                       dom::GetEnumString(aFormat).get())));
 }
 
 static Result<OSType, MediaResult> MapPixelFormat(gfx::SurfaceFormat aFormat) {
@@ -863,18 +848,18 @@ void AppleVTEncoder::OutputFrame(OSStatus aStatus, VTEncodeInfoFlags aFlags,
   LOGV("status: {}, flags: {}, buffer {}", aStatus, aFlags, fmt::ptr(aBuffer));
 
   if (aStatus != noErr) {
-    ProcessOutput(nullptr, EncodeResult::EncodeError);
+    DispatchOutput(nullptr, EncodeResult::EncodeError);
     return;
   }
 
   if (aFlags & kVTEncodeInfo_FrameDropped) {
-    ProcessOutput(nullptr, EncodeResult::FrameDropped,
-                  aSourceFrameRefcon == kForcedKeyframeRefcon);
+    DispatchOutput(nullptr, EncodeResult::FrameDropped,
+                   aSourceFrameRefcon == kForcedKeyframeRefcon);
     return;
   }
 
   if (!aBuffer) {
-    ProcessOutput(nullptr, EncodeResult::EmptyBuffer);
+    DispatchOutput(nullptr, EncodeResult::EmptyBuffer);
     return;
   }
 
@@ -907,23 +892,32 @@ void AppleVTEncoder::OutputFrame(OSStatus aStatus, VTEncodeInfoFlags aFlags,
   LOGV("Make a {} output[time: {}, duration: {}]: {}",
        asAnnexB ? "AnnexB" : "AVCC", output->mTime.ToString().get(),
        output->mDuration.ToString().get(), succeeded ? "succeed" : "failed");
-  ProcessOutput(succeeded ? std::move(output) : nullptr, EncodeResult::Success);
+  DispatchOutput(succeeded ? std::move(output) : nullptr,
+                 EncodeResult::Success);
+}
+
+void AppleVTEncoder::DispatchOutput(RefPtr<MediaRawData>&& aOutput,
+                                    EncodeResult aResult,
+                                    bool aWasForcedKeyframe) {
+  // VideoToolbox calls OutputFrame on its own thread, or on the task queue
+  // before VTCompressionSessionEncodeFrame or
+  // VTCompressionSessionCompleteFrames returns. Processing the latter inline
+  // would put them ahead of the outputs already dispatched, and out of decode
+  // order.
+  LOGV("Dispatch ProcessOutput to task queue{}",
+       mTaskQueue->IsCurrentThreadIn() ? " from the task queue" : "");
+  nsresult rv = mTaskQueue->Dispatch(
+      NewRunnableMethod<RefPtr<MediaRawData>, EncodeResult, bool>(
+          "AppleVTEncoder::ProcessOutput", this, &AppleVTEncoder::ProcessOutput,
+          std::move(aOutput), aResult, aWasForcedKeyframe));
+  MOZ_DIAGNOSTIC_ASSERT(NS_SUCCEEDED(rv));
+  (void)rv;
 }
 
 void AppleVTEncoder::ProcessOutput(RefPtr<MediaRawData>&& aOutput,
                                    EncodeResult aResult,
                                    bool aWasForcedKeyframe) {
-  if (!mTaskQueue->IsCurrentThreadIn()) {
-    LOGV("Dispatch ProcessOutput to task queue");
-    nsresult rv = mTaskQueue->Dispatch(
-        NewRunnableMethod<RefPtr<MediaRawData>, EncodeResult, bool>(
-            "AppleVTEncoder::ProcessOutput", this,
-            &AppleVTEncoder::ProcessOutput, std::move(aOutput), aResult,
-            aWasForcedKeyframe));
-    MOZ_DIAGNOSTIC_ASSERT(NS_SUCCEEDED(rv));
-    (void)rv;
-    return;
-  }
+  AssertOnTaskQueue();
 
   if (aResult != EncodeResult::Success) {
     switch (aResult) {
@@ -1022,9 +1016,6 @@ RefPtr<MediaDataEncoder::EncodePromise> AppleVTEncoder::ProcessEncode(
   auto p = MakeRefPtr<EncodePromise::Private>(__func__);
   mEncodePromises.push_back(p);
 
-  MOZ_ASSERT(mEncodeState == EncodeState::NotEncoding);
-  mEncodeState = EncodeState::Encoding;
-
   for (const auto& sample : aSamples) {
     const auto* videoSample = sample->As<const VideoData>();
     AutoCVBufferRef<CVImageBufferRef> buffer(
@@ -1033,7 +1024,6 @@ RefPtr<MediaDataEncoder::EncodePromise> AppleVTEncoder::ProcessEncode(
       LOGE("Failed to allocate buffer");
       mError =
           MediaResult(NS_ERROR_OUT_OF_MEMORY, "failed to allocate buffer"_ns);
-      mEncodeState = EncodeState::NotEncoding;
       MaybeResolveOrRejectEncodePromises();
       return p;
     }
@@ -1050,23 +1040,20 @@ RefPtr<MediaDataEncoder::EncodePromise> AppleVTEncoder::ProcessEncode(
       LOGE("VTCompressionSessionEncodeFrame error: {}", status);
       mError = MediaResult(NS_ERROR_DOM_MEDIA_FATAL_ERR,
                            "VTCompressionSessionEncodeFrame error"_ns);
-      mEncodeState = EncodeState::NotEncoding;
-      MaybeResolveOrRejectEncodePromises();
-      return p;
-    }
-
-    if (NS_FAILED(mError.Code())) {
-      mEncodeState = EncodeState::NotEncoding;
       MaybeResolveOrRejectEncodePromises();
       return p;
     }
   }
 
-  auto encodeState = mEncodeState;
-  mEncodeState = EncodeState::NotEncoding;
-
   if (mConfig.mUsage != Usage::Realtime) {
-    MaybeResolveOrRejectEncodePromises();
+    // Settle the promise after the outputs and errors that VideoToolbox
+    // produced while encoding, which are dispatched to the task queue.
+    nsresult rv = mTaskQueue->Dispatch(
+        NS_NewRunnableFunction(__func__, [self = RefPtr{this}]() {
+          self->MaybeResolveOrRejectEncodePromises();
+        }));
+    MOZ_DIAGNOSTIC_ASSERT(NS_SUCCEEDED(rv));
+    (void)rv;
     return p;
   }
 
@@ -1080,9 +1067,6 @@ RefPtr<MediaDataEncoder::EncodePromise> AppleVTEncoder::ProcessEncode(
   // Workaround for real-time encoding in OS versions < 11.
   if (!mTimer && !MaybeArmTimer()) {
     MaybeResolveOrRejectEncodePromises(/* aResolveAll */ true);
-  }
-  if (encodeState == EncodeState::ResolveOrReject) {
-    MaybeResolveOrRejectEncodePromises();
   }
   return p;
 }
@@ -1170,42 +1154,31 @@ static void ReleaseImage(void* aImageGrip, const void* aDataPtr,
 CVPixelBufferRef AppleVTEncoder::CreateCVPixelBuffer(Image* aSource) {
   AssertOnTaskQueue();
 
-  auto sfr = EncoderConfig::SampleFormat::FromImage(aSource);
-  if (sfr.isErr()) {
-    MediaResult err = sfr.unwrapErr();
-    LOGE("{}", err.Description().get());
-    return nullptr;
-  }
-  const EncoderConfig::SampleFormat sf = sfr.unwrap();
-
-  gfx::ColorRange defaultColorRange =
-      sf.IsYUV() ? gfx::ColorRange::LIMITED : gfx::ColorRange::FULL;
-  auto pfr = MapPixelFormat(sf.mPixelFormat, sf.mColorSpace.mRange
-                                                 ? sf.mColorSpace.mRange.value()
-                                                 : defaultColorRange);
-  if (pfr.isErr()) {
-    MediaResult err = pfr.unwrapErr();
-    LOGE("{}", err.Description().get());
-    return nullptr;
-  }
-
-  OSType pixelFormat = pfr.unwrap();
-
-  if (sf != mConfig.mFormat) {
-    LOGV(
-        "Input image in format {} but encoder configured with "
-        "format {}. "
-        "Fingers crossed",
-        sf.ToString().get(), mConfig.mFormat.ToString().get());
-    // Bug 1955153: If the encoder encounters a
-    // kVTPixelTransferNotSupportedErr error due to an unsupported
-    // image format, it must be re-initialized. Additionally, any
-    // changes to the color space also require re-initializing the
-    // encoder.
-  }
-
+  // Only planar input is wrapped in place and needs a SampleFormat. Any other
+  // image is read back as RGB below.
   if (aSource->GetFormat() == ImageFormat::PLANAR_YCBCR ||
       aSource->GetFormat() == ImageFormat::NV_IMAGE) {
+    auto sfr = EncoderConfig::SampleFormat::FromImage(aSource);
+    if (sfr.isErr()) {
+      MediaResult err = sfr.unwrapErr();
+      LOGE("{}", err.Description().get());
+      return nullptr;
+    }
+    const EncoderConfig::SampleFormat sf = sfr.unwrap();
+
+    if (sf != mConfig.mFormat) {
+      LOGV(
+          "Input image in format {} but encoder configured with "
+          "format {}. "
+          "Fingers crossed",
+          sf.ToString().get(), mConfig.mFormat.ToString().get());
+      // Bug 1955153: If the encoder encounters a
+      // kVTPixelTransferNotSupportedErr error due to an unsupported
+      // image format, it must be re-initialized. Additionally, any
+      // changes to the color space also require re-initializing the
+      // encoder.
+    }
+
     const PlanarYCbCrData* yuv = nullptr;
     if (PlanarYCbCrImage* image = aSource->AsPlanarYCbCrImage()) {
       yuv = image->GetData();
@@ -1216,6 +1189,18 @@ CVPixelBufferRef AppleVTEncoder::CreateCVPixelBuffer(Image* aSource) {
       LOGE("Failed to get YCbCr data");
       return nullptr;
     }
+
+    gfx::ColorRange defaultColorRange =
+        sf.IsYUV() ? gfx::ColorRange::LIMITED : gfx::ColorRange::FULL;
+    auto pfr = MapPixelFormat(
+        sf.mPixelFormat, sf.mColorSpace.mRange ? sf.mColorSpace.mRange.value()
+                                               : defaultColorRange);
+    if (pfr.isErr()) {
+      MediaResult err = pfr.unwrapErr();
+      LOGE("{}", err.Description().get());
+      return nullptr;
+    }
+    OSType pixelFormat = pfr.unwrap();
 
     const auto sizes = yuv->GetPlaneSizes();
     if (!sizes) {
@@ -1272,6 +1257,7 @@ CVPixelBufferRef AppleVTEncoder::CreateCVPixelBuffer(Image* aSource) {
     return nullptr;
   }
 
+  // TODO(bug 2063701): Wrap MacIOSurfaceImage input instead of reading it back.
   RefPtr<gfx::SourceSurface> surface = aSource->GetAsSourceSurface();
   if (!surface) {
     LOGE("Failed to get SourceSurface");
@@ -1323,8 +1309,7 @@ RefPtr<MediaDataEncoder::EncodePromise> AppleVTEncoder::ProcessDrain() {
         __func__);
   }
 
-  // Resolve the pending encode promise if any. If an error occurred, we can
-  // still try to drain any completed frames for the caller.
+  // Resolve the pending encode promise if any.
   MaybeResolveOrRejectEncodePromises(/* aResolveAll */ true);
 
   OSStatus status =
@@ -1343,6 +1328,12 @@ RefPtr<MediaDataEncoder::EncodePromise> AppleVTEncoder::ProcessDrain() {
   // after them to resolve the promise with those frames.
   nsresult rv = mTaskQueue->Dispatch(
       NS_NewRunnableFunction(__func__, [self = RefPtr{this}]() {
+        if (NS_FAILED(self->mError)) {
+          LOGE("Rejecting drain promise with error: {}",
+               self->mError.Description().get());
+          self->mDrainPromise.RejectIfExists(self->mError, __func__);
+          return;
+        }
         LOGV("Resolve drain promise with {} encoded outputs",
              self->mEncodedData.Length());
         self->mDrainPromise.ResolveIfExists(std::move(self->mEncodedData),
@@ -1393,17 +1384,6 @@ void AppleVTEncoder::MaybeResolveOrRejectEncodePromises(
   if (mTimer) {
     mTimer->Cancel();
     mTimer = nullptr;
-  }
-
-  switch (mEncodeState) {
-    case EncodeState::NotEncoding:
-      break;
-    case EncodeState::Encoding:
-      LOGV("Encoding in progress, defer resolve or reject to after complete");
-      mEncodeState = EncodeState::ResolveOrReject;
-      return;
-    case EncodeState::ResolveOrReject:
-      return;
   }
 
   if (mEncodePromises.empty()) {

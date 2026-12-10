@@ -520,6 +520,15 @@ const AVAILABLE_SHIMS = [
     onlyIfBlockedByETP: true,
   },
   {
+    id: "PianoNptTech",
+    platform: "all",
+    name: "Piano NPT Tech",
+    bug: "2089999",
+    file: "empty-script.js",
+    matches: ["*://www.npttech.com/advertising.js*"],
+    onlyIfBlockedByETP: true,
+  },
+  {
     id: "Rambler",
     platform: "all",
     name: "Rambler Authenticator",
@@ -1029,6 +1038,8 @@ const AVAILABLE_SHIMS = [
     matches: [
       "https://platform.twitter.com/widgets.js",
       "https://platform.x.com/widgets.js",
+      "https://platform.twitter.com/widgets.js?*",
+      "https://platform.x.com/widgets.js?*",
       {
         patterns: [
           // Sites which bundle their own copy of widgets.js never request the

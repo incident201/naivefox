@@ -117,7 +117,6 @@
 #  include <userenv.h>
 #  include <intrin.h>
 #  include <math.h>
-#  include "cairo/cairo-features.h"
 #  include "mozilla/PreXULSkeletonUI.h"
 #  include "mozilla/DllPrefetchExperimentRegistryInfo.h"
 #  include "mozilla/WindowsDllBlocklist.h"
@@ -1665,6 +1664,16 @@ nsXULAppInfo::GetDesktopEnvironment(nsACString& aDesktopEnvironment) {
 }
 
 NS_IMETHODIMP
+nsXULAppInfo::GetIsGnomeDesktopEnvironment(bool* aResult) {
+#ifdef MOZ_WIDGET_GTK
+  *aResult = IsGnomeDesktopEnvironment();
+#else
+  *aResult = false;
+#endif
+  return NS_OK;
+}
+
+NS_IMETHODIMP
 nsXULAppInfo::GetIsWayland(bool* aResult) {
 #ifdef MOZ_WIDGET_GTK
   *aResult = GdkIsWaylandDisplay();
@@ -2809,9 +2818,7 @@ static nsresult ProfileMissingDialog(nsINativeAppSupport* aNative) {
 #  endif  // MOZ_BACKGROUNDTASKS
 
   if (gfxPlatform::IsHeadless()) {
-    // Nothing can dismiss a modal dialog in headless mode, so report the
-    // failure on stderr and exit instead of spinning in the event loop.
-    Output(true, "Could not find profile folder.\n");
+    printf_stderr("Could not find profile folder.\n");
     return NS_ERROR_ABORT;
   }
 
@@ -2882,8 +2889,7 @@ static nsresult ProfileEncryptionMismatchDialog(const char* aMsgKey,
 #  endif  // MOZ_BACKGROUNDTASKS
 
   if (gfxPlatform::IsHeadless()) {
-    // Nothing can dismiss a modal dialog in headless mode.
-    Output(true, "Profile encryption state does not match launching build.\n");
+    printf_stderr("Profile encryption state does not match launching build.\n");
     return NS_ERROR_ABORT;
   }
 
@@ -3005,8 +3011,7 @@ static ReturnAbortOnError ProfileLockedDialog(
 #endif
 
     if (gfxPlatform::IsHeadless()) {
-      // TODO: make a way to turn off all dialogs when headless.
-      Output(true, "%s\n", NS_LossyConvertUTF16toASCII(killMessage).get());
+      printf_stderr("%s\n", NS_LossyConvertUTF16toASCII(killMessage).get());
       return NS_ERROR_FAILURE;
     }
 
@@ -3874,10 +3879,9 @@ static ReturnAbortOnError HandleDetectedDowngrade(
 
   {
     if (gfxPlatform::IsHeadless()) {
-      // TODO: make a way to turn off all dialogs when headless.
-      Output(true,
-             "This profile was last used with a newer version of this "
-             "application. Please create a new profile.\n");
+      printf_stderr(
+          "This profile was last used with a newer version of this "
+          "application. Please create a new profile.\n");
       return NS_ERROR_ABORT;
     }
 
@@ -4386,7 +4390,7 @@ const XREAppData* gAppData = nullptr;
  */
 NS_VISIBILITY_DEFAULT PRBool nspr_use_zone_allocator = PR_FALSE;
 
-#ifdef CAIRO_HAS_DWRITE_FONT
+#ifdef XP_WIN
 
 #  include <dwrite.h>
 #  include "nsWindowsHelpers.h"
@@ -4796,7 +4800,7 @@ int XREMain::XRE_mainInit(bool* aExitFlag) {
 
   SetupErrorHandling(gArgv[0]);
 
-#ifdef CAIRO_HAS_DWRITE_FONT
+#ifdef XP_WIN
   {
     // Bug 602792 - when DWriteCreateFactory is called the dwrite client dll
     // starts the FntCache service if it isn't already running (it's set
@@ -5245,7 +5249,8 @@ enum struct ShouldNotProcessUpdatesReason {
   NotAnUpdatingTask,
   OtherInstanceRunning,
   FirstStartup,
-  DisabledByEnvironment
+  DisabledByEnvironment,
+  LaunchedByAIAgent
 };
 
 const char* ShouldNotProcessUpdatesReasonAsString(
@@ -5259,9 +5264,28 @@ const char* ShouldNotProcessUpdatesReasonAsString(
       return "OtherInstanceRunning";
     case ShouldNotProcessUpdatesReason::DisabledByEnvironment:
       return "DisabledByEnvironment";
+    case ShouldNotProcessUpdatesReason::LaunchedByAIAgent:
+      return "LaunchedByAIAgent";
     default:
       MOZ_CRASH("impossible value for ShouldNotProcessUpdatesReason");
   }
+}
+
+// Returns the name of the first environment variable found that indicates a
+// launch by an AI agent, or nullptr if there is none.
+static const char* GetAIAgentEnvVar() {
+  static const char* const kAIAgentEnvVars[] = {
+      "CLAUDECODE",     "CLINE_ACTIVE", "CODEX_SANDBOX",     "CODEX_THREAD_ID",
+      "COPILOT_AGENT",  "COPILOT_CLI",  "CURSOR_AGENT",      "DSH_SHELL",
+      "GEMINI_CLI",     "HERMES_AGENT", "HERMES_SESSION_ID", "MUSE_SESSION_ID",
+      "OPENCLAW_SHELL", "OPENCODE",     "PI_CODING_AGENT",   "PI_TOOL_CALL_ID",
+  };
+  for (const char* envVar : kAIAgentEnvVars) {
+    if (EnvHasValue(envVar)) {
+      return envVar;
+    }
+  }
+  return nullptr;
 }
 
 Maybe<ShouldNotProcessUpdatesReason> ShouldNotProcessUpdates(
@@ -5275,7 +5299,7 @@ Maybe<ShouldNotProcessUpdatesReason> ShouldNotProcessUpdates(
   }
 
   // Bug 2055849: Don't process updates if MOZ_DISABLE_UPDATE_PROCESSING is set.
-  // Set by default when using https://github.com/mozilla/firefox-devtools-mcp.
+  // Set by default when using https://github.com/mozilla/firefox-mcp.
   if (EnvHasValue("MOZ_DISABLE_UPDATE_PROCESSING")) {
     NS_WARNING("ShouldNotProcessUpdates(): DisabledByEnvironment");
     return Some(ShouldNotProcessUpdatesReason::DisabledByEnvironment);
@@ -5345,6 +5369,25 @@ Maybe<ShouldNotProcessUpdatesReason> ShouldNotProcessUpdates(
     }
   }
 #  endif
+
+  // Applying a pending update forces other running instances of the same
+  // installation to restart (bug 1480452), which an AI agent launching its own
+  // instance should not do to the user.
+  if (ARG_FOUND != CheckArgExists("test-process-updates") &&
+      !EnvHasValue("MOZ_TEST_PROCESS_UPDATES") &&
+      !EnvHasValue("MOZ_AGENT_ALLOW_UPDATE_PROCESSING")) {
+    if (const char* agentEnvVar = GetAIAgentEnvVar()) {
+      printf(
+          "Pending updates will not be applied because %s is set in the "
+          "environment, which indicates a launch by an AI agent. Set "
+          "MOZ_AGENT_ALLOW_UPDATE_PROCESSING=1 to apply pending updates at "
+          "startup.\n",
+          agentEnvVar);
+      fflush(stdout);
+      NS_WARNING("ShouldNotProcessUpdates(): LaunchedByAIAgent");
+      return Some(ShouldNotProcessUpdatesReason::LaunchedByAIAgent);
+    }
+  }
 
   return Nothing();
 }
@@ -5465,9 +5508,7 @@ int XREMain::XRE_mainStartup(bool* aExitFlag) {
     useXI2 = (*useXI2Env != '0');
   } else {
     // Steam Deck needs multidevice support for touchscreen
-    if (const char* currentDesktop = PR_GetEnv("XDG_CURRENT_DESKTOP")) {
-      useXI2 |= (nsDependentCString(currentDesktop) == "gamescope"_ns);
-    }
+    useXI2 |= mozilla::widget::IsGamescopeSession();
     // We tried 3.24.0+ but had problems, let's retry with newer versions. See
     // bug 1660212.
     useXI2 |= !gtk_check_version(3, 24, 49);
@@ -5729,22 +5770,8 @@ int XREMain::XRE_mainStartup(bool* aExitFlag) {
 
 #if defined(MOZ_HAS_REMOTE)
   if (gRemoteService) {
-    // Use the full profile path to identify the profile.
-    nsCString profilePath;
-
-#  ifdef XP_WIN
-    nsString path;
-    rv = mProfD->GetPath(path);
+    rv = gRemoteService->SetProfile(mProfD, profile);
     if (NS_SUCCEEDED(rv)) {
-      CopyUTF16toUTF8(path, profilePath);
-    }
-#  else
-    rv = mProfD->GetNativePath(profilePath);
-#  endif
-
-    if (NS_SUCCEEDED(rv)) {
-      gRemoteService->SetProfile(profilePath);
-
       if (!mDisableRemoteClient) {
         // Try to remote the entire command line. If this fails, start up
         // normally.
@@ -5759,19 +5786,6 @@ int XREMain::XRE_mainStartup(bool* aExitFlag) {
         gRemoteService->SetStartupToken(startupToken);
 #  endif
         rv = gRemoteService->StartClient();
-
-        if (rv == NS_ERROR_NOT_AVAILABLE && profile) {
-          // Older versions would use the profile name in preference to the
-          // path.
-          nsCString profileName;
-          profile->GetName(profileName);
-          gRemoteService->SetProfile(profileName);
-
-          rv = gRemoteService->StartClient();
-
-          // Reset back to the path.
-          gRemoteService->SetProfile(profilePath);
-        }
 
         if (NS_SUCCEEDED(rv)) {
           *aExitFlag = true;
@@ -6149,9 +6163,6 @@ int XREMain::XRE_mainStartup(bool* aExitFlag) {
       (void)WaylandDisplayGet();
     }
 #endif
-#ifdef MOZ_WIDGET_GTK
-    nsAppShell::InstallTermSignalHandler();
-#endif
   }
 
   return 0;
@@ -6194,6 +6205,8 @@ static bool IsSystemPrincipalException(JS::Handle<JS::Value> aExn) {
   return nsContentUtils::ObjectPrincipal(obj)->IsSystemPrincipal();
 }
 
+// Records the OmnijarCanaryFailure annotation for a failure to load aEntry
+// from aOmnijar. aCx may be null if no JS was involved.
 static void AnnotateOmnijarCanaryFailure(JSContext* aCx, nsresult aRv,
                                          mozilla::Omnijar::Type aOmnijar,
                                          const nsACString& aEntry) {
@@ -6203,16 +6216,21 @@ static void AnnotateOmnijarCanaryFailure(JSContext* aCx, nsresult aRv,
   nsAutoCString rvName;
   mozilla::GetErrorName(aRv, rvName);
   w.StringProperty("rv", rvName);
+  w.StringProperty("entryName", aEntry);
 
-  JS::ExceptionStack exnStack(aCx);
-  bool hasException = JS_IsExceptionPending(aCx) &&
-                      JS::StealPendingExceptionStack(aCx, &exnStack);
-  w.BoolProperty("exn", hasException);
+  Maybe<JS::ExceptionStack> exnStack;
+  bool hasException = false;
+  if (aCx) {
+    exnStack.emplace(aCx);
+    hasException = JS_IsExceptionPending(aCx) &&
+                   JS::StealPendingExceptionStack(aCx, exnStack.ptr());
+    w.BoolProperty("exn", hasException);
+  }
   if (hasException) {
-    bool isChrome = IsSystemPrincipalException(exnStack.exception());
+    bool isChrome = IsSystemPrincipalException(exnStack->exception());
     w.BoolProperty("exnChrome", isChrome);
     JS::ErrorReportBuilder builder(aCx);
-    if (builder.init(aCx, exnStack, JS::ErrorReportBuilder::NoSideEffects)) {
+    if (builder.init(aCx, *exnStack, JS::ErrorReportBuilder::NoSideEffects)) {
       if (JSErrorReport* report = builder.report()) {
         w.IntProperty("exnNumber", report->errorNumber);
         if (isChrome && report->filename) {
@@ -6287,19 +6305,30 @@ nsresult XREMain::XRE_mainRun() {
     CrashReporter::RecordXPCOMPlatformAnnotations();
 
     // tell the crash reporter to also send the release channel
+    nsresult initRv = NS_OK;
     nsCOMPtr<nsIPrefService> prefs =
-        do_GetService("@mozilla.org/preferences-service;1", &rv);
-    if (NS_SUCCEEDED(rv)) {
-      nsCOMPtr<nsIPrefBranch> defaultPrefBranch;
-      rv = prefs->GetDefaultBranch(nullptr, getter_AddRefs(defaultPrefBranch));
+        Preferences::GetInstanceForService(&initRv);
+    if (!prefs || NS_FAILED(initRv)) {
+      // Nothing below works without the preferences service. If the default
+      // prefs couldn't be read from omni.ja, tell the user the installation
+      // is damaged; otherwise crash distinctly.
+      AnnotateOmnijarCanaryFailure(
+          nullptr, NS_FAILED(initRv) ? initRv : NS_ERROR_NOT_AVAILABLE,
+          mozilla::Omnijar::GRE, "greprefs.js"_ns);
+      if (initRv == NS_ERROR_OMNIJAR_CORRUPT) {
+        return NS_ERROR_OMNIJAR_OR_DIR_MISSING;
+      }
+      MOZ_CRASH("Preferences service unavailable");
+    }
 
+    nsCOMPtr<nsIPrefBranch> defaultPrefBranch;
+    rv = prefs->GetDefaultBranch(nullptr, getter_AddRefs(defaultPrefBranch));
+    if (NS_SUCCEEDED(rv)) {
+      nsAutoCString sval;
+      rv = defaultPrefBranch->GetCharPref("app.update.channel", sval);
       if (NS_SUCCEEDED(rv)) {
-        nsAutoCString sval;
-        rv = defaultPrefBranch->GetCharPref("app.update.channel", sval);
-        if (NS_SUCCEEDED(rv)) {
-          CrashReporter::RecordAnnotationNSCString(
-              CrashReporter::Annotation::ReleaseChannel, sval);
-        }
+        CrashReporter::RecordAnnotationNSCString(
+            CrashReporter::Annotation::ReleaseChannel, sval);
       }
     }
     // Needs to be set after xpcom initialization.
@@ -6542,7 +6571,7 @@ nsresult XREMain::XRE_mainRun() {
     mozilla::FilePreferences::InitPrefs();
 
     nsCString userAgentLocale;
-    LocaleService::GetInstance()->GetAppLocaleAsBCP47(userAgentLocale);
+    LocaleService::GetInstance()->GetAppLocale(userAgentLocale);
     CrashReporter::RecordAnnotationNSCString(
         CrashReporter::Annotation::useragent_locale, userAgentLocale);
 
@@ -6637,6 +6666,12 @@ nsresult XREMain::XRE_mainRun() {
         g_unsetenv(name.get());
       }
       nsAppShell::InitSessionRestore();
+#  ifdef MOZ_BACKGROUNDTASKS
+      if (!BackgroundTasks::IsBackgroundTaskMode())
+#  endif
+      {
+        nsAppShell::InstallTermSignalHandler();
+      }
 #endif
 
 #ifdef XP_MACOSX
@@ -7031,8 +7066,8 @@ int XREMain::XRE_main(int argc, char* argv[], const BootstrapConfig& aConfig) {
     }
     if (mozilla::IsPackagedBuild()) {
       // IsPackagedBuild just looks for omni.ja on disk. If we were able to
-      // find and open it before but not to load the expected JS module from
-      // it now, signal corruption.
+      // find and open it before but not to load the expected JS module or
+      // prefs file from it now, signal corruption.
       MOZ_CRASH("NS_ERROR_OMNIJAR_CORRUPT");
     }
     MOZ_CRASH("NS_ERROR_OMNIJAR_OR_DIR_MISSING");

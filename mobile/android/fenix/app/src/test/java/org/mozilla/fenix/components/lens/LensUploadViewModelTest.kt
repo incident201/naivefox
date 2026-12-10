@@ -6,6 +6,8 @@ package org.mozilla.fenix.components.lens
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -17,7 +19,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import mozilla.components.support.test.robolectric.testContext
-import mozilla.telemetry.glean.testing.GleanTestRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,16 +29,17 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mozilla.fenix.GleanMetrics.GoogleLens
 import org.mozilla.fenix.components.LensImageUploader
+import org.mozilla.fenix.helpers.FenixGleanTestRule
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class LensUploadViewModelTest {
-    @get:Rule val gleanTestRule = GleanTestRule(testContext)
+    @get:Rule val gleanTestRule = FenixGleanTestRule(testContext)
 
     private val testDispatcher = StandardTestDispatcher()
     private val uploader: LensImageUploader = mockk()
-    private val imageUri: Uri = Uri.parse("content://test/picked.jpg")
-    private val image: Bitmap = Bitmap.createBitmap(80, 40, Bitmap.Config.ARGB_8888)
+    private val imageUri: Uri = "content://test/picked.jpg".toUri()
+    private val image: Bitmap = createBitmap(80, 40, Bitmap.Config.ARGB_8888)
     private val resultUrl = "https://lens.google.com/results"
 
     private val viewModel =
@@ -227,7 +229,7 @@ class LensUploadViewModelTest {
 
     @Test
     fun `GIVEN an upload-sized image WHEN shrunk for the backdrop THEN it fits the backdrop size and keeps its shape`() {
-        val shrunk = shrinkForBackdrop(Bitmap.createBitmap(1000, 750, Bitmap.Config.ARGB_8888))
+        val shrunk = shrinkForBackdrop(createBitmap(1000, 750, Bitmap.Config.ARGB_8888))
 
         assertTrue(max(shrunk.width, shrunk.height) <= 32)
         assertEquals(1000f / 750f, shrunk.width.toFloat() / shrunk.height, 0.1f)
@@ -235,7 +237,7 @@ class LensUploadViewModelTest {
 
     @Test
     fun `GIVEN an image already smaller than the backdrop WHEN shrunk for the backdrop THEN it is used as is`() {
-        val tiny = Bitmap.createBitmap(20, 10, Bitmap.Config.ARGB_8888)
+        val tiny = createBitmap(20, 10, Bitmap.Config.ARGB_8888)
 
         assertSame(tiny, shrinkForBackdrop(tiny))
     }

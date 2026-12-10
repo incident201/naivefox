@@ -1139,6 +1139,7 @@ WEBIDL_FILES = [
     "WorkerTestUtils.webidl",
     "Worklet.webidl",
     "WorkletGlobalScope.webidl",
+    "WorkletPerformance.webidl",
     "WritableStream.webidl",
     "WritableStreamDefaultController.webidl",
     "WritableStreamDefaultWriter.webidl",
@@ -1153,12 +1154,6 @@ WEBIDL_FILES = [
     "XPathResult.webidl",
     "XSLTProcessor.webidl",
 ]
-
-# Native llama.cpp for ml engine.
-if CONFIG["MOZ_WIDGET_TOOLKIT"] != "android":
-    WEBIDL_FILES += [
-        "LlamaRunner.webidl",
-    ]
 
 if CONFIG["MOZ_WEBRTC"]:
     WEBIDL_FILES += [

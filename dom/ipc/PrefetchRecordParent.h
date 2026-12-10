@@ -27,6 +27,8 @@
 
 class nsIPrincipal;
 
+class nsINetworkInterceptController;
+
 namespace mozilla::dom {
 
 class WindowGlobalParent;
@@ -55,6 +57,9 @@ class PrefetchRecordParent final : public PPrefetchRecordParent,
   // https://wicg.github.io/nav-speculation/prefetch.html#start-a-referrer-initiated-navigational-prefetch
   void Init(WindowGlobalParent* aWGP, const SpeculativePrefetchArgs& aArgs);
 
+  // Opens the prefetch channel for a record that Init accepted.
+  void StartFetch(WindowGlobalParent* aWGP);
+
   // Accessors for prefetch record fields
   // (https://wicg.github.io/nav-speculation/prefetch.html#prefetch-record) used
   // by Find / Wait / Activation algorithms.
@@ -80,6 +85,10 @@ class PrefetchRecordParent final : public PPrefetchRecordParent,
   const nsTArray<Maybe<nsString>>& Tags() const { return mTags; }
   const nsString& NoVarySearchHint() const { return mNoVarySearchHint; }
   bool IsEligibleForPrefetch() const { return mIsEligibleForPrefetch; }
+  bool FinalResponseHadNetworkTransfer() const {
+    return mFinalResponseHadNetworkTransfer;
+  }
+  bool IsImmediate() const { return mIsImmediate; }
 
   // (https://wicg.github.io/nav-speculation/prefetch.html#prefetch-record-cancel-and-discard).
   mozilla::ipc::IPCResult RecvCancel();
@@ -90,8 +99,14 @@ class PrefetchRecordParent final : public PPrefetchRecordParent,
   void FirePrefetchStatusUpdated(bool aSuccess);
 
   // Cancels the fetch and marks state=Canceled. Idempotent.
-  // Called by RecvCancel and WindowGlobalParent::DedupePrefetchRecords.
+  // Called by RecvCancel, the expiry timer,
+  // WindowGlobalParent::DedupePrefetchRecords and
+  // WindowGlobalParent::TryStartPrefetch.
   void MarkCanceled();
+
+  // Called by WindowGlobalParent::AdmitPrefetchRecord when the record has to
+  // wait for an in-flight slot before its fetch is started.
+  void MarkQueued() { mState = PrefetchState::Queued; }
 
   // Called when a navigation activates this record.
   void MarkActivated() { mOutcome = Outcome::Used; }
@@ -130,7 +145,7 @@ class PrefetchRecordParent final : public PPrefetchRecordParent,
   bool IsReferrerPolicySufficientlyStrict() const;
   void ReleaseCacheToken();
   bool MatchesNoVarySearchHint(nsIURI* aURL) const;
-  void AccumulateTransferSize(nsIRequest* aRequest);
+  uint64_t AccumulateTransferSize(nsIRequest* aRequest);
   void RecordDataUsage();
 
   // Prefetch record fields:
@@ -146,7 +161,11 @@ class PrefetchRecordParent final : public PPrefetchRecordParent,
   // Keeps the response's HTTP cache entry alive so activation can be served
   // from it; no-store responses would otherwise be purged as expired.
   nsCOMPtr<nsISupports> mCacheToken;
-  // Releases mCacheToken once the record expires.
+  // Lazily built on the first nsINetworkInterceptController request: lets
+  // the HTTP channel ask the service worker layer whether to intercept the
+  // prefetch, so the controlling SW's fetch handler sees prefetch requests.
+  nsCOMPtr<nsINetworkInterceptController> mInterceptController;
+  // Cancels the record once it expires.
   nsCOMPtr<nsITimer> mExpiryTimer;
   nsTArray<ExchangeRecord> mRedirectChain;
   TimeStamp mStartTime;
@@ -155,6 +174,9 @@ class PrefetchRecordParent final : public PPrefetchRecordParent,
   nsString mIsolatedPartitionKey;
   bool mHadConflictingCredentials = false;
   bool mIsEligibleForPrefetch = false;
+  bool mIsImmediate = false;
+  // Origin attributes the prefetch channel is opened with, computed by Init.
+  OriginAttributes mFetchOriginAttributes;
 
   // Only moves forward, and unlike mState it survives a later MarkCanceled.
   enum class Outcome : uint8_t { NotStarted, Incomplete, Unused, Used };
@@ -165,6 +187,7 @@ class PrefetchRecordParent final : public PPrefetchRecordParent,
 
   // On-the-wire bytes, summed over the redirect chain.
   uint64_t mTransferSize = 0;
+  bool mFinalResponseHadNetworkTransfer = false;
 
  protected:
   ~PrefetchRecordParent() = default;

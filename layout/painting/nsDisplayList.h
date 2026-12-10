@@ -760,12 +760,6 @@ class nsDisplayListBuilder {
    */
   void SetInTransform(bool aInTransform) { mInTransform = aInTransform; }
 
-  /**
-   * Returns true if we're currently building a display list that's
-   * under an nsDisplayFilters.
-   */
-  bool IsInFilter() const { return mInFilter; }
-
   bool IsInViewTransitionCapture() const { return mInViewTransitionCapture; }
 
   /**
@@ -1107,30 +1101,22 @@ class nsDisplayListBuilder {
   };
 
   /**
-   * A helper class to temporarily set the value of mFilterASR and
-   * mInFilter.
+   * A helper class to temporarily set the value of mFilterASR.
    */
   class AutoEnterFilter {
    public:
     AutoEnterFilter(nsDisplayListBuilder* aBuilder, bool aUsingFilter)
-        : mBuilder(aBuilder),
-          mOldValue(aBuilder->mFilterASR),
-          mOldInFilter(aBuilder->mInFilter) {
+        : mBuilder(aBuilder), mOldValue(aBuilder->mFilterASR) {
       if (!aBuilder->mFilterASR && aUsingFilter) {
         aBuilder->mFilterASR = aBuilder->CurrentActiveScrolledRoot();
-        aBuilder->mInFilter = true;
       }
     }
 
-    ~AutoEnterFilter() {
-      mBuilder->mFilterASR = mOldValue;
-      mBuilder->mInFilter = mOldInFilter;
-    }
+    ~AutoEnterFilter() { mBuilder->mFilterASR = mOldValue; }
 
    private:
     nsDisplayListBuilder* mBuilder;
     const ActiveScrolledRoot* mOldValue;
-    bool mOldInFilter;
   };
 
   class AutoEnterViewTransitionCapture {
@@ -1655,14 +1641,16 @@ class nsDisplayListBuilder {
    * WeakFrames are used to track whether a rect still belongs to the region.
    * Modified frames and rects are removed and re-added to the region if needed.
    */
+  template <typename RegionType>
   struct WeakFrameRegion {
+    using RectType = typename RegionType::RectType;
+
     nsTHashSet<void*> mFrameSet;
     // WeakFrame does not store the frame pointer after the frame has been
     // deleted, so keep the raw pointer around to remove it from mFrameSet.
     nsTArray<std::pair<WeakFrame, void*>> mFrames;
-    nsTArray<pixman_box32_t> mRects;
+    nsTArray<RectType> mRects;
 
-    template <typename RectType>
     void Add(nsIFrame* aFrame, const RectType& aRect) {
       if (mFrameSet.Contains(aFrame)) {
         return;
@@ -1670,7 +1658,7 @@ class nsDisplayListBuilder {
 
       mFrameSet.Insert(aFrame);
       mFrames.EmplaceBack(aFrame, aFrame);
-      mRects.AppendElement(nsRegion::RectToBox(aRect));
+      mRects.AppendElement(aRect);
     }
 
     void Clear() {
@@ -1683,12 +1671,8 @@ class nsDisplayListBuilder {
 
     size_t SizeOfExcludingThis(MallocSizeOf) const;
 
-    typedef gfx::ArrayView<pixman_box32_t> BoxArrayView;
-
-    nsRegion ToRegion() const { return nsRegion(BoxArrayView(mRects)); }
-
-    LayoutDeviceIntRegion ToLayoutDeviceIntRegion() const {
-      return LayoutDeviceIntRegion(BoxArrayView(mRects));
+    RegionType ToRegion() const {
+      return RegionType(gfx::ArrayView<RectType>(mRects));
     }
   };
 
@@ -1857,11 +1841,11 @@ class nsDisplayListBuilder {
   AutoTArray<RefPtr<nsCaret>, 1> mPaintedCarets;
 
   // Tracked regions used for retained display list.
-  WeakFrameRegion mRetainedWindowDraggingRegion;
-  WeakFrameRegion mRetainedWindowNoDraggingRegion;
+  WeakFrameRegion<LayoutDeviceIntRegion> mRetainedWindowDraggingRegion;
+  WeakFrameRegion<LayoutDeviceIntRegion> mRetainedWindowNoDraggingRegion;
 
   // Window opaque region is calculated during layer building.
-  WeakFrameRegion mRetainedWindowOpaqueRegion;
+  WeakFrameRegion<nsRegion> mRetainedWindowOpaqueRegion;
 
   std::unordered_set<const DisplayItemClipChain*, DisplayItemClipChainHasher,
                      DisplayItemClipChainEqualer>
@@ -1920,7 +1904,6 @@ class nsDisplayListBuilder {
   bool mInEventsOnly;
   // True while traversing clamped content to reach marked abspos frames.
   bool mInLineClampAbsPosTraversal = false;
-  bool mInFilter;
   bool mInViewTransitionCapture;
   bool mIsInChromePresContext;
   bool mSyncDecodeImages;
@@ -4401,7 +4384,7 @@ class nsDisplayBackgroundColor : public nsPaintedDisplayItem {
 
   bool HasBackgroundClipText() const {
     MOZ_ASSERT(mHasStyle);
-    return mBottomLayerClip == StyleBackgroundClip::Text;
+    return BackgroundClipIncludesText(mBottomLayerClip);
   }
 
   void Paint(nsDisplayListBuilder* aBuilder, gfxContext* aCtx) override;
@@ -5951,6 +5934,17 @@ class nsDisplayEffectsBase : public nsDisplayWrapList {
  */
 class nsDisplayMasksAndClipPaths final : public nsDisplayEffectsBase {
  public:
+  // The clip of a mask / clip-path that is a simple shape, defined in the
+  // current space of aBuilder and chained to its current clip chain.
+  // aToReferenceFrame is aFrame's offset in that space.
+  static Maybe<wr::WrClipChainId> CreateSimpleClipRegion(
+      nsIFrame* aFrame, const nsPoint& aToReferenceFrame,
+      wr::DisplayListBuilder& aBuilder);
+  // The polygon of a polygon clip-path, to add to its mask image clip.
+  static void FillPolygonData(nsIFrame* aFrame,
+                              nsTArray<wr::LayoutPoint>& aPoints,
+                              wr::FillRule& aFillRule);
+
   nsDisplayMasksAndClipPaths(nsDisplayListBuilder* aBuilder, nsIFrame* aFrame,
                              nsDisplayList* aList,
                              const ActiveScrolledRoot* aActiveScrolledRoot,
@@ -6007,6 +6001,12 @@ class nsDisplayMasksAndClipPaths final : public nsDisplayEffectsBase {
    */
   bool PaintMask(nsDisplayListBuilder* aBuilder, gfxContext* aMaskContext,
                  bool aHandleOpacity, bool* aMaskPainted = nullptr);
+  // PaintMask for the mask of aFrame, at aToReferenceFrame, with bounds
+  // aBounds.
+  static bool PaintMask(nsIFrame* aFrame, nsDisplayListBuilder* aBuilder,
+                        const nsPoint& aToReferenceFrame, const nsRect& aBounds,
+                        gfxContext* aMaskContext, bool aHandleOpacity,
+                        bool* aMaskPainted);
 
   const nsTArray<nsRect>& GetDestRects() { return mDestRects; }
 
@@ -6682,6 +6682,23 @@ class nsDisplayText final : public nsPaintedDisplayItem {
   void RenderToContext(gfxContext* aCtx, nsDisplayListBuilder* aBuilder,
                        const nsRect& aVisibleRect, float aOpacity = 1.0f,
                        bool aIsRecording = false);
+
+  // CreateWebRenderCommands and RenderToContext for aFrame, usable without a
+  // display item. aVisibleRect is relative to the reference frame.
+  static WebRenderCommandsResult CreateWebRenderCommandsForFrame(
+      nsTextFrame* aFrame, const nsPoint& aToReferenceFrame,
+      const nsRect& aVisibleRect, nscoord aVisIStartEdge, nscoord aVisIEndEdge,
+      bool aBackfaceHidden, uint32_t aImageDecodeFlags,
+      mozilla::wr::DisplayListBuilder& aBuilder,
+      mozilla::wr::IpcResourceUpdateQueue& aResources,
+      const StackingContextHelper& aSc,
+      layers::RenderRootStateManager* aManager);
+  static void RenderTextFrame(nsTextFrame* aFrame, gfxContext* aCtx,
+                              const nsPoint& aToReferenceFrame,
+                              const nsRect& aVisibleRect,
+                              nscoord aVisIStartEdge, nscoord aVisIEndEdge,
+                              uint32_t aImageDecodeFlags, bool aForGlyphMask,
+                              float aOpacity, bool aIsRecording);
 
   bool CanApplyOpacity(WebRenderLayerManager* aManager,
                        nsDisplayListBuilder* aBuilder) const final;

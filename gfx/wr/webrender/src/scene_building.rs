@@ -362,7 +362,6 @@ impl PictureChainBuilder {
     }
 
     /// Returns true if this builder wraps a picture
-    #[allow(dead_code)]
     fn has_picture(&self) -> bool {
         match self.current {
             PictureSource::WrappedPicture { .. } => true,
@@ -851,6 +850,7 @@ impl<'a> SceneBuilder<'a> {
                     self.build_sticky_frame(
                         descriptor,
                         parent_space,
+                        pipeline_id,
                     );
                 }
                 SpatialTreeItem::Invalid => {
@@ -1059,6 +1059,7 @@ impl<'a> SceneBuilder<'a> {
         &mut self,
         info: &StickyFrameDescriptor,
         parent_node_index: SpatialNodeIndex,
+        pipeline_id: PipelineId,
     ) {
         let sticky_frame_info = StickyFrameInfo::new(
             info.bounds,
@@ -1071,7 +1072,7 @@ impl<'a> SceneBuilder<'a> {
         let index = self.spatial_tree.add_sticky_frame(
             parent_node_index,
             sticky_frame_info,
-            info.id.pipeline_id(),
+            pipeline_id,
         );
         self.id_to_index_mapper_stack.last_mut().unwrap().add_spatial_node(info.id, index);
     }
@@ -1288,17 +1289,14 @@ impl<'a> SceneBuilder<'a> {
     fn process_common_properties(
         &mut self,
         common: &CommonItemProperties,
-        bounds: Option<LayoutRect>,
     ) -> (LayoutPrimitiveInfo, SpatialNodeIndex, ClipNodeId) {
         let spatial_node_index = self.get_space(common.spatial_id);
 
-        // If no bounds rect is given, default to clip rect. The external
-        // scroll offset embedded in the DL coordinates by Gecko has already
-        // been removed by the display-list builder. Snap is not applied here;
-        // it happens at frame time in the in-frame picture-graph passes (see
-        // `SpaceSnapper`).
+        // The primitive rect is the clip rect. The external scroll offset
+        // embedded in the DL coordinates by Gecko has already been removed by
+        // the display-list builder. Snap is not applied here; it happens at
+        // frame time in the in-frame picture-graph passes (see `SpaceSnapper`).
         let clip_rect = common.clip_rect;
-        let prim_rect = bounds.unwrap_or(clip_rect);
 
         let clip_node_id = self.get_clip_node(
             common.clip_chain_id,
@@ -1311,7 +1309,7 @@ impl<'a> SceneBuilder<'a> {
         };
 
         let layout = LayoutPrimitiveInfo {
-            rect: prim_rect,
+            rect: clip_rect,
             clip_rect,
             flags: common.flags,
             aligned_aa_edges,
@@ -1622,7 +1620,6 @@ impl<'a> SceneBuilder<'a> {
 
                 let (layout, spatial_node_index, clip_node_id) = self.process_common_properties(
                     &info.common,
-                    None,
                 );
 
                 let filters = filter_ops_for_compositing(item.filters());
@@ -1764,8 +1761,11 @@ impl<'a> SceneBuilder<'a> {
         self.clip_tree_builder.debug_check_clip_stack(clip_node_id);
 
         let (namespace, generation) = self.dl_namespace;
+        let build = handle.build();
         let handle = DlHandle::new(namespace, generation, handle.slot());
-        let placement = &placements[handle];
+        let placement = placements.get(handle).unwrap_or_else(|| {
+            panic!("bad dl store lookup {}, content build {}", placements.describe_miss(handle), build.0)
+        });
         let (rect, clip_rect, flags) = (placement.rect, placement.clip_rect, placement.flags);
 
         let prim_instance = PrimitiveInstance::new(kind(handle), clip_node_id);
@@ -2521,7 +2521,8 @@ impl<'a> SceneBuilder<'a> {
         // empty clip rather than dropped, so that later clip chain items
         // referring to this id still resolve and the content stays clipped.
         let rect = match self.scene_stores.clips[handle].kind {
-            ClipItemKeyKind::Path(path, ..) if self.scene_stores.path.get(handle.sibling(path.slot())).is_none() => {
+            ClipItemKeyKind::Path(path, ..) |
+            ClipItemKeyKind::Stroke(path, ..) if self.scene_stores.path.get(handle.sibling(path.slot())).is_none() => {
                 warn!("path clip refers to an unknown path {:?}", path);
                 LayoutRect::zero()
             }
@@ -2624,7 +2625,6 @@ impl<'a> SceneBuilder<'a> {
         }
     }
 
-    #[allow(dead_code)]
     pub fn add_backdrop_filter(
         &mut self,
         spatial_node_index: SpatialNodeIndex,

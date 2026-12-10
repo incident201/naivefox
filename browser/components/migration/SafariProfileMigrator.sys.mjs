@@ -378,10 +378,13 @@ async function GetHistoryResource(aShouldCheckForHistory) {
   }
 
   // Redirect sources and failed loads are skipped, since they would get
-  // a high frecency when imported as typed visits.
-  const visitFilter = `visit_time > ${maxAge}
+  // a high frecency when imported as typed visits. Without the import
+  // improvements, only the age of a visit is checked.
+  const visitFilter = MigrationUtils.importImprovementsEnabled
+    ? `visit_time > ${maxAge}
     AND load_successful = 1
-    AND redirect_destination IS NULL`;
+    AND redirect_destination IS NULL`
+    : `visit_time > ${maxAge}`;
   const importableQuery = `SELECT COUNT(*) FROM history_visits WHERE ${visitFilter};`;
 
   if (canReadHistory) {
@@ -409,11 +412,15 @@ async function GetHistoryResource(aShouldCheckForHistory) {
     },
 
     async _migrate() {
+      const improvementsEnabled = MigrationUtils.importImprovementsEnabled;
       const TOTAL_LIMIT = Services.prefs.getIntPref(
         "browser.migrate.safari.history.limit"
       );
+      // Without the import improvements there is no limit, which is what a
+      // negative LIMIT means in SQLite.
       const VISIT_LIMIT = MigrationUtils.getHistoryVisitLimit(
-        "browser.migrate.safari.history.visit.limit"
+        "browser.migrate.safari.history.visit.limit",
+        -1
       );
       // Pages only need sorting to pick the most recent ones for the limit.
       const limitClause = TOTAL_LIMIT
@@ -497,10 +504,12 @@ ORDER BY p.last_visit_time DESC, v.visit_time DESC`;
         // typed. A score of 0 marks a repeat record of a page view Safari
         // already counted, which is imported as a reload so it's kept in
         // history without adding to the page's visit count and frecency.
+        // Without the import improvements, every visit is imported as typed.
         pageInfo.visits.push({
-          transition: row.getResultByName("score")
-            ? lazy.PlacesUtils.history.TRANSITIONS.TYPED
-            : lazy.PlacesUtils.history.TRANSITIONS.RELOAD,
+          transition:
+            row.getResultByName("score") || !improvementsEnabled
+              ? lazy.PlacesUtils.history.TRANSITIONS.TYPED
+              : lazy.PlacesUtils.history.TRANSITIONS.RELOAD,
           date: parseNSDate(row.getResultByName("visit_time")),
         });
       }
@@ -718,7 +727,7 @@ export class SafariProfileMigrator extends MigratorBase {
     }
   }
 
-  async getPermissions(win) {
+  async getPermissions(win, { onFilePickerShown } = {}) {
     // Keep prompting the user until they pick something that grants us access
     // to Safari's bookmarks and favicons or they cancel out of the file open panel.
     while (!(await this.hasPermissions())) {
@@ -731,6 +740,7 @@ export class SafariProfileMigrator extends MigratorBase {
       // the Safari folder, macOS will grant us read access to everything
       // inside, so we don't need to check or do anything else with what's
       // returned by the filepicker.
+      onFilePickerShown?.();
       let result = await new Promise(resolve => fp.open(resolve));
       // Bail if the user cancels the dialog:
       if (result == Ci.nsIFilePicker.returnCancel) {

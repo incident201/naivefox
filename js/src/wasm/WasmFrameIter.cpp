@@ -80,7 +80,8 @@ static uint32_t FuncIndexForBytecodeOffset(const Code& code,
 // WasmFrameIter implementation
 
 WasmFrameIter::WasmFrameIter(JitActivation* activation, wasm::Frame* fp,
-                             uintptr_t* shadowStackPointer)
+                             uintptr_t* shadowStackPointer,
+                             bool enteredFromJitExit)
     : cx_(activation->cx()),
       activation_(activation),
       fp_(fp ? fp : activation->wasmExitFP())
@@ -102,7 +103,8 @@ WasmFrameIter::WasmFrameIter(JitActivation* activation, wasm::Frame* fp,
       cx()->wasm().findStackForAddress(cx(), reinterpret_cast<uintptr_t>(fp_));
   // Exit frames dynamically switch to the main stack. We need to mark this as
   // a stack switch.
-  bool dynamicSwitchToMainStack = contStack_ && fp_ == activation->wasmExitFP();
+  bool dynamicSwitchToMainStack =
+      contStack_ && (enteredFromJitExit || fp_ == activation->wasmExitFP());
 #  ifdef JS_HW_SHADOW_STACK
   if (shadowStackPointer_ && dynamicSwitchToMainStack) {
     // Since VM exits always switch to the main stack, the shadowStackPointer
@@ -177,17 +179,16 @@ WasmFrameIter::WasmFrameIter(JitActivation* activation, wasm::Frame* fp,
     // If wasm::StartUnwinding unwound the trapping frame (which only happens
     // for IndirectCallBadSig), the current frame is the caller's, so its
     // resume PC is the call site in the caller, not the trap's resume PC in
-    // the callee.  Stackmap lookup and debugEnabled() rely on this.  The top
-    // frame will never be at a ReturnStub callsite, except in this case.
+    // the callee.  Stackmap lookup relies on this.  The caller may have made a
+    // return call as a regular call.
     if (trapData.unwoundFrame) {
       MOZ_ASSERT(trapData.trap == Trap::IndirectCallBadSig);
       resumePCinCurrentFrame_ = (uint8_t*)unwoundPC;
-    } else {
-#ifdef DEBUG
       CallSite site;
-      MOZ_ASSERT(!(code_->lookupCallSite(unwoundPC, &site) &&
-                   site.kind() == CallSiteKind::ReturnStub));
-#endif
+      currentFrameIsReturnCallFallback_ =
+          code_->lookupCallSite(unwoundPC, &site) &&
+          site.isReturnCallFallback();
+    } else {
       resumePCinCurrentFrame_ = (uint8_t*)trapData.resumePC;
     }
 
@@ -206,6 +207,10 @@ WasmFrameIter::WasmFrameIter(JitActivation* activation, wasm::Frame* fp,
   // keep its code alive.
   exitInstance_ = instance_;
 
+#ifdef ENABLE_WASM_JSPI
+  ContStack* exitContStack = contStack_;
+#endif
+
   // Skip the exit frame.
   popFrame(/*isLeavingFrame=*/false);
   MOZ_ASSERT(!done() || unwoundCallerFP_);
@@ -215,6 +220,12 @@ WasmFrameIter::WasmFrameIter(JitActivation* activation, wasm::Frame* fp,
   // frame as being a stack switch.
   if (!done()) {
     currentFrameStackSwitched_ = dynamicSwitchToMainStack;
+
+    // The exit frame was the only frame on its stack, see unwoundContStack_.
+    if (contStack_ != exitContStack) {
+      MOZ_ASSERT(dynamicSwitchToMainStack);
+      unwoundContStack_ = exitContStack;
+    }
   }
 #endif
 }
@@ -249,6 +260,7 @@ WasmFrameIter::WasmFrameIter(Instance* instance, Frame* fp, void* returnAddress)
     CallSite site;
     MOZ_ALWAYS_TRUE(code_->lookupCallSite(returnAddress, &site));
     MOZ_RELEASE_ASSERT(site.mightBeCrossInstance());
+    currentFrameIsReturnCallFallback_ = site.isReturnCallFallback();
 
 #ifdef ENABLE_WASM_JSPI
     currentFrameStackSwitched_ = site.isStackSwitch();
@@ -306,13 +318,6 @@ static inline void AssertDirectJitCall(const void* fp) {
 
 #ifdef ENABLE_WASM_JSPI
 void WasmFrameIter::popContBaseFrame() {
-  // Recover the initial function's instance from the base frame's callee slot
-  // so GC traces it while crossing this frame. When a return_call collapsed the
-  // initial function's frame (e.g. a return_call_indirect that trapped on a
-  // signature mismatch) this is the only remaining reference to it.
-  contBaseInstance_ =
-      const_cast<Instance*>(ExtractCalleeInstanceFromFrameWithInstances(fp_));
-
   ContStack* stack = ContStack::fromBaseFrameFP(fp_);
   MOZ_ASSERT(cx()->wasm().findStackForAddress(
                  cx(), reinterpret_cast<uintptr_t>(fp_)) == stack);
@@ -358,10 +363,10 @@ void WasmFrameIter::popContBaseFrame() {
 
 void WasmFrameIter::popFrame(bool isLeavingFrame) {
 #ifdef ENABLE_WASM_JSPI
-  // Clearing unwound continuation stack and base frame instance here.
+  // Clearing unwound continuation stack here.
   unwoundContStack_ = nullptr;
-  contBaseInstance_ = nullptr;
 #endif
+  currentFrameIsReturnCallFallback_ = false;
 
   // If we're visiting inlined frames, see if this frame was inlined.
   if (enableInlinedFrames_ && inlinedCallerOffsets_.size() > 0) {
@@ -537,6 +542,7 @@ void WasmFrameIter::popFrame(bool isLeavingFrame) {
   if (site.mightBeCrossInstance()) {
     instance_ = ExtractCallerInstanceFromFrameWithInstances(prevFP);
   }
+  currentFrameIsReturnCallFallback_ = site.isReturnCallFallback();
 
 #ifdef ENABLE_WASM_JSPI
   // A stack switch should always go through the cont base frame case above.
@@ -632,10 +638,11 @@ bool WasmFrameIter::debugEnabled() const {
     return false;
   }
 
-  // Debug frame is not present at the return stub.
-  CallSite site;
-  return !(code_->lookupCallSite((void*)resumePCinCurrentFrame_, &site) &&
-           site.kind() == CallSiteKind::ReturnStub);
+  // A frame that made a return call as a regular call has semantically
+  // returned: the debugger was notified at the CollapseFrame breakpoint before
+  // the call. Report no debug frame for it, so that nothing uses its
+  // DebugFrame.
+  return !currentFrameIsReturnCallFallback();
 }
 
 DebugFrame* WasmFrameIter::debugFrame() const {
@@ -712,7 +719,7 @@ static const unsigned PushedFP = 12;
 static const unsigned SetFP = 16;
 static const unsigned PoppedFP = 4;
 static const unsigned PoppedFPJitEntry = 8;
-#elif defined(JS_CODEGEN_NONE) || defined(JS_CODEGEN_WASM32)
+#elif defined(JS_CODEGEN_NONE)
 // Synthetic values to satisfy asserts and avoid compiler warnings.
 static const unsigned PushedRetAddr = 0;
 static const unsigned PushedFP = 1;
@@ -1623,35 +1630,10 @@ static void AssertNoWasmExitFPInJitExit(MacroAssembler& masm) {
 }
 
 void wasm::GenerateJitExitPrologue(MacroAssembler& masm,
-                                   uint32_t fallbackOffset,
-                                   ImportOffsets* offsets) {
+                                   CallableOffsets* offsets) {
   masm.haltingAlign(CodeAlignment);
 
-#ifdef ENABLE_WASM_JSPI
-  {
-#  if defined(JS_CODEGEN_ARM64)
-    AutoForbidPoolsAndNops afp(&masm,
-                               /* number of instructions in scope = */ 4);
-#  endif
-    offsets->begin = masm.indirectTarget(TargetKind::Call).offset();
-    Label fallback;
-    masm.bind(&fallback, BufferOffset(fallbackOffset));
-
-    const Register scratch = ABINonArgReg0;
-    masm.loadPtr(Address(InstanceReg, Instance::offsetOfCx()), scratch);
-    masm.loadPtr(Address(scratch, JSContext::offsetOfWasm() +
-                                      wasm::Context::offsetOfCurrentStack()),
-                 scratch);
-    masm.branchTestPtr(Assembler::NonZero, scratch, scratch, &fallback);
-  }
-
-  uint32_t entryOffset;
-  GenerateCallablePrologue(masm, &entryOffset);
-  offsets->afterFallbackCheck = entryOffset;
-#else
   GenerateCallablePrologue(masm, &offsets->begin);
-  offsets->afterFallbackCheck = offsets->begin;
-#endif  // ENABLE_WASM_JSPI
 
   AssertNoWasmExitFPInJitExit(masm);
 
@@ -2036,14 +2018,6 @@ bool js::wasm::StartUnwinding(const RegisterState& registers,
       offsetFromEntry = offsetInCode - codeRange->funcCheckedCallEntry();
     } else {
       offsetFromEntry = offsetInCode - codeRange->funcUncheckedCallEntry();
-    }
-  } else if (codeRange->isImportJitExit()) {
-    if (offsetInCode < codeRange->importJitExitEntry()) {
-      // Anything above entry shall not change stack/frame pointer --
-      // collapse this code into single point.
-      offsetFromEntry = 0;
-    } else {
-      offsetFromEntry = offsetInCode - codeRange->importJitExitEntry();
     }
   } else {
     offsetFromEntry = offsetInCode - codeRange->begin();

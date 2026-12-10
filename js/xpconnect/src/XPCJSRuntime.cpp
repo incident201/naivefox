@@ -759,6 +759,13 @@ void XPCJSRuntime::TraceAdditionalNativeGrayRoots(JSTracer* trc) {
   XPCWrappedNativeScope::TraceWrappedNativesInAllScopes(this, trc);
 }
 
+static CompartmentPrivate::RemoteProxyMap& RemoteProxyMapForScope(
+    XPCWrappedNativeScope* aScope) {
+  CompartmentPrivate* priv = CompartmentPrivate::Get(aScope->Compartment());
+  MOZ_ASSERT(priv);
+  return priv->GetRemoteProxyMap();
+}
+
 void XPCJSRuntime::TraverseAdditionalNativeRoots(
     nsCycleCollectionNoteRootCallback& cb) {
   XPCWrappedNativeScope::SuspectAllWrappers(cb);
@@ -767,6 +774,19 @@ void XPCJSRuntime::TraverseAdditionalNativeRoots(
   for (auto* wjs : mSubjectToFinalizationWJS) {
     MOZ_DIAGNOSTIC_ASSERT(wjs->IsSubjectToFinalization());
     cb.NoteXPCOMRoot(ToSupports(wjs), parti);
+  }
+
+  // There is a one-to-one mapping between XPCWrappedNativeScope and
+  // CompartmentPrivate, so iterating over mWrappedNativeScopes visits every
+  // remote proxy map.
+  for (XPCWrappedNativeScope* scope : mWrappedNativeScopes) {
+    auto& map = RemoteProxyMapForScope(scope);
+    for (auto iter = map.iter(); !iter.done(); iter.next()) {
+      JSObject* proxy = iter.get().value().unbarrieredGet();
+      if (JS::ObjectIsMarkedGray(proxy) || cb.WantAllTraces()) {
+        cb.NoteJSRoot(proxy);
+      }
+    }
   }
 }
 
@@ -798,6 +818,24 @@ void XPCJSRuntime::EndCycleCollectionCallback(CycleCollectorResults& aResults) {
 
 void XPCJSRuntime::DispatchDeferredDeletion(bool aContinuation, bool aPurge) {
   mAsyncSnowWhiteFreer->Start(aContinuation, aPurge);
+}
+
+void XPCJSRuntime::ClearWhiteJSWeakReferences(
+    JS::ShouldClearWeakRefTargetCallback aCallback, void* aData) {
+  CycleCollectedJSRuntime::ClearWhiteJSWeakReferences(aCallback, aData);
+
+  // There is a one-to-one mapping between XPCWrappedNativeScope and
+  // CompartmentPrivate, so iterating over mWrappedNativeScopes visits every
+  // remote proxy map.
+  for (XPCWrappedNativeScope* scope : mWrappedNativeScopes) {
+    auto& map = RemoteProxyMapForScope(scope);
+    for (auto iter = map.modIter(); !iter.done(); iter.next()) {
+      JSObject* proxy = iter.get().value().unbarrieredGet();
+      if (aCallback(JS::GCCellPtr(proxy), aData)) {
+        iter.remove();
+      }
+    }
+  }
 }
 
 void xpc_UnmarkSkippableJSHolders() {
@@ -1475,7 +1513,7 @@ static void ReportZoneStats(const JS::ZoneStats& zStats,
                  "Shared compiled regexp data.");
 
   ZRREPORT_BYTES(pathPrefix + "zone-object"_ns, zStats.zoneObject,
-                 "The JS::Zone object itself.");
+                 "The JS::Zone object itself and its atom cache.");
 
   ZRREPORT_BYTES(pathPrefix + "regexp-zone"_ns, zStats.regexpZone,
                  "The regexp zone and regexp data.");
@@ -1979,6 +2017,10 @@ void ReportJSRuntimeExplicitTreeStats(const JS::RuntimeStats& rtStats,
                 rtStats.runtime.uncompressedSourceCache,
                 "The uncompressed source code cache.");
 
+  RREPORT_BYTES(rtPath + "runtime/runtime/megamorphic-set-prop-cache"_ns,
+                KIND_HEAP, rtStats.runtime.megamorphicSetPropCache,
+                "The megamorphic SetProp cache.");
+
   RREPORT_BYTES(rtPath + "runtime/script-data"_ns, KIND_HEAP,
                 rtStats.runtime.scriptData,
                 "The table holding script data shared in the runtime.");
@@ -2054,6 +2096,10 @@ void ReportJSRuntimeExplicitTreeStats(const JS::RuntimeStats& rtStats,
   RREPORT_BYTES(rtPath + "runtime/jit-lazylink"_ns, KIND_HEAP,
                 rtStats.runtime.jitLazyLink,
                 "IonMonkey compilations waiting for lazy linking.");
+
+  RREPORT_BYTES(rtPath + "runtime/jit-hints"_ns, KIND_HEAP,
+                rtStats.runtime.jitHints,
+                "The map of hints used to speed up JIT compilation.");
 
   if (rtTotalOut) {
     *rtTotalOut = rtTotal;
@@ -2784,6 +2830,17 @@ static void AccumulateTelemetryCallback(JSMetric id,
             .Add(1);
       }
       break;
+    case JSMetric::GC_GRAY_BITS_VALID:
+      if (sample.as<bool>()) {
+        glean::javascript_gc::gray_bits_valid
+            .EnumGet(glean::javascript_gc::GrayBitsValidLabel::eTrue)
+            .Add(1);
+      } else {
+        glean::javascript_gc::gray_bits_valid
+            .EnumGet(glean::javascript_gc::GrayBitsValidLabel::eFalse)
+            .Add(1);
+      }
+      break;
     case JSMetric::GC_BUDGET_WAS_INCREASED:
       if (sample.as<bool>()) {
         glean::javascript_gc::budget_was_increased
@@ -2962,6 +3019,19 @@ static void SetUseCounterCallback(JSObject* obj, JSUseCounter counter) {
     case JSUseCounter::DATEPARSE_IMPL_DEF:
       SetUseCounter(obj, eUseCounter_custom_JS_dateparse_impl_def);
       return;
+    case JSUseCounter::SUPER_CALL_IN_NESTED_CLASS_COMPUTED_KEY:
+      SetUseCounter(
+          obj, eUseCounter_custom_JS_super_call_in_nested_class_computed_key);
+      return;
+    case JSUseCounter::SUPER_CALL_IN_NESTED_CLASS_HERITAGE:
+      SetUseCounter(obj,
+                    eUseCounter_custom_JS_super_call_in_nested_class_heritage);
+      return;
+    case JSUseCounter::SUPER_CALL_IN_EVAL_IN_NESTED_CLASS_COMPUTED_KEY:
+      SetUseCounter(
+          obj,
+          eUseCounter_custom_JS_super_call_in_eval_in_nested_class_computed_key);
+      return;
     case JSUseCounter::COUNT:
       break;
   }
@@ -2989,7 +3059,7 @@ static void DestroyRealm(JS::GCContext* gcx, JS::Realm* realm) {
   JS::SetRealmPrivate(realm, nullptr);
 }
 
-static void PreserveWrapper(JSContext* cx, JS::Handle<JSObject*> obj) {
+static void PreserveWrapper(JSContext* cx, JSObject* obj) {
   MOZ_ASSERT(cx);
   MOZ_ASSERT(obj);
   MOZ_ASSERT(mozilla::dom::IsDOMObject(obj));

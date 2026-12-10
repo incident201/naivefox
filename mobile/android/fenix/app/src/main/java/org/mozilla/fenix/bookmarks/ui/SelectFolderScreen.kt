@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +49,8 @@ import kotlinx.coroutines.flow.map
 import mozilla.appservices.places.BookmarkRoot
 import mozilla.components.compose.base.annotation.FlexibleWindowLightDarkPreview
 import mozilla.components.compose.base.button.IconButton
+import mozilla.components.compose.base.list.IconListItem
+import mozilla.components.compose.base.list.SelectableIconListItem
 import mozilla.components.compose.base.menu.DropdownMenu
 import mozilla.components.compose.base.menu.MenuItem
 import mozilla.components.compose.base.text.Text
@@ -73,8 +74,6 @@ import org.mozilla.fenix.bookmarks.SelectFolderAction
 import org.mozilla.fenix.bookmarks.SelectFolderExpansionState
 import org.mozilla.fenix.bookmarks.SelectFolderItem
 import org.mozilla.fenix.bookmarks.flattenToList
-import org.mozilla.fenix.compose.list.IconListItem
-import org.mozilla.fenix.compose.list.SelectableIconListItem
 import org.mozilla.fenix.theme.FirefoxTheme
 
 /** Top-level composable for the "Select folder" screen */
@@ -154,7 +153,6 @@ internal fun SelectFolderScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class) // TopAppBar
 @Composable
 private fun SelectFolderSearchTopBar(store: BookmarksStore) {
     val focusRequester = remember { FocusRequester() }
@@ -292,7 +290,6 @@ private fun NewFolderListItem(onClick: () -> Unit) {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class) // TopAppBar
 @Composable
 private fun SelectFolderTopBar(store: BookmarksStore) {
     val onNewFolderClick =

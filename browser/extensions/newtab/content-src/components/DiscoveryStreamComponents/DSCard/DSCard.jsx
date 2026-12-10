@@ -263,8 +263,8 @@ export class _DSCard extends React.PureComponent {
   }
 
   getSectionImageSize(column, size) {
-    // @nova-cleanup(remove-pref): Remove conditional, use nova sizes as default
-    const novaEnabled = this.props.Prefs.values["nova.enabled"];
+    // @nova-cleanup(remove-conditional): Remove conditional, use nova sizes as default
+    const novaEnabled = true;
     const imageSizes = novaEnabled
       ? this.novaSectionsCardImagesSizes
       : this.sectionsCardImagesSizes;
@@ -452,7 +452,7 @@ export class _DSCard extends React.PureComponent {
   // This enables Firefox to load resources over Oblivious HTTP (OHTTP),
   // providing privacy-preserving resource loading.
   // Applied only when inferred personalization is enabled.
-  // See: https://firefox-source-docs.mozilla.org/browser/components/mozcachedohttp/docs/index.html
+  // See: https://source.firefox.dev/docs/browser/components/mozcachedohttp/docs/index.html
   secureImageURL(url) {
     return `moz-cached-ohttp://newtab-image/?url=${encodeURIComponent(url)}`;
   }
@@ -602,9 +602,9 @@ export class _DSCard extends React.PureComponent {
     } = DiscoveryStream;
 
     const sectionsEnabled = Prefs.values[PREF_SECTIONS_ENABLED];
-    // @nova-cleanup(remove-pref): Delete this read and the two novaEnabled props
+    // @nova-cleanup(remove-conditional): Delete this read and the two novaEnabled props
     // passed to DSContextFooter below; that component drops the prop entirely.
-    const novaEnabled = Prefs.values["nova.enabled"];
+    const novaEnabled = true;
     // We can ignore hideDescriptions if we are in sections.
     const excerpt =
       !hideDescriptions || sectionsEnabled ? this.props.excerpt : "";
@@ -676,7 +676,16 @@ export class _DSCard extends React.PureComponent {
           tabIndex={this.props.tabIndex}
           onFocus={this.props.onFocus}
         >
-          <div className="img-wrapper">{images}</div>
+          <div className="img-wrapper">
+            {images}
+            {this.props.showEditorsPickBadge && (
+              <moz-badge
+                className="ds-card-editors-pick-badge"
+                iconSrc="chrome://newtab/content/data/content/assets/glyph-heart-12.svg"
+                data-l10n-id="newtab-editors-pick-badge"
+              ></moz-badge>
+            )}
+          </div>
           {/* Only the carousel passes isActive, and only its visible slide gets
               true. This stays mounted while the slide is hidden, so a card that
               is shown more than once still reports a single impression. */}
@@ -782,7 +791,10 @@ export class _DSCard extends React.PureComponent {
                       this.props.sectionsClassNames,
                       this.props.section,
                       this.props.flightId,
-                      getNovaColumnLayout(this.contextMenuButtonHostElement)
+                      // CardSections passes the layout in Nova. Other parents
+                      // don't, so read it from the card's own grid.
+                      this.props.columnLayout ??
+                        getNovaColumnLayout(this.contextMenuButtonHostElement)
                     )
               }
               isSectionsCard={this.props.mayHaveSectionsCards}

@@ -152,6 +152,12 @@
     <string name="customize_menu">Customize menu</string>
     <!-- Alert message shown in the "Customize menu" screen when the user tries to hide a menu section which cannot be hidden. -->
     <string name="customize_menu_cannot_hide_section">Can’t hide this section</string>
+    <!-- Title of the screen where the user chooses which items of a menu section are shown in the menu and in which order. -->
+    <string name="edit_menu_items">Edit menu items</string>
+    <!-- Alert message shown in the "Edit menu items" screen when the user tries to move the Extensions item inside the "More" section, which is not supported. For "Extensions" use the term in browser_menu_extensions and for "More" use the term in browser_menu_more_settings, for consistency. -->
+    <string name="edit_menu_items_extensions_cannot_be_moved_into_more">Extensions can’t be moved into “More”</string>
+    <!-- Alert message shown in the "Edit menu items" screen when the user tries to hide the last item shown in a menu section, which would leave the section empty. -->
+    <string name="edit_menu_items_section_cannot_be_empty">Section can’t be empty</string>
     <!-- Customize menu screen - Accessibility description - name of the menu section that groups the Back, Forward, Share and Refresh buttons. Read aloud after "Section", followed by the button names ("Section “Page controls”: Back, Forward, Share, Refresh"). -->
     <string name="browser_menu_section_page_controls">Page controls</string>
     <!-- Customize menu screen - Accessibility description - name of the menu section that groups the page tools (Bookmark page, Find in page, Desktop site, Extensions, etc.). Read aloud after "Section", followed by the tool names ("Section “Tools”: Bookmark page, Find in page…"). -->
@@ -162,14 +168,6 @@
     <string name="browser_menu_section_accounts_and_settings">Accounts and settings</string>
     <!-- Customize menu screen - Accessibility description - name of the menu section that groups the New tab and New private tab actions. Read aloud after "Section", followed by the action names ("Section “New tab”: New tab, New private tab"). -->
     <string name="browser_menu_section_new_tab">New tab</string>
-    <!-- Title of the dialog shown when resetting the menu to its default layout (removing all user customizations) -->
-    <string name="menu_customize_reset_dialog_title">Reset to default menu?</string>
-    <!-- Message of the dialog shown when resetting the menu to its default layout (removing all user customizations) -->
-    <string name="menu_customize_reset_dialog_message">This removes customizations and can’t be undone.</string>
-    <!-- Primary button on the menu reset dialog. Tapping it removes all user customizations. -->
-    <string name="menu_customize_reset_dialog_reset">Reset</string>
-    <!-- Secondary button on the menu reset dialog. Tapping it cancels the reset process and preserves all user-made customizations. -->
-    <string name="menu_customize_reset_dialog_cancel">Cancel</string>
     <!-- Content description (not visible, for screen readers etc.): Navigate backward (browsing history) -->
     <string name="browser_menu_back">Back</string>
     <!-- Content description (not visible, for screen readers etc.): Navigate forward (browsing history) -->
@@ -211,8 +209,6 @@
     <string name="browser_menu_add_to_homescreen">Add to Home screen</string>
     <!-- Browser menu toggle that adds a PWA of the site on the device home screen. -->
     <string name="browser_menu_add_app_to_homescreen">Add app to Home screen</string>
-    <!-- Text for notifying users that Xiaomi devices require additional permissions to add to home screen -->
-    <string name="browser_menu_add_to_homescreen_xiaomi">Xiaomi devices may need extra permissions to add shortcuts to the home screen. Please check your settings.</string>
     <!-- Content description (not visible, for screen readers etc.) for the Resync tabs button -->
     <string name="resync_button_content_description">Resync</string>
     <!-- Browser menu button that opens the find in page menu -->
@@ -251,8 +247,10 @@
     <string name="browser_close_main_menu_handlebar_content_description">Close menu</string>
     <!-- Content description (not visible, used by screen readers, etc.) for the heading of the menu opened from the customize menu screen to preview pending changes. It is read before the menu items. The items are shown for preview only and do nothing when tapped. -->
     <string name="browser_menu_preview_heading_content_description">Menu preview. Items can’t be activated here.</string>
-    <!-- Content description (not visible, for screen readers etc.) for bottom sheet handlebar custom tab menu. -->
-    <string name="browser_custom_tab_menu_handlebar_content_description">Close custom tab menu sheet</string>
+    <!-- Content description (not visible, for screen readers etc.) for the handle that can be dragged or double-tapped to close the custom menu preview panel. -->
+    <string name="browser_close_custom_menu_preview_handlebar_content_description">Close custom menu preview</string>
+    <!-- Content description (not visible, for screen readers etc.) for the handle that can be dragged or double-tapped to close the browser options panel. This options panel is displayed in simplified versions of the browser only (known as "custom tabs") and is equivalent to the main menu in the regular browser. -->
+    <string name="browser_custom_tab_menu_handlebar_content_description_2">Close browser options</string>
     <!-- URL bar indicator shown on a cached version of the website, when the tab is reloading, but the content is not live yet -->
     <string name="browser_toolbar_cached_page_indicator">Cached</string>
     <!-- Message shown when a cached website has finished reloading and the tab is now showing the live version of the page -->
@@ -287,6 +285,14 @@
     <string name="browser_menu_default_banner_title">Make %1$s your default</string>
     <!-- Label text within the set as default banner  -->
     <string name="browser_menu_default_banner_subtitle_2">Fast, private, and made for you.</string>
+    <!-- Button in the banner prompting the user to set Firefox as their default browser (tapping it sets the app as default browser on the device) -->
+    <string name="browser_menu_default_banner_button">Make default</string>
+    <!-- Title text in a banner displayed within the menu to promote the customize menu feature. -->
+    <string name="browser_menu_customize_banner_title">A menu that fits you</string>
+    <!-- Subtext in a banner within the menu to promote the customize menu feature. -->
+    <string name="browser_menu_customize_banner_subtitle">Change up the order, or hide what you don’t use.</string>
+    <!-- Label of the button in a banner within the menu to promote the customize menu feature. Tapping it opens the screen where the user can customize the menu. -->
+    <string name="browser_menu_customize_banner_button">Customize menu</string>
 
     <!-- Extensions management fragment -->
     <!-- Text displayed when there are no extensions to be shown -->
@@ -789,8 +795,6 @@
     <string name="preferences_gestures">Gestures</string>
     <!-- Preference for settings related to visual options -->
     <string name="preferences_customize">Customize</string>
-    <!-- Preference description shown in the banner prompting the user to sign in for sync features -->
-    <string name="preferences_sign_in_description">Sync tabs, bookmarks, passwords, and more.</string>
     <!-- Preference shown instead of account display name while account profile information isn't available yet. -->
     <string name="preferences_account_default_name_2" tools:ignore="BrandUsage">Mozilla account</string>
     <!-- Preference text for account title when there was an error syncing FxA -->
@@ -859,8 +863,6 @@
     <string name="preferences_open_links_in_apps_never">Never</string>
     <!-- Preference category header for media related open links in apps settings -->
     <string name="preferences_media_category">Media</string>
-    <!-- Preference label for choosing whether links open in the YouTube app -->
-    <string name="preferences_open_links_in_youtube">Open links in YouTube app</string>
     <!-- Preference category for file storage. -->
     <string name="preferences_category_file_storage">File storage</string>
     <!-- Preference title for downloads default location. -->
@@ -970,6 +972,8 @@
     <string name="browser_menu_customize_homepage">Customize homepage</string>
     <!-- Title for the customize home screen section with sponsored shortcuts. -->
     <string name="customize_toggle_contile">Sponsored shortcuts</string>
+    <!-- Label for the Customize Home preference toggle that shows or hides the Wrexham widget on the homepage. The widget shows matches and scores for the Wrexham AFC football club, which is a football club from Wrexham, Wales. “Wrexham AFC” is the club’s name. Use the name the club is known by in your language, if it has one: in Welsh, “CPD Wrecsam”. -->
+    <string name="customize_toggle_wrexham_widget">Wrexham widget</string>
 
     <!-- Wallpapers -->
     <!-- Content description for various wallpapers. %1$s is the name of the wallpaper. -->
@@ -1095,6 +1099,16 @@
     <string name="preferences_manage_account_summary">Change your password, manage data collection, or delete your account</string>
     <!-- Preference for triggering sync -->
     <string name="preferences_sync_now">Sync now</string>
+    <!-- Sync preferences - Title of the error message displayed if syncing fails -->
+    <string name="account_sync_error_title">Couldn’t sync your data</string>
+    <!-- Sync preferences - Title of the error message displayed if syncing fails because the user needs to re-authenticate -->
+    <string name="account_error_title">Account error. Please sign in again to resume sync.</string>
+    <!-- Sync preferences - Body of the sync error message. %1$s is the date of the last successful sync. -->
+    <string name="account_error_last_sync">Last sync: %1$s</string>
+    <!-- Sync preferences - Body of the sync error message. Displayed after "Last sync:" (account_error_last_sync) instead of a date, when the account has never successfully synced in the past. -->
+    <string name="account_error_never_synced">never</string>
+    <!-- Sync preferences - Link button in the sync error message. Clicking it retries syncing. -->
+    <string name="account_sync_error_retry">Retry</string>
     <!-- Preference category for sync -->
     <string name="preferences_sync_category">Choose what to sync</string>
     <!-- Preference category for sync controls -->
@@ -1602,7 +1616,7 @@
   <!-- Title of the confirmation dialog shown when moving the last tab out of a group will delete the group. %s is the group name, which defaults to a value such as "Group 1" but can be edited by the user to contain arbitrary text. -->
   <string name="move_last_tab_and_delete_group_confirmation_dialog_title">Move the last tab from %s?</string>
   <!-- Body of the confirmation dialog shown when moving the last tab out of a group will delete the group. %1$s is the destination group name. %2$s is the source group name that will be deleted. Both names default to values such as "Group 1" but can be edited by the user to contain arbitrary text. -->
-  <string name="move_last_tab_and_delete_group_confirmation_dialog_body">This tab will move to %1$s. %2$s will be deleted because it is empty.</string>
+  <string name="move_last_tab_and_delete_group_confirmation_dialog_body">This tab will move to %1$s. %2$s will be deleted because it will be empty.</string>
   <!-- Text shown on the confirm button for the confirmation dialog shown when moving the last tab out of a group will delete the group. -->
   <string name="move_last_tab_and_delete_group_confirmation_dialog_confirm">Move tab</string>
   <!-- Text shown on the cancel button for the confirmation dialog shown when moving the last tab out of a group will delete the group. -->
@@ -1612,6 +1626,8 @@
   <!-- Content description for the Expand button on the contracted menu for a tab group:
     when tapped, tabs are displayed in an expanded grid or list view, taking up the full screen. -->
   <string name="tab_groups_strip_expand_group_content_description">Expand to show tabs in full screen</string>
+  <!-- Content description (not visible, for screen readers etc.) for a tab's icon in the tab bar (which lists all the open tabs in the group). Tapping it switches to the corresponding tab. %1$s is the page title, or its URL when the page has no title (e.g. for the homepage, it would read "Homepage tab"). -->
+  <string name="tab_groups_strip_tab_content_description">%1$s tab</string>
   <!-- Text shown on the edit button for a tab group on the three dot menu -->
   <string name="tab_group_three_dot_menu_edit">Edit</string>
   <!-- Text shown on the ungroup button for a tab group on the three dot menu -->
@@ -2334,12 +2350,6 @@
     <string name="qr_scanner_dialog_invalid">Web address not valid.</string>
     <!-- QR code scanner prompt dialog positive option when there is an error -->
     <string name="qr_scanner_dialog_invalid_ok">OK</string>
-    <!-- Sample text for accessibility font size -->
-    <string name="accessibility_text_size_sample_text_1">This is sample text. It is here to show how text will appear when you increase or decrease the size with this setting.</string>
-    <!-- Summary for Accessibility Text Size Scaling Preference -->
-    <string name="preference_accessibility_text_size_summary">Make text on websites larger or smaller</string>
-    <!-- Title for Accessibility Text Size Scaling Preference -->
-    <string name="preference_accessibility_font_size_title">Font Size</string>
 
     <!-- Title for Accessibility Text Automatic Size Scaling Preference -->
     <string name="preference_accessibility_auto_size_2">Automatic font sizing</string>
@@ -2789,6 +2799,8 @@
     <string name="saved_login_hide_password">Hide password</string>
     <!-- Message displayed in biometric prompt displayed for authentication before allowing users to view their passwords -->
     <string name="logins_biometric_prompt_message_2">Unlock to view your saved passwords</string>
+    <!-- Message displayed in the authentication prompt shown, asking the user to unlock the device in order to use autofill with saved passwords. -->
+    <string name="logins_biometric_prompt_autofill_message">Unlock to use saved passwords</string>
     <!-- Button for unlocking logins on the biometric lock screen -->
     <string name="logins_biometric_unlock_button">Unlock</string>
     <!-- Button for leaving logins on the biometric lock screen -->
@@ -2851,10 +2863,27 @@
     <string name="ip_protection_learn_more">Learn more</string>
     <!-- Label for the monthly data allowance section on the browser VPN settings screen -->
     <string name="ip_protection_data_limit_label">Monthly data limit</string>
+    <!-- Title for the VPN data reset upsell card that is shown when a user is using VPN without a Firefox account and their data gets refreshed.
+         %1$s is the data limit in gigabytes that they are allowed to use without an account (e.g 50)
+      -->
+    <string name="ip_protection_settings_message_gpi_reset_upsell_title">%1$s GB of VPN, refreshed and ready to go</string>
+    <!-- Message for the VPN data reset upsell card that is shown when a user is using VPN without a Firefox account, and their data gets refreshed. -->
+    <string name="ip_protection_settings_message_gpi_reset_upsell_message">Turn on VPN for an extra privacy boost, free every month.</string>
+    <!-- Accessibility description for the button that closes promotional banners or messages on the VPN settings screen (without triggering any effect) -->
+    <string name="ip_protection_settings_message_dismiss">Dismiss</string>
+    <!-- Title for the VPN sign-in upsell message.
+         %1$s is the VPN data limit in gigabytes after signing in (for example, 50). -->
+    <string name="ip_protection_settings_message_gpi_upsell_title">Boost your VPN data limit to %1$s GB</string>
+    <!-- Action label for the VPN sign-in upsell message. -->
+    <string name="ip_protection_settings_message_gpi_upsell_action">Sign in</string>
+    <!-- Data usage shown on the browser VPN settings screen.
+         %1$.1f is the data remaining in GB (for example "8.3"). The remaining amount and its unit are shown in bold; keep the <b> and </b> tags around them
+         %2$.1f is the total monthly allowance in GB (for example "50.0"). -->
+    <string name="ip_protection_data_limit_value_styled"><![CDATA[<b>%1$.1f GB</b> of %2$.1f GB left]]></string>
     <!-- Data usage shown on the browser VPN settings screen.
          %1$.1f is the data remaining in GB (for example "8.3").
          %2$.1f is the total monthly allowance in GB (for example "50.0"). -->
-    <string name="ip_protection_data_limit_value">%1$.1f GB of %2$.1f GB left</string>
+    <string name="ip_protection_data_limit_value" tools:ignore="UnusedResources">%1$.1f GB of %2$.1f GB left</string>
     <!-- Text shown below the data usage bar describing when the monthly allowance resets.
          %1$.0f is the total monthly data allowance in GB (for example "50"). -->
     <string name="ip_protection_data_reset_info">Resets to %1$.0f GB on the first of every month.</string>
@@ -2872,8 +2901,8 @@
     <string name="ip_protection_menu_paused">Paused</string>
     <!-- Badge label shown in the menu item when the browser VPN has an error -->
     <string name="ip_protection_menu_error">Error</string>
-    <!-- Badge label shown in the VPN menu item when the user is eligible for the feature but needs to authenticate / authorize to enable it -->
-    <string name="ip_protection_menu_try_vpn_cta">Try it free</string>
+    <!-- Badge label shown in the VPN menu item when the user is eligible for the feature but needs to authenticate / authorize to enable it. Tapping the badge opens the VPN settings screen.-->
+    <string name="ip_protection_menu_try_vpn_cta_2">Try it</string>
     <!-- Content description for the chevron button that opens the browser VPN settings screen -->
     <string name="ip_protection_navigate_settings">Open VPN settings</string>
     <!-- Subtitle shown below the VPN label in menus when the monthly data allowance is exhausted.
@@ -3248,9 +3277,6 @@
     <!-- Top Sites -->
     <!-- Title text displayed for the shortcuts home screen section. -->
     <string name="homepage_shortcuts_title">Shortcuts</string>
-    <!-- Context description text for the "Show all" button in the shortcuts home screen section
-        which navigates the user to a screen displaying all the shortcuts. -->
-    <string name="homepage_shortcuts_show_all_content_description">Show all shortcuts</string>
     <!-- Label for the button in the shortcuts home screen section that expands the section to show
         every shortcut. -->
     <string name="homepage_shortcuts_show_all">Show all</string>
@@ -3269,12 +3295,10 @@
     <string name="homepage_shortcuts_popular_sites">Popular sites</string>
     <!-- Label for the preference to show the shortcuts for the most visited top sites on the homepage -->
     <string name="top_sites_toggle_top_recent_sites_4">Shortcuts</string>
-    <!-- Title text displayed in the rename top site dialog. -->
-    <string name="top_sites_rename_dialog_title">Name</string>
+    <!-- Label for the preference to show frequently visited sites as shortcuts on the browser homepage -->
+    <string name="top_sites_toggle_frequently_visited_sites">Frequently visited sites</string>
     <!-- Hint for renaming title of a shortcut -->
     <string name="shortcut_name_hint">Shortcut name</string>
-    <!-- Hint for editing URL of a shortcut. -->
-    <string name="shortcut_url_hint">Shortcut URL</string>
     <!-- Dialog button text for canceling the rename top site prompt. -->
     <string name="top_sites_rename_dialog_cancel">Cancel</string>
     <!-- Text for the menu button to open the homepage settings. -->
@@ -3343,13 +3367,8 @@
     <string name="action_bar_up_description">Navigate up</string>
 
     <!-- Pocket recommended stories -->
-    <!-- Header text for a section on the home screen. -->
-    <string name="pocket_stories_header_2">Stories</string>
     <!-- Header text for the Stories screen. -->
     <string name="stories_screen_text_news">News</string>
-    <!-- Context description text for the "Discover more" button in the stories home screen section
-        which navigates the user to a screen displaying more stories. -->
-    <string name="stories_discover_more_content_description">Discover more stories</string>
     <!-- Content description for the "Navigate back" button on the top app bar of the Stories screen. -->
     <string name="stories_back_button_content_description">Navigate back</string>
     <!-- Text indicating that the Pocket story that also displays this text is a sponsored story by other 3rd party entity. -->
@@ -4124,6 +4143,8 @@
     <!-- ==== End of Terms of use popup prompt. ==== -->
 
     <!-- Sports widget -->
+    <!-- Name of the football club shown in the Wrexham widget header, the Wrexham wallpapers section title and the title of shared match pages. Wrexham AFC is a football club from Wrexham, Wales. “Wrexham AFC” is the club’s name. Use the name the club is known by in your language, if it has one: in Welsh, “CPD Wrecsam”. -->
+    <string name="wrexham_afc_team_name">Wrexham AFC</string>
     <!-- Label shown on the sports widget scoreboard when a match is currently being played live. -->
     <string name="wrex_widget_match_live">LIVE</string>
     <!-- Label shown on the sports widget match status badge when the start of a match has been delayed. -->
@@ -4136,14 +4157,16 @@
     <string name="wrex_widget_match_canceled">Canceled</string>
     <!-- Sports widget action label to refresh match data after an error. -->
     <string name="wrex_widget_error_refresh">Refresh</string>
-    <!-- Sports widget menu item to view the team's match results. -->
-    <string name="wrex_widget_results">Results</string>
-    <!-- Sports widget menu item to view the league standings table. -->
-    <string name="wrex_widget_standings">Standings</string>
+    <!-- Sports widget menu item that opens the team's matches and results page. -->
+    <string name="wrex_widget_matches_and_results">Matches and Results</string>
     <!-- Sports widget menu item to browse the team's wallpapers. -->
     <string name="wrex_widget_wallpapers">Wallpapers</string>
     <!-- Sports widget menu item to remove the widget from the homepage. -->
-    <string name="wrex_widget_remove_widget">Remove Widget</string>
+    <string name="wrex_widget_remove_widget">Remove widget</string>
+    <!-- Label shown on sports widget button to open the full calendar on the league webpage. -->
+    <string name="wrex_widget_full_calendar">Full calendar</string>
+    <!-- Title used when sharing the team's matches page from the sports widget. %1$s is the app name (for example, "Firefox") and %2$s is the team name (for example, "Wrexham AFC"). -->
+    <string name="wrex_widget_share_title">%1$s - %2$s</string>
   <!-- Sports widget match status label shown at full-time (abbreviated) - indicates the match has ended, after regulation and extra time have been played -->
     <string name="wrex_widget_match_full_time_short">FT</string>
     <!-- Sports widget match status label shown during half-time of a match. -->
@@ -4250,10 +4273,12 @@
     <string name="lens_opt_out_description">Choose an image or use your camera to get results with Google Lens.</string>
     <!-- Text of the link in the first-run Google Lens bottom sheet that opens the Search settings page -->
     <string name="lens_opt_out_settings_link">Google Lens settings</string>
-    <!-- Button in the first-run Google Lens bottom sheet that dismisses it and starts the camera -->
-    <string name="lens_opt_out_try_it_now_button">Try it now</string>
-    <!-- Button in the first-run Google Lens bottom sheet that leaves Google Lens without using it -->
-    <string name="lens_opt_out_not_now_button">Not now</string>
+    <!-- Button in Google Lens panel (first run). Tapping it confirms the user wants to proceed with Google Lens, which closes the panel and opens the camera app on the device. -->
+    <string name="lens_opt_out_try_google_lens_button">Try Google Lens</string>
+    <!-- Button in the Google Lens panel (first run). Tapping it dismisses the Google Lens panel and opens the QR code scanner instead. -->
+    <string name="lens_opt_out_scan_qr_code_button">Scan a QR code</string>
+    <!-- Button in Google Lens panel (first run). Indicates the user wants to access the QR code scanner as the default option, instead of Google Lens. Tapping it dismisses the panel, turns Google Lens off for the user, and opens the QR code scanner (the QR scanner will open by default in future runs). -->
+    <string name="lens_opt_out_always_use_qr_scanner_button">Always use QR code scanner</string>
 
     <!-- Firefox Labs -->
     <!-- Firefox Labs is the name of a screen in Settings to allow users to learn about

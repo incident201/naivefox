@@ -10,27 +10,26 @@ import tempfile
 
 import pytest
 
-here = os.path.realpath(__file__)
-__TESTS_DIR = os.path.join(os.path.dirname(os.path.dirname(here)), "tests")
+__TESTS_DIR = pathlib.Path(__file__).resolve().parent.parent / "tests"
 
 
 def remove_develop_files(starting_dir=__TESTS_DIR):
     for file_name in os.listdir(starting_dir):
-        file_path = os.path.join(starting_dir, file_name)
+        file_path = pathlib.Path(starting_dir, file_name)
 
-        if file_name.endswith(".develop") and os.path.isfile(file_path):
+        if file_name.endswith(".develop") and file_path.is_file():
             os.remove(file_path)
-        elif os.path.isdir(file_path):
+        elif file_path.is_dir():
             remove_develop_files(file_path)
 
 
 def patched_build_manifest(config, manifestName):
     # for unit testing, we aren't downloading the tp5 pageset; therefore
     # manifest file doesn't exist; create a dummy one so we can continue
-    if not os.path.exists(manifestName):
+    if not pathlib.Path(manifestName).exists():
         try:
-            if not os.path.exists(os.path.dirname(manifestName)):
-                os.makedirs(os.path.dirname(manifestName))
+            if not pathlib.Path(manifestName).parent.exists():
+                os.makedirs(pathlib.Path(manifestName).parent)
             f = open(manifestName, "w")
             f.close()
         except Exception as e:

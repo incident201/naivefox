@@ -1,12 +1,12 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
-import os
 import re
+from pathlib import Path
 
 from talos import allowlist
 
-SCRIPT_DIR = os.path.abspath(os.path.realpath(os.path.dirname(__file__)))
+SCRIPT_DIR = Path(__file__).resolve().parent
 
 STAGE_STARTUP = 0
 STAGE_STRINGS = ("startup", "normal", "shutdown")
@@ -49,7 +49,7 @@ NAME_SUBSTITUTIONS = {
 
 TUPLE_EVENT_SOURCE_INDEX = 1
 TUPLE_FILENAME_INDEX = 2
-ALLOWLIST_FILENAME = os.path.join(SCRIPT_DIR, "mtio-allowlist.json")
+ALLOWLIST_FILENAME = SCRIPT_DIR / "mtio-allowlist.json"
 
 
 def parse(logfilename, data):
@@ -101,7 +101,7 @@ def parse(logfilename, data):
                     stage = stage + 1
             return True
     except OSError as e:
-        print("%s: %s" % (e.filename, e.strerror))
+        print(f"{e.filename}: {e.strerror}")
         return False
 
 
@@ -111,14 +111,9 @@ def write_output(outfilename, data):
         with open(outfilename, "w") as outfile:
             outfile.write("[\n")
             for idx, (key, value) in enumerate(data.items()):
-                output = '    ["%s", "%s", "%s", "%s", %d, %d, %f]' % (
-                    key[0],
-                    key[1],
-                    key[2],
-                    key[3],
-                    value[KEY_COUNT],
-                    value[KEY_RUN_COUNT],
-                    value[KEY_DURATION],
+                output = (
+                    f'    ["{key[0]}", "{key[1]}", "{key[2]}", "{key[3]}", '
+                    f"{value[KEY_COUNT]}, {value[KEY_RUN_COUNT]}, {value[KEY_DURATION]:f}]"
                 )
                 outfile.write(output)
                 if idx >= 0:
@@ -128,16 +123,16 @@ def write_output(outfilename, data):
             outfile.write("]\n")
             return True
     except OSError as e:
-        print("%s: %s" % (e.filename, e.strerror))
+        print(f"{e.filename}: {e.strerror}")
         return False
 
 
 def main(argv):
     if len(argv) < 4:
-        print("Usage: %s <main_thread_io_log_file> <output_file> <xre_path>" % argv[0])
+        print(f"Usage: {argv[0]} <main_thread_io_log_file> <output_file> <xre_path>")
         return 1
-    if not os.path.exists(argv[3]):
-        print('XRE Path "%s" does not exist' % argv[3])
+    if not Path(argv[3]).exists():
+        print(f'XRE Path "{argv[3]}" does not exist')
         return 1
     data = {}
     if not parse(argv[1], data):
@@ -160,14 +155,13 @@ def main(argv):
     if not write_output(argv[2], data):
         return 1
 
-    # Disabled until we enable TBPL oranges
     # search for unknown filenames
     errors = wl.check(data, TUPLE_FILENAME_INDEX, TUPLE_EVENT_SOURCE_INDEX)
     if errors:
         strs = wl.get_error_strings(errors)
         wl.print_errors(strs)
 
-    # search for duration > 1.0
+    # search for duration > allowlist.DEFAULT_DURATION
     errors = wl.checkDuration(data, TUPLE_FILENAME_INDEX, "Duration")
     if errors:
         strs = wl.get_error_strings(errors)

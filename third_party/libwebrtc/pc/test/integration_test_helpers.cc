@@ -475,30 +475,6 @@ double PeerConnectionIntegrationWrapper::local_rendered_aspect_ratio() {
   return static_cast<double>(local_rendered_width()) / local_rendered_height();
 }
 
-size_t PeerConnectionIntegrationWrapper::number_of_remote_streams() {
-  if (!pc()) {
-    return 0;
-  }
-  return pc()->remote_streams()->count();
-}
-
-StreamCollectionInterface* PeerConnectionIntegrationWrapper::remote_streams()
-    const {
-  if (!pc()) {
-    ADD_FAILURE();
-    return nullptr;
-  }
-  return pc()->remote_streams().get();
-}
-
-StreamCollectionInterface* PeerConnectionIntegrationWrapper::local_streams() {
-  if (!pc()) {
-    ADD_FAILURE();
-    return nullptr;
-  }
-  return pc()->local_streams().get();
-}
-
 PeerConnectionInterface::SignalingState
 PeerConnectionIntegrationWrapper::signaling_state() {
   return pc()->signaling_state();
@@ -1159,6 +1135,9 @@ void PeerConnectionIntegrationWrapper::OnDataChannel(
   data_channels_.push_back(data_channel);
   data_observers_.push_back(std::make_unique<MockDataChannelObserver>(
       network_thread_, data_channel.get()));
+  if (data_channel_handler_) {
+    data_channel_handler_(data_channel.get());
+  }
 }
 
 bool PeerConnectionIntegrationWrapper::IdExists(

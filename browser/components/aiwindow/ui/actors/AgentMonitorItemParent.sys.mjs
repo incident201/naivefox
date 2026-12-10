@@ -2,8 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-const lazy = {};
-ChromeUtils.defineESModuleGetters(lazy, {
+import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
+
+const lazy = XPCOMUtils.declareLazy({
+  AIWindowUI:
+    "moz-src:///browser/components/aiwindow/ui/modules/AIWindowUI.sys.mjs",
   formatChatHistoryForSuggestion:
     "moz-src:///browser/components/aiwindow/ui/modules/MonitorUIUtils.sys.mjs",
   isAllowedWatchUrl:
@@ -61,20 +64,15 @@ export class AgentMonitorItemParent extends JSWindowActorParent {
   }
 
   /**
-   * The ai-window of the Smart Window this card is shown in. The lookup
-   * matches AIChatContentParent's.
+   * The ai-window of the Smart Window this card is shown in.
    *
    * @returns {?HTMLElement} null when it can't be found
    */
   #getAIWindow() {
     try {
-      const browser = this.browsingContext.top.embedderElement;
-      const root = browser?.getRootNode?.();
-      const aiWindow =
-        root?.host?.localName === "ai-window"
-          ? root.host
-          : browser?.ownerDocument?.querySelector("ai-window");
-      return aiWindow ?? null;
+      return lazy.AIWindowUI.findAiWindowHosting(
+        this.browsingContext.top.embedderElement
+      );
     } catch (error) {
       console.warn("AgentMonitorItemParent: could not find the chat", error);
       return null;

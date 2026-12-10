@@ -314,8 +314,8 @@ ios_builder, ios_try_job = normal_builder_factory(
 # Actual builder configuration:
 
 ci_builder("Android64 (dbg)", "Android|arm64|dbg")
-try_builder("android_compile_arm_dbg", cq = None)
-try_builder("android_arm_dbg")
+try_builder("android_compile_arm_dbg")
+try_builder("android_arm_dbg", cq = None)
 ci_builder("Android64", "Android|arm64|rel")
 try_builder("android_arm_rel")
 ci_builder("Android32 Builder arm", "Android|arm|size", perf_cat = "Android|arm|Builder|", prioritized = True)
@@ -325,7 +325,7 @@ ci_builder("Android64 Builder arm64", "Android|arm64|size", perf_cat = "Android|
 perf_builder("Perf Android64 (R Pixel5)", "Android|arm64|Tester|R Pixel5", triggered_by = ["Android64 Builder arm64"])
 ci_builder("Android64 Builder x64 (dbg)", "Android|x64|dbg")
 try_builder("android_compile_x64_dbg")
-try_builder("android_compile_x64_rel", cq = None)
+try_builder("android_compile_x64_rel")
 ci_builder("Android32 Builder x86 (dbg)", "Android|x86|dbg")
 try_builder("android_compile_x86_dbg")
 ci_builder("Android32 Builder x86", "Android|x86|rel")
@@ -399,11 +399,9 @@ perf_builder("Perf Mac M1 Arm64 12", "Mac|arm64|Tester|12", triggered_by = ["Mac
 ci_builder("Mac Asan", "Mac|x64|asan")
 try_builder("mac_asan")
 ci_builder("MacARM64 M1 Release", "Mac|arm64M1|rel", cpu = "arm64-64-Apple_M1")
-try_builder("mac_rel_m1")
-try_builder("mac_dbg_m1")
-
-# TODO(b/427073823): Re-enable once the slow compilation issue is fixed.
-chromium_try_builder("mac_chromium_compile", cq = None)
+try_builder("mac_rel_m1", cq = None)
+try_builder("mac_dbg_m1", cq = None)
+chromium_try_builder("mac_chromium_compile")
 
 ci_builder("Win32 Debug (Clang)", "Win Clang|x86|dbg")
 try_builder("win_x86_clang_dbg", cq = None)
@@ -414,8 +412,8 @@ try_builder("win_compile_x86_clang_rel", cq = None)
 ci_builder("Win64 Builder (Clang)", ci_cat = None, perf_cat = "Win|x64|Builder|")
 perf_builder("Perf Win 10", "Win|x64|Tester|10", triggered_by = ["Win64 Builder (Clang)"])
 ci_builder("Win64 Debug (Clang)", "Win Clang|x64|dbg")
-try_builder("win_x64_clang_dbg")
-try_builder("win_compile_x64_clang_dbg", cq = None)
+try_builder("win_x64_clang_dbg", cq = None)
+try_builder("win_compile_x64_clang_dbg")
 ci_builder("Win64 Release (Clang)", "Win Clang|x64|rel")
 try_builder("win_x64_clang_rel")
 try_builder("win_compile_x64_clang_rel", cq = None)
@@ -425,10 +423,8 @@ ci_builder("Win (more configs)", "Win Clang|x86|more")
 try_builder("win_x86_more_configs")
 try_builder("win11_release", cq = None)
 try_builder("win11_debug", cq = None)
-
-# TODO(b/562984134): Re-enable once the infra issue is resolved
 chromium_try_builder("win_chromium_compile", cq = None)
-chromium_try_builder("win_chromium_compile_dbg", cq = None)
+chromium_try_builder("win_chromium_compile_dbg")
 
 try_builder("iwyu_verifier")
 
@@ -480,10 +476,9 @@ lkgr_config = {
                 "WebRTC Chromium FYI Mac Builder (dbg)",
                 "WebRTC Chromium FYI Mac Builder",
                 "WebRTC Chromium FYI Mac Tester",
-                # TODO(b/562984134): Re-enable once the infra issue is resolved
-                # "WebRTC Chromium FYI Win Builder (dbg)",
-                # "WebRTC Chromium FYI Win Builder",
-                # "WebRTC Chromium FYI Win Tester",
+                "WebRTC Chromium FYI Win Builder (dbg)",
+                "WebRTC Chromium FYI Win Builder",
+                "WebRTC Chromium FYI Win Tester",
                 # TODO(b/441273941): Re-enable once the ios infra issue is resolved
                 # "WebRTC Chromium FYI ios-device",
                 # "WebRTC Chromium FYI ios-simulator",

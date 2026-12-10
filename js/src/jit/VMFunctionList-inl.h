@@ -114,7 +114,7 @@ namespace jit {
   _(CallNativeGetter, js::jit::CallNativeGetter)                               \
   _(CallNativeSetter, js::jit::CallNativeSetter)                               \
   _(CallObjectCreateWithShape, js::CallObject::createWithShape)                \
-  _(CanSkipAwait, js::CanSkipAwait)                                            \
+  _(CanSkipAwaitFromOp, js::CanSkipAwaitFromOp)                                \
   _(CharCodeAt, js::jit::CharCodeAt)                                           \
   _(CharCodeToLowerCase, js::jit::CharCodeToLowerCase)                         \
   _(CharCodeToUpperCase, js::jit::CharCodeToUpperCase)                         \
@@ -127,6 +127,11 @@ namespace jit {
   _(CheckProxyGetByValueResult, js::jit::CheckProxyGetByValueResult)           \
   _(ClassBodyLexicalEnvironmentObjectCreateWithoutEnclosing,                   \
     js::ClassBodyLexicalEnvironmentObject::createWithoutEnclosing)             \
+  _(CloneObjectBaselineFallback, js::CloneObjectBaselineFallback)              \
+  _(CloneObjectCopyInto, js::CloneObjectCopyInto)                              \
+  _(CloneObjectCopyPropertiesBaselineFallback,                                 \
+    js::CloneObjectCopyPropertiesBaselineFallback)                             \
+  _(CloneObjectOperation, js::CloneObjectOperation)                            \
   _(CloneRegExpObject, js::CloneRegExpObject)                                  \
   _(CloseIterOperation, js::CloseIterOperation)                                \
   _(CodePointAt, js::jit::CodePointAt)                                         \
@@ -137,6 +142,7 @@ namespace jit {
   _(CreateBigIntFromUint64, js::jit::CreateBigIntFromUint64)                   \
   _(CreateGenerator, js::jit::CreateGenerator)                                 \
   _(CreateGeneratorFromFrame, js::jit::CreateGeneratorFromFrame)               \
+  _(CreateModuleGenerator, js::jit::CreateModuleGenerator)                     \
   _(CreateSuppressedError, js::CreateSuppressedError)                          \
   _(CreateThisFromIC, js::jit::CreateThisFromIC)                               \
   _(CreateThisFromICWithAllocSite, js::jit::CreateThisFromICWithAllocSite)     \
@@ -158,6 +164,7 @@ namespace jit {
   _(DoBindNameFallback, js::jit::DoBindNameFallback)                           \
   _(DoCallFallback, js::jit::DoCallFallback)                                   \
   _(DoCheckPrivateFieldFallback, js::jit::DoCheckPrivateFieldFallback, 2)      \
+  _(DoCloneObjectFallback, js::jit::DoCloneObjectFallback)                     \
   _(DoCloseIterFallback, js::jit::DoCloseIterFallback)                         \
   _(DoCompareFallback, js::jit::DoCompareFallback, 2)                          \
   _(DoConcatStringObject, js::jit::DoConcatStringObject)                       \
@@ -189,7 +196,7 @@ namespace jit {
   _(DoTypeOfFallback, js::jit::DoTypeOfFallback)                               \
   _(DoUnaryArithFallback, js::jit::DoUnaryArithFallback, 1)                    \
   _(EnterWith, js::jit::EnterWith)                                             \
-  _(ExtractAwaitValue, js::ExtractAwaitValue)                                  \
+  _(ExtractAwaitValueFromOp, js::ExtractAwaitValueFromOp)                      \
   _(FinalSuspend, js::jit::FinalSuspend)                                       \
   _(FreshenLexicalEnv, js::jit::FreshenLexicalEnv)                             \
   _(FunWithProtoOperation, js::FunWithProtoOperation)                          \
@@ -214,6 +221,7 @@ namespace jit {
   _(GetPropMaybeCached, js::jit::GetPropMaybeCached)                           \
   _(GetPrototypeOf, js::jit::GetPrototypeOf)                                   \
   _(GetSparseElementHelper, js::GetSparseElementHelper)                        \
+  _(GetWasmMutableGlobalValue, js::jit::GetWasmMutableGlobalValue)             \
   _(GlobalDeclInstantiationFromIon, js::jit::GlobalDeclInstantiationFromIon)   \
   _(GlobalOrEvalDeclInstantiation, js::GlobalOrEvalDeclInstantiation)          \
   _(HandleDebugTrap, js::jit::HandleDebugTrap)                                 \

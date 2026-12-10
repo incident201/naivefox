@@ -1406,6 +1406,9 @@ void Console::MethodInternal(JSContext* aCx, MethodName aMethodName,
   if (stack) {
     callData->mTopStackFrame.emplace();
     StackFrameToStackEntry(aCx, stack, *callData->mTopStackFrame);
+  } else {
+    // Stack capture is best-effort, but later argument processing can run JS.
+    JS_ClearPendingException(aCx);
   }
 
   if (NS_IsMainThread()) {
@@ -1455,6 +1458,7 @@ void Console::MethodInternal(JSContext* aCx, MethodName aMethodName,
 
   else if (aMethodName == MethodTimeStamp &&
            profiler_thread_is_being_profiled_for_markers()) {
+    ConsoleCommon::ClearException ce2(aCx);
     nsAutoJSString label;
     if (!aData.IsEmpty()) {
       JS::Rooted<JS::Value> name(aCx, aData[0]);
@@ -2183,6 +2187,8 @@ static void ComposeAndStoreGroupName(JSContext* aCx,
                                      nsTArray<nsString>* aGroupStack) {
   StringJoinAppend(
       aName, u" "_ns, aData, [aCx](nsAString& dest, const JS::Value& valueRef) {
+        // A failed conversion must not leave an exception for the next one.
+        ConsoleCommon::ClearException ce(aCx);
         JS::Rooted<JS::Value> value(aCx, valueRef);
         JS::Rooted<JSString*> jsString(aCx, JS::ToString(aCx, value));
         if (!jsString) {
@@ -2218,6 +2224,9 @@ Console::TimerStatus Console::StartTimer(JSContext* aCx, const JS::Value& aName,
                                          DOMHighResTimeStamp* aTimerValue) {
   AssertIsOnOwningThread();
   MOZ_ASSERT(aTimerValue);
+
+  // Consistent with LogTimer, so that no exception is left pending.
+  ConsoleCommon::ClearException ce(aCx);
 
   *aTimerValue = 0;
 
@@ -2281,6 +2290,8 @@ Console::TimerStatus Console::LogTimer(JSContext* aCx, const JS::Value& aName,
                                        bool aCancelTimer) {
   AssertIsOnOwningThread();
   MOZ_ASSERT(aTimerDuration);
+
+  ConsoleCommon::ClearException ce(aCx);
 
   *aTimerDuration = 0;
 
@@ -2910,6 +2921,8 @@ nsString Console::GetDumpMessage(JSContext* aCx, MethodName aMethodName,
                      u": "_ns + prefix + (prefix.IsEmpty() ? u""_ns : u": "_ns);
 
   for (uint32_t i = 0; i < aData.Length(); ++i) {
+    // Clear ignored conversion failures before more script can run.
+    ConsoleCommon::ClearException ce(aCx);
     JS::Rooted<JS::Value> v(aCx, aData[i]);
     if (v.isObject()) {
       Element* element = nullptr;

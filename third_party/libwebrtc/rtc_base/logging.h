@@ -119,6 +119,8 @@ class LogMessage;
 // the most flexible way.
 class LogLineRef {
  public:
+  ~LogLineRef();
+
   absl::string_view message() const { return message_; }
   absl::string_view filename() const { return filename_; }
   int line() const { return line_; }
@@ -128,16 +130,20 @@ class LogLineRef {
   LoggingSeverity severity() const { return severity_; }
   absl::string_view queue_name() const { return queue_name_; }
 
-#if RTC_LOG_ENABLED()
-  std::string DefaultLogLine() const;
-#else
-  std::string DefaultLogLine() const { return ""; }
-#endif
+  // Returns the log line in the default format: the log prefix, timestamp,
+  // thread and file information, followed by the message. It is formatted on
+  // first use and then cached, so that all consumers of a log message share
+  // it. Since the cache isn't synchronized, a LogLineRef must not be used on
+  // several threads at the same time.
+  const std::string& DefaultLogLine() const;
 
  private:
   friend class LogMessage;
   LogLineRef();
-  void set_message(std::string message) { message_ = std::move(message); }
+  void set_message(std::string message) {
+    message_ = std::move(message);
+    default_log_line_.reset();
+  }
   void set_filename(absl::string_view filename) { filename_ = filename; }
   void set_line(int line) { line_ = line; }
   void set_thread_id(std::optional<PlatformThreadId> thread_id) {
@@ -165,35 +171,19 @@ class LogLineRef {
   absl::string_view tag_ = "libjingle";
   // The severity level of this message
   LoggingSeverity severity_;
+  // The result of DefaultLogLine(), formatted on first use.
+  mutable std::optional<std::string> default_log_line_;
 };
 
 // Virtual sink interface that can receive log messages.
 class LogSink {
  public:
-  LogSink() {}
-  virtual ~LogSink() {}
-  virtual void OnLogMessage(const std::string& msg,
-                            LoggingSeverity severity,
-                            const char* tag);
-  virtual void OnLogMessage(const std::string& message,
-                            LoggingSeverity severity);
-  virtual void OnLogMessage(const std::string& message) = 0;
+  LogSink() = default;
+  virtual ~LogSink() = default;
 
-  virtual void OnLogMessage(absl::string_view msg,
-                            LoggingSeverity severity,
-                            const char* tag);
-  virtual void OnLogMessage(absl::string_view message,
-                            LoggingSeverity severity);
-  virtual void OnLogMessage(absl::string_view message);
-  virtual void OnLogMessage(const LogLineRef& line);
-
- private:
-  friend class LogMessage;
-#if RTC_LOG_ENABLED()
-  // Members for LogMessage class to keep linked list of the registered sinks.
-  LogSink* next_ = nullptr;
-  LoggingSeverity min_severity_ = LS_INFO;
-#endif
+  // Called for each log message that is at least as severe as the minimum
+  // severity of the sink.
+  virtual void OnLogMessage(const LogLineRef& line) = 0;
 };
 
 class LoggingConfig {
@@ -243,7 +233,7 @@ class LoggingConfig {
   bool log_thread_ = false;
   bool log_timestamp_ = false;
   bool log_queue_name_ = false;
-  bool log_to_stderr_ = true;
+  bool log_to_stderr_ = false;
   std::string log_prefix_;
   std::vector<std::unique_ptr<LogSink>> sinks_;
 };
@@ -264,6 +254,8 @@ const LoggingConfig& GetLoggingConfig();
 //   InitializeLogging() call will succeed.
 // - When `restore_config` is provided (e.g. in TearDown), moves it back in as
 //   the active initialized configuration.
+// Must not be called while other threads log, since it replaces the
+// configuration that log messages read.
 LoggingConfig ResetLoggingForTesting(
     std::optional<LoggingConfig> restore_config = std::nullopt);
 
@@ -299,13 +291,6 @@ struct LogMetadataErr {
   int err;
 };
 
-#ifdef WEBRTC_ANDROID
-struct LogMetadataTag {
-  LoggingSeverity severity;
-  const char* tag;
-};
-#endif
-
 enum class LogArgType : int8_t {
   kEnd = 0,
   kInt,
@@ -322,11 +307,6 @@ enum class LogArgType : int8_t {
   kVoidP,
   kLogMetadata,
   kLogMetadataErr,
-#ifdef WEBRTC_ANDROID
-  kLogMetadataTag,
-#else
-  kReserved,
-#endif
   kStdStringView,  // std::string_view, for downstream compatibility.
 };
 
@@ -465,13 +445,6 @@ inline decltype(MakeVal(std::declval<std::underlying_type_t<T>>())) MakeVal(
   return {static_cast<std::underlying_type_t<T>>(x)};
 }
 
-#ifdef WEBRTC_ANDROID
-inline Val<LogArgType::kLogMetadataTag, LogMetadataTag> MakeVal(
-    const LogMetadataTag& x) {
-  return {x};
-}
-#endif
-
 #if RTC_LOG_ENABLED()
 // `size_hint` is a compile-time estimate of the size of the log message, see
 // LogStreamer<>::Call(). `fmt` lists the types of the variadic arguments,
@@ -581,14 +554,13 @@ class LogMessage {
              LoggingSeverity sev,
              LogErrorContext err_ctx,
              int err);
-#if defined(WEBRTC_ANDROID)
-  LogMessage(const char* file, int line, LoggingSeverity sev, const char* tag);
-#endif
   ~LogMessage();
 
   LogMessage(const LogMessage&) = delete;
   LogMessage& operator=(const LogMessage&) = delete;
 
+  // Sets the tag of the message, which on Android is the logcat tag. `tag` must
+  // outlive the LogMessage. Does nothing on other platforms.
   void AddTag(const char* tag);
   StringBuilder& stream();
   // Reserves capacity in the stream for `size` more characters, in addition to
@@ -603,53 +575,33 @@ class LogMessage {
   // Returns the wall clock equivalent of `LogStartTime`, in seconds from the
   // epoch.
   static uint32_t WallClockStartTime();
-  // LogThreads: Display the thread identifier of the current thread
-  // Returns the previously set value.
-  // NOTE: Must be called prior to starting threads and/or starting logging.
-  [[deprecated("Use InitializeLogging instead.")]]
-  static bool LogThreads(bool enabled = true);
 
-  // Enables or disables logging the name of the active task queue when
-  // available. This feature is by default disabled. Returns the previously set
-  // value. NOTE: Must be called prior to starting threads and/or starting
-  // logging.
-  static bool SetLogQueueNames(bool enabled);
+  // TODO: bugs.webrtc.org/42234107 - Remove the deprecated methods below once
+  // downstream projects have migrated.
 
-  //  LogTimestamps: Display the elapsed time of the program
-  static void LogTimestamps(bool on = true);
-  // These are the available logging channels
-  //  Debug: Debug console on Windows, otherwise stderr
-  static void LogToDebug(LoggingSeverity min_sev);
-  static LoggingSeverity GetLogToDebug();
-  // Sets whether logs will be directed to stderr in debug mode.
-  static void SetLogToStderr(bool log_to_stderr);
   // Stream: Any non-blocking stream interface.
   // Installs the `stream` to collect logs with severtiy `min_sev` or higher.
+  // If `stream` has already been added, its severity is updated.
   // `stream` must live until deinstalled by RemoveLogToStream.
   // If `stream` is the first stream added to the system, we might miss some
   // early concurrent log statement happening from another thread happening near
   // this instant.
+  [[deprecated(
+      "Use LoggingConfig::AddSink() and InitializeLogging() instead.")]]
   static void AddLogToStream(LogSink* stream, LoggingSeverity min_sev);
   // Removes the specified stream, without destroying it. When the method
   // has completed, it's guaranteed that `stream` will receive no more logging
   // calls.
+  [[deprecated(
+      "Removing sinks is not supported. Tests can use "
+      "ResetLoggingForTesting().")]]
   static void RemoveLogToStream(LogSink* stream);
-  // Returns the severity for the specified stream, of if none is specified,
-  // the minimum stream severity.
-  static int GetLogToStream(LogSink* stream = nullptr);
   // Testing against MinLogSeverity allows code to avoid potentially expensive
   // logging operations by pre-checking the logging level.
   static int GetMinLogSeverity();
-  // Updates min_sev_ appropriately when debug sinks change.
-  static void UpdateMinLogSeverity();
-  // Parses the provided parameter stream to configure the options above.
-  // Useful for configuring logging from the command line.
-  [[deprecated("Use InitializeLogging instead.")]]
-  static void ConfigureLogging(absl::string_view params);
-  // Checks the current global debug severity and if the `streams_` collection
-  // is empty. If `severity` is smaller than the global severity and if the
-  // `streams_` collection is empty, the LogMessage will be considered a noop
-  // LogMessage.
+  // Returns true if `severity` is lower than the minimum severity of the debug
+  // output and of all sinks, i.e. if a message with `severity` wouldn't be
+  // written anywhere.
   static bool IsNoop(LoggingSeverity severity);
   // Version of IsNoop that uses fewer instructions at the call site, since the
   // caller doesn't have to pass an argument.
@@ -665,10 +617,6 @@ class LogMessage {
              LoggingSeverity sev,
              LogErrorContext err_ctx,
              int err) {}
-#if defined(WEBRTC_ANDROID)
-  LogMessage(const char* file, int line, LoggingSeverity sev, const char* tag) {
-  }
-#endif
   ~LogMessage() = default;
 
   inline void AddTag(const char* tag) {}
@@ -676,24 +624,14 @@ class LogMessage {
   inline void ReserveStream(size_t size) {}
   inline static int64_t LogStartTime() { return 0; }
   inline static uint32_t WallClockStartTime() { return 0; }
-  [[deprecated("Use InitializeLogging instead.")]]
-  inline static bool LogThreads(bool enabled = true) {
-    return false;
-  }
-  inline static bool SetLogQueueNames(bool enable) { return false; }
-
-  inline static void LogTimestamps(bool on = true) {}
-  inline static void LogToDebug(LoggingSeverity min_sev) {}
-  inline static LoggingSeverity GetLogToDebug() {
-    return LoggingSeverity::LS_INFO;
-  }
-  inline static void SetLogToStderr(bool log_to_stderr) {}
+  [[deprecated(
+      "Use LoggingConfig::AddSink() and InitializeLogging() instead.")]]
   inline static void AddLogToStream(LogSink* stream, LoggingSeverity min_sev) {}
+  [[deprecated(
+      "Removing sinks is not supported. Tests can use "
+      "ResetLoggingForTesting().")]]
   inline static void RemoveLogToStream(LogSink* stream) {}
-  inline static int GetLogToStream(LogSink* stream = nullptr) { return 0; }
   inline static int GetMinLogSeverity() { return 0; }
-  [[deprecated("Use InitializeLogging instead.")]]
-  inline static void ConfigureLogging(absl::string_view params) {}
   static constexpr bool IsNoop(LoggingSeverity severity) { return true; }
   template <LoggingSeverity S>
   static constexpr bool IsNoop() {
@@ -712,7 +650,7 @@ class LogMessage {
 
 #if RTC_LOG_ENABLED()
   // This writes out the actual log messages.
-  static void OutputToDebug(const LogLineRef& log_line_ref);
+  static void OutputToDebug(const LogLineRef& log_line_ref, bool log_to_stderr);
 
   // Called from the dtor (or from a test) to append optional extra error
   // information to the log stream and a newline character.
@@ -723,20 +661,8 @@ class LogMessage {
   // String data generated in the constructor, that should be appended to
   // the message before output.
   std::string extra_;
-
-  // The output streams and their associated severities
-  static LogSink* streams_;
-
-  // Flags for formatting options and their potential values.
-  static bool log_thread_;
-  static bool log_timestamp_;
-  static bool log_queue_name_;
-
-  // Determines if logs will be directed to stderr in debug mode.
-  static bool log_to_stderr_;
 #else  // RTC_LOG_ENABLED()
   // Next methods do nothing; no one will call these functions.
-  inline static void UpdateMinLogSeverity() {}
 #if defined(WEBRTC_ANDROID)
   inline static void OutputToDebug(absl::string_view filename,
                                    int line,
@@ -824,33 +750,6 @@ inline bool LogCheckLevel(LoggingSeverity sev) {
 #define RTC_LOG_ERR_EX(sev, err) RTC_LOG_ERRNO_EX(sev, err)
 #define RTC_LOG_ERR(sev) RTC_LOG_ERRNO(sev)
 #endif  // WEBRTC_WIN
-
-#ifdef WEBRTC_ANDROID
-
-namespace webrtc_logging_impl {
-// TODO(kwiberg): Replace these with absl::string_view.
-inline const char* AdaptString(const char* str) {
-  return str;
-}
-inline const char* AdaptString(const std::string& str) {
-  return str.c_str();
-}
-}  // namespace webrtc_logging_impl
-
-#define RTC_LOG_TAG(sev, tag)                                    \
-  !::webrtc::LogMessage::IsNoop(sev) &&                          \
-      ::webrtc::webrtc_logging_impl::LogCall() &                 \
-          ::webrtc::webrtc_logging_impl::LogStreamer<>()         \
-              << ::webrtc::webrtc_logging_impl::LogMetadataTag { \
-    sev, ::webrtc::webrtc_logging_impl::AdaptString(tag)         \
-  }
-
-#else
-
-// DEPRECATED. This macro is only intended for Android.
-#define RTC_LOG_TAG(sev, tag) RTC_LOG_V(sev)
-
-#endif
 
 // The RTC_DLOG macros are equivalent to their RTC_LOG counterparts except that
 // they only generate code in debug builds.

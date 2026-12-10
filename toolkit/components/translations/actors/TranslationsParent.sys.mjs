@@ -38,6 +38,13 @@ const TOPIC_APP_LOCALES_CHANGED = "intl:app-locales-changed";
 const USE_LEXICAL_SHORTLIST_PREF = "browser.translations.useLexicalShortlist";
 
 /**
+ * The companion's initial share of the Split View content width.
+ *
+ * @type {number}
+ */
+const ABOUT_TRANSLATIONS_SPLIT_VIEW_WIDTH_PERCENT = 33;
+
+/**
  * The decision table for Translations offer behavior after resolving the HTML lang
  * attribute and the identified page language.
  *
@@ -510,6 +517,13 @@ XPCOMUtils.defineLazyPreferenceGetter(
   "browser.translations.automaticallyPopup"
 );
 
+XPCOMUtils.defineLazyPreferenceGetter(
+  lazy,
+  "splitViewEnabledPref",
+  "browser.tabs.splitView.enabled",
+  /* aDefaultValue */ false
+);
+
 /**
  * Returns the always-translate language tags as an array.
  */
@@ -700,7 +714,7 @@ export class TranslationsParent extends JSWindowActorParent {
    * as "2.0", "2.1", etc will not be downloaded.
    *
    * Release docs:
-   * https://firefox-source-docs.mozilla.org/toolkit/components/translations/resources/03_bergamot.html
+   * https://source.firefox.dev/docs/toolkit/components/translations/resources/03_bergamot.html
    *
    * Release History:
    *
@@ -2358,8 +2372,8 @@ export class TranslationsParent extends JSWindowActorParent {
 
       if (
         !Services.prefs.prefHasUserValue(ACCEPT_LANGUAGES_PREF) &&
-        Services.locale.appLocaleAsBCP47 !== "en" &&
-        !Services.locale.appLocaleAsBCP47.startsWith("en-")
+        Services.locale.appLocale !== "en" &&
+        !Services.locale.appLocale.startsWith("en-")
       ) {
         // The user hasn't customized their accept languages, this means that English
         // is always provided as a fallback language, even if it is not available.
@@ -2371,7 +2385,7 @@ export class TranslationsParent extends JSWindowActorParent {
         // The user has removed all of their web content languages, default to the
         // app locale.
         TranslationsParent.#webContentLanguages.add(
-          new Intl.Locale(Services.locale.appLocaleAsBCP47).baseName
+          new Intl.Locale(Services.locale.appLocale).baseName
         );
       }
     }
@@ -2441,7 +2455,7 @@ export class TranslationsParent extends JSWindowActorParent {
     // Combine the locales together.
     const userSettingsLocales = new Set([
       ...TranslationsParent.getWebContentLanguages(),
-      ...Services.locale.appLocalesAsBCP47,
+      ...Services.locale.appLocales,
       ...systemLocales,
     ]);
 
@@ -3012,11 +3026,19 @@ export class TranslationsParent extends JSWindowActorParent {
   static #languagePairs = null;
 
   /**
+   * The resolved value of the cached language pairs, once they have loaded.
+   *
+   * @type {Array<NonPivotLanguagePair> | null}
+   */
+  static #resolvedLanguagePairs = null;
+
+  /**
    * Clears the cached list of language pairs, notifying observers that the
    * available language pairs have changed.
    */
   static #invalidateLanguagePairs() {
     TranslationsParent.#languagePairs = null;
+    TranslationsParent.#resolvedLanguagePairs = null;
     Services.obs.notifyObservers(null, "translations:language-pairs-changed");
   }
 
@@ -3036,7 +3058,7 @@ export class TranslationsParent extends JSWindowActorParent {
    */
   static getNonPivotLanguagePairs() {
     if (!TranslationsParent.#languagePairs) {
-      TranslationsParent.#languagePairs =
+      const languagePairsPromise =
         TranslationsParent.#getTranslationModelRecords().then(records => {
           const languagePairMap = new Map();
 
@@ -3058,8 +3080,16 @@ export class TranslationsParent extends JSWindowActorParent {
               });
             }
           }
-          return Array.from(languagePairMap.values());
+          const languagePairs = Array.from(languagePairMap.values());
+          // Only store these pairs if this is still the current fetch. If
+          // #invalidateLanguagePairs() ran while it was in progress, these
+          // pairs may be out of date.
+          if (TranslationsParent.#languagePairs === languagePairsPromise) {
+            TranslationsParent.#resolvedLanguagePairs = languagePairs;
+          }
+          return languagePairs;
         });
+      TranslationsParent.#languagePairs = languagePairsPromise;
       TranslationsParent.#languagePairs.catch(() => {
         TranslationsParent.#invalidateLanguagePairs();
       });
@@ -3165,7 +3195,7 @@ export class TranslationsParent extends JSWindowActorParent {
       }
     }
 
-    const appLangTag = Services.locale.appLocaleAsBCP47;
+    const appLangTag = Services.locale.appLocale;
     for (const langTag of displayNames.keys()) {
       if (lazy.TranslationsUtils.langTagsMatch(langTag, appLangTag)) {
         displayNames.delete(langTag);
@@ -3206,7 +3236,7 @@ export class TranslationsParent extends JSWindowActorParent {
     fallback = "code",
     languageDisplay = "standard",
   } = {}) {
-    return new Services.intl.DisplayNames(Services.locale.appLocaleAsBCP47, {
+    return new Services.intl.DisplayNames(Services.locale.appLocale, {
       type: "language",
       languageDisplay,
       fallback,
@@ -3989,7 +4019,7 @@ export class TranslationsParent extends JSWindowActorParent {
   static async deleteLanguageFiles(language) {
     return TranslationsParent.deleteLanguageFilesToAndFromPair(
       language,
-      Services.locale.appLocaleAsBCP47,
+      Services.locale.appLocale,
       /* deletePivots */ false
     );
   }
@@ -4308,7 +4338,7 @@ export class TranslationsParent extends JSWindowActorParent {
   ) {
     return TranslationsParent.getRecordsForTranslatingToAndFromPair(
       requestedLanguage,
-      Services.locale.appLocaleAsBCP47,
+      Services.locale.appLocale,
       includePivotRecords
     );
   }
@@ -5004,13 +5034,50 @@ export class TranslationsParent extends JSWindowActorParent {
    *
    * @param {object} options
    * @param {string[]} [options.excludeLangTags] - BCP-47 language tags to intentionally exclude.
+   * @returns {Promise<string>}
    */
   static async getTopPreferredSupportedToLang({ excludeLangTags } = {}) {
+    const languagePairs = await TranslationsParent.getNonPivotLanguagePairs();
+    return TranslationsParent.#findTopPreferredSupportedToLang(languagePairs, {
+      excludeLangTags,
+    });
+  }
+
+  /**
+   * Retrieves the top preferred user language that is supported as a
+   * translation target, without waiting for the language pairs to load.
+   * An initial call may return null, but a subsequent call can return a language tag
+   * once they have loaded.
+   *
+   * @param {object} options
+   * @param {string[]} [options.excludeLangTags] - BCP-47 language tags to intentionally exclude.
+   * @returns {string | null} The language tag, or null if the language pairs
+   *   have not been loaded yet.
+   */
+  static maybeGetTopPreferredSupportedToLang({ excludeLangTags } = {}) {
+    const languagePairs = TranslationsParent.#resolvedLanguagePairs;
+    if (!languagePairs) {
+      return null;
+    }
+    return TranslationsParent.#findTopPreferredSupportedToLang(languagePairs, {
+      excludeLangTags,
+    });
+  }
+
+  /**
+   * Finds the top preferred user language that the given language pairs
+   * support as a translation target.
+   *
+   * @param {Array<NonPivotLanguagePair>} languagePairs
+   * @param {object} options
+   * @param {string[]} [options.excludeLangTags] - BCP-47 language tags to intentionally exclude.
+   * @returns {string}
+   */
+  static #findTopPreferredSupportedToLang(languagePairs, { excludeLangTags }) {
     const preferredLanguages = TranslationsParent.getPreferredLanguages({
       excludeLangTags,
     });
 
-    const languagePairs = await TranslationsParent.getNonPivotLanguagePairs();
     for (const langTag of preferredLanguages) {
       const compatibleLangTag =
         TranslationsParent.findCompatibleTargetLangTagSync(
@@ -5026,6 +5093,18 @@ export class TranslationsParent extends JSWindowActorParent {
   }
 
   /**
+   * Whether Split View is enabled and the tab can host a new companion.
+   *
+   * @param {MozTabbrowserTab} sourceTab
+   * @returns {boolean}
+   */
+  static canOpenAboutTranslationsInSplitView(sourceTab) {
+    return (
+      lazy.splitViewEnabledPref && !sourceTab.splitview && !sourceTab.pinned
+    );
+  }
+
+  /**
    * Opens the about:translations page with the provided hash parameters.
    *
    * @param {object} options
@@ -5033,17 +5112,41 @@ export class TranslationsParent extends JSWindowActorParent {
    * @param {string} [options.sourceLanguage="detect"]
    *   The pre-populated source language.
    * @param {string} [options.targetLanguage=""]
-   *   The pre-populated target language. Callers may pass "derive" to populate this value with the user's
-   *   top preferred supported target language {@link TranslationsParent.getTopPreferredSupportedToLang}.
+   *   The pre-populated target language. Standalone callers may pass "derive"
+   *   to use the user's top preferred supported target language.
    * @param {string} [options.text=""]
    *   The pre-populated text to translate.
+   * @param {MozTabbrowserTab} [options.splitViewSourceTab]
+   *   The selected tab in browserWindow to open beside. If Split View is
+   *   unavailable for this tab, the page opens standalone. The caller provides
+   *   the language choices for this tab.
+   * @returns {Promise<void>}
+   * @throws {TypeError} If a Split View request supplies an invalid source tab
+   *   or asks to derive the target.
    */
   static async openAboutTranslationsPage({
     browserWindow,
+    splitViewSourceTab,
     sourceLanguage = "detect",
     targetLanguage = "",
     text = "",
   }) {
+    if (splitViewSourceTab !== undefined) {
+      if (
+        !splitViewSourceTab ||
+        splitViewSourceTab !== browserWindow?.gBrowser?.selectedTab ||
+        splitViewSourceTab.closing
+      ) {
+        throw new TypeError(
+          "Split View requires the selected tab in browserWindow"
+        );
+      }
+
+      if (targetLanguage === "derive") {
+        throw new TypeError("Split View requires a resolved target language");
+      }
+    }
+
     const url = new URL("about:translations");
     const searchParameters = new URLSearchParams();
 
@@ -5065,13 +5168,76 @@ export class TranslationsParent extends JSWindowActorParent {
     }
 
     url.hash = searchParameters.toString();
+
+    if (
+      splitViewSourceTab &&
+      TranslationsParent.#openAboutTranslationsPageInSplitView(
+        browserWindow.gBrowser,
+        splitViewSourceTab,
+        url
+      )
+    ) {
+      return;
+    }
+
     browserWindow.switchToTabHavingURI(
       Services.io.newURI(url.href),
       /* aOpenNew */ true,
       {
         ignoreFragment: "whenComparing",
+        tabFilter: tab => !tab.splitview,
       }
     );
+  }
+
+  /**
+   * Opens a new companion tab, preferring Split View.
+   *
+   * @param {MozTabbrowser} gBrowser
+   * @param {MozTabbrowserTab} sourceTab
+   * @param {URL} url
+   * @returns {boolean} Whether a new translation tab was opened.
+   */
+  static #openAboutTranslationsPageInSplitView(gBrowser, sourceTab, url) {
+    if (!TranslationsParent.canOpenAboutTranslationsInSplitView(sourceTab)) {
+      if (sourceTab.splitview) {
+        // The panel hides the companion button for tabs already in Split View.
+        lazy.console.warn(
+          "Attempt to open about:translations in Split View for an already split tab."
+        );
+      }
+
+      return false;
+    }
+
+    const aboutTranslationsTab = gBrowser.addTrustedTab(url.href, {
+      inBackground: true,
+      tabIndex: sourceTab._tPos + 1,
+    });
+    if (!aboutTranslationsTab) {
+      return false;
+    }
+
+    const splitview = gBrowser.addTabSplitView(
+      [aboutTranslationsTab, sourceTab],
+      {
+        firstPanelInitialWidthPercent:
+          ABOUT_TRANSLATIONS_SPLIT_VIEW_WIDTH_PERCENT,
+        insertBefore: sourceTab,
+        trigger: "translations_companion",
+      }
+    );
+
+    if (splitview === null) {
+      lazy.console.error(
+        "Failed to create a Split View for the translations companion. Opening standalone."
+      );
+    }
+
+    gBrowser.selectedTab = aboutTranslationsTab;
+    aboutTranslationsTab.linkedBrowser.focus();
+
+    return true;
   }
 
   /**

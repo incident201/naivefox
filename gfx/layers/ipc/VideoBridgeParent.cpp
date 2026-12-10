@@ -16,6 +16,7 @@
 #include "mozilla/layers/TextureHost.h"
 #include "mozilla/layers/VideoBridgeUtils.h"
 #include "mozilla/webrender/RenderThread.h"
+#include "nsXULAppAPI.h"
 
 #ifdef XP_WIN
 #  include "mozilla/gfx/DeviceManagerDx.h"
@@ -360,8 +361,8 @@ static TextureFactoryIdentifier GetProcessTextureFactoryIdentifier() {
   return TextureFactoryIdentifier(
       software ? WebRenderBackend::SOFTWARE : WebRenderBackend::HARDWARE,
       compositorType, XRE_GetProcessType(), /* aMaxTextureSize */ 4096,
-      useANGLE, useDComp, useLayerCompositor, useCompositorWnd, false, false,
-      false, supportsD3D11NV12, syncHandle);
+      useANGLE, useDComp, useLayerCompositor, useCompositorWnd,
+      supportsD3D11NV12, syncHandle);
 }
 
 mozilla::ipc::IPCResult VideoBridgeParent::RecvGetTextureFactoryIdentifier(
@@ -428,7 +429,7 @@ bool VideoBridgeParent::DeallocShmem(ipc::Shmem& aShmem) {
 }
 
 bool VideoBridgeParent::IsSameProcess() const {
-  return OtherPid() == base::GetCurrentProcId();
+  return OtherChildID() == XRE_GetChildID();
 }
 
 void VideoBridgeParent::NotifyNotUsed(PTextureParent* aTexture,

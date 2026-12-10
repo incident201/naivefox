@@ -15,7 +15,6 @@
 #include "Navigator.h"
 #include "WindowDestroyedEvent.h"
 #include "WindowNamedPropertiesHandler.h"
-#include "mozilla/AntiTrackingOpenerHeuristics.h"
 #include "mozilla/IntegerPrintfMacros.h"
 #include "mozilla/Result.h"
 #include "mozilla/dom/AutoPrintEventDispatcher.h"
@@ -4666,6 +4665,10 @@ bool nsGlobalWindowOuter::CanMoveResizeWindows(CallerType aCallerType,
       return false;
     }
 
+    if (mBrowsingContext->GetIsMiniWindow()) {
+      return false;
+    }
+
     if (mBrowsingContext->GetIsDocumentPiP()) {
       // https://wicg.github.io/document-picture-in-picture/#positioning
       if (aIsMove) {
@@ -7020,10 +7023,6 @@ nsresult nsGlobalWindowOuter::OpenInternal(
   NS_ENSURE_SUCCESS(rv, rv);
 
   // success!
-
-  if (!aCalledNoScript && !windowExists && uri && !forceNoOpener) {
-    MaybeAllowStorageForOpenedWindow(this, uri);
-  }
 
   if (domReturn && aDoJSFixups) {
     nsPIDOMWindowOuter* outer = domReturn->GetDOMWindow();

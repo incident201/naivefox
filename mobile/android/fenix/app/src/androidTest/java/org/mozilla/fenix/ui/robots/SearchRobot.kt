@@ -2,15 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-@file:Suppress("TooManyFunctions")
-
 package org.mozilla.fenix.ui.robots
 
 import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertAny
 import androidx.compose.ui.test.assertCountEquals
@@ -48,7 +45,7 @@ import mozilla.components.compose.browser.toolbar.concept.BrowserToolbarTestTags
 import mozilla.components.compose.browser.toolbar.concept.BrowserToolbarTestTags.ADDRESSBAR_SEARCH_BOX
 import mozilla.components.compose.browser.toolbar.concept.BrowserToolbarTestTags.SEARCH_SELECTOR
 import mozilla.components.feature.qr.R as qrR
-import mozilla.components.support.ktx.util.URLStringUtils
+import mozilla.components.support.ktx.util.UrlStringUtils
 import org.junit.Assert.assertTrue
 import org.mozilla.fenix.R
 import org.mozilla.fenix.bookmarks.BookmarksTestTag.BOOKMARK_PLACEHOLDER
@@ -85,7 +82,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun verifyScanButton(isDisplayed: Boolean) {
         if (isDisplayed) {
             Log.i(TAG, "verifyScanButton: Waiting for $waitingTime until the scan QR button is exists")
@@ -152,7 +148,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
         Log.i(TAG, "closeVoiceSearchDialog: Clicked device back button")
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun verifyTheSuggestionsHeader(headerText: String) {
         Log.i(TAG, "verifyTheFirefoxSuggestHeader: Trying to verify the Firefox Suggest header is displayed.")
         this@SearchRobot.composeTestRule.waitUntilExactlyOneExists(hasText(headerText), waitingTime)
@@ -164,7 +159,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
      * Verifies that the sponsored suggestions are displayed. For regular search suggestions, use
      * [verifySearchSuggestionsAreDisplayed].
      */
-    @OptIn(ExperimentalTestApi::class)
     fun verifySponsoredSuggestionsResults(
         vararg searchSuggestions: String,
         searchTerm: String,
@@ -227,7 +221,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
      * Verifies that the regular search suggestions are displayed. For sponsored suggestions, use
      * [verifySponsoredSuggestionsResults].
      */
-    @OptIn(ExperimentalTestApi::class)
     fun verifySearchSuggestionsAreDisplayed(vararg searchSuggestions: String) {
         composeTestRule.waitForIdle()
         for (searchSuggestion in searchSuggestions) {
@@ -249,7 +242,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun verifyBookmarkSearchSuggestionsAreDisplayed(vararg searchSuggestions: String) {
         composeTestRule.waitForIdle()
         for (searchSuggestion in searchSuggestions) {
@@ -308,7 +300,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun verifySearchSuggestionsCount(numberOfSuggestions: Int, searchTerm: String) {
         for (i in 1..RETRY_COUNT) {
             Log.i(TAG, "verifySearchSuggestionsCount: Started try #$i")
@@ -432,7 +423,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
         Log.i(TAG, "verifySearchSelectorButton: Verified that the search selector button is displayed")
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun clickSearchSelectorButton() {
         Log.i(TAG, "clickSearchSelectorButton: Waiting for $waitingTime until the search selector button exists")
         composeTestRule.waitUntilAtLeastOneExists(hasTestTag(SEARCH_SELECTOR), waitingTime)
@@ -468,7 +458,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
         Log.i(TAG, "verifyBookmarkSearchBarPlaceholder: Verification successful")
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun verifySearchShortcutList(vararg searchEngineNames: String, isSearchEngineDisplayed: Boolean) {
         for (searchEngineName in searchEngineNames) {
             if (isSearchEngineDisplayed) {
@@ -498,7 +487,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun selectTemporarySearchMethod(searchEngineName: String) {
         Log.i(TAG, "verifySearchShortcutList: Waiting for $waitingTime until search shortcut: $searchEngineName exists")
         composeTestRule.waitUntilAtLeastOneExists(hasContentDescription(searchEngineName), waitingTime)
@@ -602,7 +590,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
         Log.i(TAG, "typeBookmarkSearch: Compose is now idle")
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun clickClearButton() {
         Log.i(TAG, "openSearch: Waiting for $waitingTime until the clear toolbar button exists")
         composeTestRule.waitUntilAtLeastOneExists(
@@ -624,7 +611,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
         Log.i(TAG, "tapOutsideToDismissSearchBar: Clicked outside the search bar")
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun longClickToolbar() {
         Log.i(TAG, "longClickToolbar: Trying to perform \"Close soft keyboard\" action")
         closeSoftKeyboard()
@@ -652,7 +638,7 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
                 mDevice.findObject(UiSelector().textContains("Paste")).waitForExists(waitingTime)
                 Log.i(TAG, "clickPasteText: Waited for $waitingTime ms for the \"Paste\" option to exist")
                 Log.i(TAG, "clickPasteText: Trying to click the \"Paste\" button")
-                mDevice.findObject(By.textContains("Paste")).click()
+                mDevice.findObject(textContains("Paste")).click()
                 Log.i(TAG, "clickPasteText: Clicked the \"Paste\" button")
 
                 break
@@ -689,7 +675,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
         )
     }
 
-    @OptIn(ExperimentalTestApi::class)
     fun verifyTypedToolbarText(expectedText: String, exists: Boolean) {
         Log.i(TAG, "verifyTypedToolbarText: Waiting for $waitingTime until the edited URL exists")
         composeTestRule.waitUntilAtLeastOneExists(
@@ -701,7 +686,7 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
         val normalizedExpectedText =
             normalizeWhitespace(expectedText).let {
                 when (settings.showAddressBarInFocusMode) {
-                    true -> URLStringUtils.toDisplayUrl(it).toString()
+                    true -> UrlStringUtils.toDisplayUrl(it).toString()
                     else -> it
                 }
             }
@@ -845,7 +830,6 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
             return BrowserRobot.Transition(composeTestRule)
         }
 
-        @OptIn(ExperimentalTestApi::class)
         fun clickSearchEngineSettings(
             interact: SettingsSubMenuSearchRobot.() -> Unit
         ): SettingsSubMenuSearchRobot.Transition {

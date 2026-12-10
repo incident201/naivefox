@@ -3,7 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 # Adding a new metric? We have docs for that!
-# https://firefox-source-docs.mozilla.org/toolkit/components/glean/user/new_definitions_file.html
+# https://source.firefox.dev/docs/toolkit/components/glean/user/new_definitions_file.html
 
 ---
 $schema: moz://mozilla.org/schemas/glean/metrics/2-0-0
@@ -49,6 +49,28 @@ privacy.ui.fpp.click:
       value:
         description: The value of the clicked menu item of the menulist.
         type: string
+
+privacy.ui.etp:
+  tracker_count_toggled:
+    type: event
+    description: >
+      Recorded when the user toggles the "Show trackers blocked in address bar"
+      option in the Privacy & Security settings. Toggles made through the Trust
+      Panel are recorded in trustpanel.tracker_count_toggled instead.
+    bugs:
+      - https://bugzil.la/2096486
+    data_reviews:
+      - https://bugzil.la/2096486
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - seceng-telemetry@mozilla.com
+    expires: never
+    extra_keys:
+      enabled:
+        description: >
+          Whether the tracker count was enabled by this toggle.
+        type: boolean
 
 network.proxy.settings:
   proxy_type_preference:

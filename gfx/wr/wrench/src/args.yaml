@@ -42,6 +42,9 @@ args:
   - software:
       long: software
       help: Enable software rendering
+  - sw_compositor:
+      long: sw-compositor
+      help: Composite picture cache tiles with the software compositor (requires --software)
   - size:
       short: s
       long: size
@@ -94,7 +97,7 @@ subcommands:
           - surface:
               short: s
               long: surface
-              help: 'What rendered surface to save as PNG, one of: screen, gpu-cache'
+              help: 'What rendered surface to save as PNG, one of: screen'
               takes_value: true
           - INPUT:
               help: The input YAML file

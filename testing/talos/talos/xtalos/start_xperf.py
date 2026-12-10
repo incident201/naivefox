@@ -3,9 +3,9 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
-import os
 import subprocess
 import sys
+from pathlib import Path
 
 import xtalos
 
@@ -29,7 +29,7 @@ def start(
         "-BufferSize",
         "1024",
         "-f",
-        "%s.kernel" % etl_filename,
+        f"{etl_filename}.kernel",
         "-start",
         "talos_ses",
         "-on",
@@ -39,15 +39,15 @@ def start(
         "-BufferSize",
         "1024",
         "-f",
-        "%s.user" % etl_filename,
+        f"{etl_filename}.user",
     ]
     if debug:
-        print("executing '%s'" % subprocess.list2cmdline(xperf_cmd))
+        print(f"executing '{subprocess.list2cmdline(xperf_cmd)}'")
     subprocess.call(xperf_cmd)
 
 
 def start_from_config(config_file=None, debug=False, **kwargs):
-    """start from a YAML config file"""
+    """start from a JSON config file"""
 
     # required options and associated error messages
     required = {
@@ -62,7 +62,7 @@ def start_from_config(config_file=None, debug=False, **kwargs):
             kwargs[key] = None
 
     if config_file:
-        # override options from YAML config file
+        # override options from JSON config file
         kwargs = xtalos.options_from_config(kwargs, config_file)
 
     # ensure the required options are given
@@ -71,9 +71,9 @@ def start_from_config(config_file=None, debug=False, **kwargs):
             raise xtalos.XTalosError(msg)
 
     # ensure path to xperf actually exists
-    if not os.path.exists(kwargs["xperf_path"]):
+    if not Path(kwargs["xperf_path"]).exists():
         raise xtalos.XTalosError(
-            "ERROR: xperf_path '%s' does not exist" % kwargs["xperf_path"]
+            f"ERROR: xperf_path '{kwargs['xperf_path']}' does not exist"
         )
 
     # make calling arguments

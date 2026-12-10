@@ -12,7 +12,33 @@ with Files("compare-locales/mach_commands.py"):
     BUG_COMPONENT = ("Localization Infrastructure and Tools", "compare-locales")
 
 with Files("lint/**"):
-    BUG_COMPONENT = ("Developer Infrastructure", "Lint and Formatting")
+    BUG_COMPONENT = (
+        "Developer Infrastructure",
+        "Linting and Formatting: General Harness",
+    )
+
+with Files(
+    "lint/eslint*",
+    "lint/extra-js-modules*",
+    "lint/node-licences*",
+    "lint/node-package-names",
+    "lint/pnpm-audit*",
+    "lint/typescript",
+    "ts/**",
+):
+    BUG_COMPONENT = ("Developer Infrastructure", "Linting and Formatting: JavaScript")
+
+with Files("lint/stylelint*"):
+    BUG_COMPONENT = ("Developer Infrastructure", "Linting and Formatting: CSS")
+
+with Files("lint/clang*", "lint/cpp*", "lint/header_guards*"):
+    BUG_COMPONENT = ("Developer Infrastructure", "Linting and Formatting: C/C++")
+
+with Files("lint/cargo*", "lint/clippy*", "lint/rust*"):
+    BUG_COMPONENT = ("Developer Infrastructure", "Linting and Formatting: Rust")
+
+with Files("lint/python*"):
+    BUG_COMPONENT = ("Developer Infrastructure", "Linting and Formatting: Python")
 
 with Files("moztreedocs/**"):
     BUG_COMPONENT = ("Developer Infrastructure", "Source Documentation")
@@ -39,9 +65,6 @@ with Files("tryselect/**"):
 with Files("tryselect/selectors/release.py"):
     BUG_COMPONENT = ("Release Engineering", "General")
 
-with Files("ts/**"):
-    BUG_COMPONENT = ("Developer Infrastructure", "Lint and Formatting")
-
 with Files("update-packaging/**"):
     BUG_COMPONENT = ("Release Engineering", "General")
 
@@ -64,6 +87,33 @@ SPHINX_TREES["code-coverage"] = "code-coverage/docs"
 SPHINX_TREES["profiler"] = "profiler/docs"
 
 SPHINX_TREES["update-verify"] = "update-verify/docs"
+
+with Files("lint/**"):
+    SCHEDULES.exclusive = []
+
+with Files(
+    "lint/eslint/__init__.py",
+    "lint/eslint/eslint-plugin-mozilla/package-lock.json",
+    "lint/eslint/eslint-plugin-mozilla/package.json",
+    "lint/eslint/eslint-plugin-spidermonkey-js/package.json",
+    "lint/eslint/setup_helper.py",
+):
+    SCHEDULES.exclusive = ["docs"]
+
+with Files(
+    "@types/**",
+    "ts/**",
+):
+    SCHEDULES.exclusive = []
+
+with Files(
+    "clang-tidy/**",
+    "coverity/**",
+):
+    SCHEDULES.exclusive = []
+
+with Files("tryselect/**"):
+    SCHEDULES.exclusive = []
 
 with Files("tryselect/docs/**"):
     SCHEDULES.exclusive = ["docs"]

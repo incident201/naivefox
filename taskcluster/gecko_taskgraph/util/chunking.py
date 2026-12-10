@@ -24,8 +24,11 @@ from taskgraph.util.yaml import load_yaml
 from gecko_taskgraph import TEST_CONFIGS
 from gecko_taskgraph.util.bugbug import (
     CT_LOW,
+    SUPPORTED_PROJECTS,
     BugbugTimeoutException,
     get_confidence_threshold,
+    is_try_auto,
+    push_rev,
     push_schedules,
 )
 
@@ -385,6 +388,34 @@ def chunk_manifests(suite, platform, chunks, manifests):
     return chunked
 
 
+# Exclude suites that don't support --tag to prevent manifests from
+# being optimized out, which would result in no jobs being triggered.
+# Note there's a similar list in desktop_unittest.py in
+# DesktopUnittest's _query_abs_base_cmd method. The lists should be
+# kept in sync.
+SUITES_WITHOUT_TAG = {
+    "crashtest",
+    "crashtest-qr",
+    "jsreftest",
+    "reftest",
+    "reftest-qr",
+}
+
+
+def get_active_tests(suite, tests, mozinfo):
+    """Return the tests among `tests` that aren't skipped (by their manifest
+    annotations or the test tags) in the configuration described by `mozinfo`,
+    a dict returned by `guess_mozinfo_from_task`."""
+    filters = []
+    mozinfo_tags = json.loads(mozinfo.get("tag", "[]"))
+    if suite not in SUITES_WITHOUT_TAG and mozinfo_tags:
+        filters.extend([tags([x]) for x in mozinfo_tags])
+
+    m = TestManifest()
+    m.tests = tests
+    return m.active_tests(disabled=False, exists=False, filters=filters, **mozinfo)
+
+
 class BaseManifestLoader(metaclass=ABCMeta):
     def __init__(self, params):
         self.params = params
@@ -495,33 +526,12 @@ class DefaultLoader(BaseManifestLoader):
                 "other_dirs": {},
             }
 
-        filters = []
-        SUITES_WITHOUT_TAG = {
-            "crashtest",
-            "crashtest-qr",
-            "jsreftest",
-            "reftest",
-            "reftest-qr",
-        }
-
-        # Exclude suites that don't support --tag to prevent manifests from
-        # being optimized out, which would result in no jobs being triggered.
         # No need to check suites like gtest, as all suites in compiled.yml
         # have test-manifest-loader set to null, meaning this function is never
         # called.
-        # Note there's a similar list in desktop_unittest.py in
-        # DesktopUnittest's _query_abs_base_cmd method. The lists should be
-        # kept in sync.
         assert suite not in ["gtest", "cppunittest", "jittest"]
 
-        if suite not in SUITES_WITHOUT_TAG and mozinfo_tags:
-            filters.extend([tags([x]) for x in mozinfo_tags])
-
-        m = TestManifest()
-        m.tests = self.get_tests(suite)
-        active_tests = m.active_tests(
-            disabled=False, exists=False, filters=filters, **mozinfo
-        )
+        active_tests = get_active_tests(suite, self.get_tests(suite), mozinfo)
 
         active_manifests = {chunk_by_runtime.get_manifest(t) for t in active_tests}
 
@@ -547,13 +557,23 @@ class BugbugLoader(DefaultLoader):
     def get_manifests(self, suite, mozinfo):
         manifests = super().get_manifests(suite, mozinfo)
 
-        # Don't prune any manifests if we're on a backstop push or there was a timeout.
-        if self.params["backstop"] or self.timedout:
+        # Don't prune any manifests if we're on a backstop push, bugbug doesn't
+        # support the project or there was a timeout.
+        if (
+            self.params["backstop"]
+            or self.params["project"] not in SUPPORTED_PROJECTS
+            or self.timedout
+        ):
             return manifests
 
         try:
-            data = push_schedules(self.params["project"], self.params["head_rev"])
-        except (BugbugTimeoutException, RetryError):
+            data = push_schedules(self.params["project"], push_rev(self.params))
+        except (BugbugTimeoutException, RetryError) as e:
+            if is_try_auto(self.params):
+                raise BugbugTimeoutException(
+                    "`mach try auto` requires bugbug, which failed to select the "
+                    "tests to run. Try again later, or use another selector."
+                ) from e
             traceback.print_exc()
             logger.warning("Timed out waiting for bugbug, loading all test manifests.")
             self.timedout = True

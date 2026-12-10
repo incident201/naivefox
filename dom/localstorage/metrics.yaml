@@ -3,7 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 # Adding a new metric? We have docs for that!
-# https://firefox-source-docs.mozilla.org/toolkit/components/glean/user/new_definitions_file.html
+# https://source.firefox.dev/docs/toolkit/components/glean/user/new_definitions_file.html
 
 ---
 $schema: moz://mozilla.org/schemas/glean/metrics/2-0-0
@@ -66,6 +66,24 @@ localstorage.request:
       - storage-telemetry@mozilla.com
     expires: never
 localstorage.database:
+  final_flush_data_loss:
+    type: counter
+    description: >
+      Counts final LocalStorage flushes that abandon pending writes because
+      acquiring a quota write lease or committing the pending changes failed
+      while the connection was closing.
+      Each increment represents one abandoned batch, not the number of keys
+      or bytes lost. Retryable failures while the connection remains open
+      are not counted.
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2068220
+    data_reviews:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2068220
+    data_sensitivity:
+      - technical
+    notification_emails:
+      - storage-telemetry@mozilla.com
+    expires: 167
   new_object_setup_time:
     type: timing_distribution
     time_unit: microsecond

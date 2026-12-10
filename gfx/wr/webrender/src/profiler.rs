@@ -19,7 +19,7 @@
 //! - A '|' token to start a new column.
 //! - A '_' token to start a new row.
 
-use api::{ColorF, ColorU, RenderCommandInfo};
+use api::{ColorF, ColorU, RenderCommandInfo, RenderReasons};
 #[cfg(feature = "debugger")]
 use api::debugger::{ProfileCounterUpdate, ProfileCounterId};
 use glyph_rasterizer::profiler::GlyphRasterizeProfiler;
@@ -92,14 +92,14 @@ static PROFILER_PRESETS: &'static[(&'static str, &'static str)] = &[
 
     // Misc:
 
-    (&"GPU Memory", &"External image mem, Atlas textures mem, Standalone textures mem, Picture tiles mem, Render targets mem, Depth targets mem, Atlas items mem, GPU cache mem, GPU buffer mem, GPU total mem"),
+    (&"GPU Memory", &"External image mem, Atlas textures mem, Standalone textures mem, Picture tiles mem, Render targets mem, Depth targets mem, Atlas items mem, GPU buffer mem, GPU total mem"),
     (&"CPU Memory", &"Image templates, Image templates mem, Font templates,Font templates mem, DisplayList mem"),
     (&"Memory", &"$CPU,CPU Memory, ,$GPU,GPU Memory"),
     (&"Interners", "Intern insertions,Intern removals,Off-grid coords, ,Interned primitives,Interned clips,Interned pictures,Interned text runs,Interned normal borders,Interned image borders,Interned images,Interned YUV images,Interned line decorations,Interned linear gradients,Interned radial gradients,Interned conic gradients,Interned filter data,Interned backdrop renders, Interned backdrop captures,Interned box-shadows,Interned paths"),
     // Gpu sampler queries (need the pref gfx.webrender.debug.gpu-sampler-queries).
     (&"GPU samplers", &"Alpha targets samplers,Transparent pass samplers,Opaque pass samplers,Total samplers"),
 
-    (&"Render reasons", &"Reason scene, Reason animated property, Reason resource update, Reason async image, Reason clear resources, Reason APZ, Reason resize, Reason widget, Reason cache flush, Reason snapshot, Reason resource hook, Reason config change, Reason content sync, Reason flush, On vsync, Reason testing, Reason other"),
+    (&"Render reasons", &"Reason scene, Reason animated property, Reason resource update, Reason async image, Reason clear resources, Reason APZ, Reason resize, Reason widget, Reason cache flush, Reason snapshot, Reason resource hook, Reason config change, Reason content sync, Reason flush, On vsync, Reason testing, Reason other, Reason skipped composite, Reason start observing vsync, Reason async image composite until"),
 
     (&"Slow frame breakdown", &"Total slow frames CPU, Total slow frames GPU, Slow: frame build, Slow: upload, Slow: render, Slow: draw calls, Slow: targets, Slow: blobs, Slow: after scene, Slow scroll frames"),
 
@@ -166,94 +166,100 @@ pub const VERTICES: usize = 34;
 pub const PRIMITIVES: usize = 35;
 pub const VISIBLE_PRIMITIVES: usize = 36;
 
-pub const USED_TARGETS: usize = 37;
-pub const CREATED_TARGETS: usize = 38;
-pub const PICTURE_CACHE_SLICES: usize = 39;
+pub const PICTURE_CACHE_SLICES: usize = 37;
 
-pub const COLOR_PASSES: usize = 40;
-pub const ALPHA_PASSES: usize = 41;
-pub const PICTURE_TILES: usize = 42;
-pub const RENDERED_PICTURE_TILES: usize = 43;
+pub const COLOR_PASSES: usize = 38;
+pub const ALPHA_PASSES: usize = 39;
+pub const PICTURE_TILES: usize = 40;
+pub const RENDERED_PICTURE_TILES: usize = 41;
 
-pub const FONT_TEMPLATES: usize = 44;
-pub const FONT_TEMPLATES_MEM: usize = 45;
-pub const IMAGE_TEMPLATES: usize = 46;
-pub const IMAGE_TEMPLATES_MEM: usize = 47;
+pub const FONT_TEMPLATES: usize = 42;
+pub const FONT_TEMPLATES_MEM: usize = 43;
+pub const IMAGE_TEMPLATES: usize = 44;
+pub const IMAGE_TEMPLATES_MEM: usize = 45;
 
 // Atlas items represents the area occupied by items in the cache textures.
 // The actual texture memory allocated is ATLAS_TEXTURES_MEM.
-pub const ATLAS_ITEMS_MEM: usize = 48;
-pub const ATLAS_A8_PIXELS: usize = 49;
-pub const ATLAS_A8_TEXTURES: usize = 50;
-pub const ATLAS_A16_PIXELS: usize = 51;
-pub const ATLAS_A16_TEXTURES: usize = 52;
-pub const ATLAS_RGBA8_LINEAR_PIXELS: usize = 53;
-pub const ATLAS_RGBA8_LINEAR_TEXTURES: usize = 54;
-pub const ATLAS_RGBA8_NEAREST_PIXELS: usize = 55;
-pub const ATLAS_RGBA8_NEAREST_TEXTURES: usize = 56;
-pub const ATLAS_RGBA8_GLYPHS_PIXELS: usize = 57;
-pub const ATLAS_RGBA8_GLYPHS_TEXTURES: usize = 58;
-pub const ATLAS_A8_GLYPHS_PIXELS: usize = 59;
-pub const ATLAS_A8_GLYPHS_TEXTURES: usize = 60;
-pub const ATLAS_COLOR8_LINEAR_PRESSURE: usize = 61;
-pub const ATLAS_COLOR8_NEAREST_PRESSURE: usize = 62;
-pub const ATLAS_COLOR8_GLYPHS_PRESSURE: usize = 63;
-pub const ATLAS_ALPHA8_PRESSURE: usize = 64;
-pub const ATLAS_ALPHA8_GLYPHS_PRESSURE: usize = 65;
-pub const ATLAS_ALPHA16_PRESSURE: usize = 66;
-pub const ATLAS_STANDALONE_PRESSURE: usize = 67;
+pub const ATLAS_ITEMS_MEM: usize = 46;
+pub const ATLAS_A8_PIXELS: usize = 47;
+pub const ATLAS_A8_TEXTURES: usize = 48;
+pub const ATLAS_A16_PIXELS: usize = 49;
+pub const ATLAS_A16_TEXTURES: usize = 50;
+pub const ATLAS_RGBA8_LINEAR_PIXELS: usize = 51;
+pub const ATLAS_RGBA8_LINEAR_TEXTURES: usize = 52;
+pub const ATLAS_RGBA8_NEAREST_PIXELS: usize = 53;
+pub const ATLAS_RGBA8_NEAREST_TEXTURES: usize = 54;
+pub const ATLAS_RGBA8_GLYPHS_PIXELS: usize = 55;
+pub const ATLAS_RGBA8_GLYPHS_TEXTURES: usize = 56;
+pub const ATLAS_A8_GLYPHS_PIXELS: usize = 57;
+pub const ATLAS_A8_GLYPHS_TEXTURES: usize = 58;
+pub const ATLAS_COLOR8_LINEAR_PRESSURE: usize = 59;
+pub const ATLAS_COLOR8_NEAREST_PRESSURE: usize = 60;
+pub const ATLAS_COLOR8_GLYPHS_PRESSURE: usize = 61;
+pub const ATLAS_ALPHA8_PRESSURE: usize = 62;
+pub const ATLAS_ALPHA8_GLYPHS_PRESSURE: usize = 63;
+pub const ATLAS_ALPHA16_PRESSURE: usize = 64;
+pub const ATLAS_STANDALONE_PRESSURE: usize = 65;
 
-pub const TEXTURE_CACHE_EVICTION_COUNT: usize = 68;
-pub const TEXTURE_CACHE_YOUNGEST_EVICTION: usize = 69;
-pub const EXTERNAL_IMAGE_BYTES: usize = 70;
-pub const ATLAS_TEXTURES_MEM: usize = 71;
-pub const STANDALONE_TEXTURES_MEM: usize = 72;
-pub const PICTURE_TILES_MEM: usize = 73;
-pub const RENDER_TARGET_MEM: usize = 74;
+pub const TEXTURE_CACHE_EVICTION_COUNT: usize = 66;
+pub const TEXTURE_CACHE_YOUNGEST_EVICTION: usize = 67;
+pub const EXTERNAL_IMAGE_BYTES: usize = 68;
+pub const ATLAS_TEXTURES_MEM: usize = 69;
+pub const STANDALONE_TEXTURES_MEM: usize = 70;
+pub const PICTURE_TILES_MEM: usize = 71;
+pub const RENDER_TARGET_MEM: usize = 72;
 
-pub const ALPHA_TARGETS_SAMPLERS: usize = 75;
-pub const TRANSPARENT_PASS_SAMPLERS: usize = 76;
-pub const OPAQUE_PASS_SAMPLERS: usize = 77;
-pub const TOTAL_SAMPLERS: usize = 78;
+pub const ALPHA_TARGETS_SAMPLERS: usize = 73;
+pub const TRANSPARENT_PASS_SAMPLERS: usize = 74;
+pub const OPAQUE_PASS_SAMPLERS: usize = 75;
+pub const TOTAL_SAMPLERS: usize = 76;
 
-pub const INTERNED_PRIMITIVES: usize = 79;
-pub const INTERNED_CLIPS: usize = 80;
-pub const INTERNED_TEXT_RUNS: usize = 81;
-pub const INTERNED_NORMAL_BORDERS: usize = 82;
-pub const INTERNED_IMAGE_BORDERS: usize = 83;
-pub const INTERNED_IMAGES: usize = 84;
-pub const INTERNED_YUV_IMAGES: usize = 85;
-pub const INTERNED_LINE_DECORATIONS: usize = 86;
-pub const INTERNED_LINEAR_GRADIENTS: usize = 87;
-pub const INTERNED_RADIAL_GRADIENTS: usize = 88;
-pub const INTERNED_CONIC_GRADIENTS: usize = 89;
-pub const INTERNED_PICTURES: usize = 90;
-pub const INTERNED_FILTER_DATA: usize = 91;
-pub const INTERNED_BACKDROP_CAPTURES: usize = 92;
-pub const INTERNED_BACKDROP_RENDERS: usize = 93;
-pub const INTERNED_BOX_SHADOWS: usize = 94;
-pub const DEPTH_TARGETS_MEM: usize = 95;
+pub const INTERNED_PRIMITIVES: usize = 77;
+pub const INTERNED_CLIPS: usize = 78;
+pub const INTERNED_TEXT_RUNS: usize = 79;
+pub const INTERNED_NORMAL_BORDERS: usize = 80;
+pub const INTERNED_IMAGE_BORDERS: usize = 81;
+pub const INTERNED_IMAGES: usize = 82;
+pub const INTERNED_YUV_IMAGES: usize = 83;
+pub const INTERNED_LINE_DECORATIONS: usize = 84;
+pub const INTERNED_LINEAR_GRADIENTS: usize = 85;
+pub const INTERNED_RADIAL_GRADIENTS: usize = 86;
+pub const INTERNED_CONIC_GRADIENTS: usize = 87;
+pub const INTERNED_PICTURES: usize = 88;
+pub const INTERNED_FILTER_DATA: usize = 89;
+pub const INTERNED_BACKDROP_CAPTURES: usize = 90;
+pub const INTERNED_BACKDROP_RENDERS: usize = 91;
+pub const INTERNED_BOX_SHADOWS: usize = 92;
+pub const DEPTH_TARGETS_MEM: usize = 93;
 
-pub const SHADER_BUILD_TIME: usize = 96;
+pub const SHADER_BUILD_TIME: usize = 94;
 
-pub const RENDER_REASON_FIRST: usize = 97;
-pub const RENDER_REASON_SCENE: usize = 98;
-pub const RENDER_REASON_ANIMATED_PROPERTY: usize = 99;
-pub const RENDER_REASON_RESOURCE_UPDATE: usize = 100;
-pub const RENDER_REASON_ASYNC_IMAGE: usize = 101;
-pub const RENDER_REASON_CLEAR_RESOURCES: usize = 102;
-pub const RENDER_REASON_APZ: usize = 103;
-pub const RENDER_REASON_RESIZE: usize = 104;
-pub const RENDER_REASON_WIDGET: usize = 105;
-pub const RENDER_REASON_TEXTURE_CACHE_FLUSH: usize = 106;
-pub const RENDER_REASON_SNAPSHOT: usize = 107;
-pub const RENDER_REASON_POST_RESOURCE_UPDATE_HOOKS: usize = 108;
-pub const RENDER_REASON_CONFIG_CHANGE: usize = 109;
-pub const RENDER_REASON_CONTENT_SYNC: usize = 110;
-pub const RENDER_REASON_FLUSH: usize = 111;
-pub const RENDER_REASON_TESTING: usize = 112;
-pub const RENDER_REASON_OTHER: usize = 113;
-pub const RENDER_REASON_VSYNC: usize = 114;
+pub const RENDER_REASON_SCENE: usize = 95;
+pub const RENDER_REASON_ANIMATED_PROPERTY: usize = 96;
+pub const RENDER_REASON_RESOURCE_UPDATE: usize = 97;
+pub const RENDER_REASON_ASYNC_IMAGE: usize = 98;
+pub const RENDER_REASON_CLEAR_RESOURCES: usize = 99;
+pub const RENDER_REASON_APZ: usize = 100;
+pub const RENDER_REASON_RESIZE: usize = 101;
+pub const RENDER_REASON_WIDGET: usize = 102;
+pub const RENDER_REASON_TEXTURE_CACHE_FLUSH: usize = 103;
+pub const RENDER_REASON_SNAPSHOT: usize = 104;
+pub const RENDER_REASON_POST_RESOURCE_UPDATE_HOOKS: usize = 105;
+pub const RENDER_REASON_CONFIG_CHANGE: usize = 106;
+pub const RENDER_REASON_CONTENT_SYNC: usize = 107;
+pub const RENDER_REASON_FLUSH: usize = 108;
+pub const RENDER_REASON_TESTING: usize = 109;
+pub const RENDER_REASON_OTHER: usize = 110;
+pub const RENDER_REASON_VSYNC: usize = 111;
+pub const RENDER_REASON_SKIPPED_COMPOSITE: usize = 112;
+pub const RENDER_REASON_START_OBSERVING_VSYNC: usize = 113;
+pub const RENDER_REASON_ASYNC_IMAGE_COMPOSITE_UNTIL: usize = 114;
+
+const _: () = assert!(
+    RENDER_REASON_SCENE + RenderReasons::NUM_BITS as usize - 1 ==
+        RENDER_REASON_ASYNC_IMAGE_COMPOSITE_UNTIL
+);
+const _: () = assert!(RenderReasons::all().bits() == (1 << RenderReasons::NUM_BITS) - 1);
 
 pub const TEXTURES_CREATED: usize = 115;
 pub const TEXTURES_DELETED: usize = 116;
@@ -442,8 +448,6 @@ impl Profiler {
             int("Primitives", "", PRIMITIVES, expected(10..5000)),
             int("Visible primitives", "", VISIBLE_PRIMITIVES, expected(1..5000)),
 
-            int("Used targets", "", USED_TARGETS, expected(1..4)),
-            int("Created targets", "", CREATED_TARGETS, expected(0..3)),
             int("Picture cache slices", "", PICTURE_CACHE_SLICES, expected(0..5)),
 
             int("Color passes", "", COLOR_PASSES, expected(1..4)),
@@ -510,7 +514,6 @@ impl Profiler {
             float("Depth targets mem", "MB", DEPTH_TARGETS_MEM, Expected::none()),
             float("Shader build time", "ms", SHADER_BUILD_TIME, Expected::none()),
             // We use the expected range to highlight render reasons that are happening.
-            float("Reason First", "", RENDER_REASON_FIRST, expected(0.0..0.01)),
             float("Reason scene", "", RENDER_REASON_SCENE, expected(0.0..0.01)),
             float("Reason animated property", "", RENDER_REASON_ANIMATED_PROPERTY, expected(0.0..0.01)),
             float("Reason resource update", "", RENDER_REASON_RESOURCE_UPDATE, expected(0.0..0.01)),
@@ -528,6 +531,9 @@ impl Profiler {
             float("Reason testing", "", RENDER_REASON_TESTING, expected(0.0..0.01)),
             float("Reason other", "", RENDER_REASON_OTHER, expected(0.0..0.01)),
             float("On vsync", "", RENDER_REASON_VSYNC, expected(0.0..0.01)),
+            float("Reason skipped composite", "", RENDER_REASON_SKIPPED_COMPOSITE, expected(0.0..0.01)),
+            float("Reason start observing vsync", "", RENDER_REASON_START_OBSERVING_VSYNC, expected(0.0..0.01)),
+            float("Reason async image composite until", "", RENDER_REASON_ASYNC_IMAGE_COMPOSITE_UNTIL, expected(0.0..0.01)),
 
             int("Textures created", "", TEXTURES_CREATED, expected(0..5)),
             int("Textures deleted", "", TEXTURES_DELETED, Expected::none()),

@@ -51,6 +51,9 @@ perf arguments:
   --live-sites          Run tasks with live sites (if possible). You can also use the `live-sites` variant.
   --profile             Run tasks with profiling (if possible). You can also use the `profiling` variant.
   --single-run          Run tasks without a comparison
+  --worker-override-new-only WORKER_OVERRIDE
+                        Like --worker-override, but only for the new revision. The base revision runs on the default
+                        worker pool. The argument should be `<alias>=<worker-pool>`. Can be specified multiple times.
   -q QUERY, --query QUERY
                         Query to run in either the perf-category selector, or the fuzzy selector if --show-all/--full is
                         provided.
@@ -75,6 +78,13 @@ perf arguments:
                         runs.
   --tests [TESTS ...], -t [TESTS ...]
                         Select from all tasks that run these specific tests (e.g. amazon, or speedometer3).
+  --again               Re-run one of the last 10 perf selections without opening the selection interface. Use --index to
+                        pick which one, and --list to see them.
+  --index AGAIN_INDEX   Index of the selection to re-run with --again, where 0 is the most recent (default 0). Implies
+                        --again.
+  --edit                Adjust the categories (or the tasks, if no categories were selected) of the selection re-run
+                        with --again before pushing. Implies --again.
+  --list                List the last 10 perf selections that can be re-run with --again, and exit.
 
 push arguments:
   -m [MESSAGE], --message [MESSAGE]
@@ -96,7 +106,6 @@ preset arguments:
 task configuration arguments:
   --artifact            Force artifact builds where possible.
   --no-artifact         Disable artifact builds even if being used locally.
-  --browsertime         Use browsertime during Raptor tasks.
   --build-car           Force rebuild of custom-car toolchains instead of reusing mozilla-central artifacts.
   --disable-pgo         Don't run PGO builds
   --env ENV             Set an environment variable, of the form FOO=BAR. Can be passed in multiple times.
@@ -118,6 +127,14 @@ task configuration arguments:
   --allow-testfile-path
                         Opt in to pass a specific testfile path (ie not only a folder)
   --rebuild [1-20]      Rebuild all selected tasks the specified number of times.
+  --worker-override WORKER_OVERRIDES
+                        Override the worker pool used for a given taskgraph worker alias. The argument should be
+                        `<alias>=<worker-pool>`. Can be specified multiple times.
+  --worker-suffix WORKER_SUFFIXES
+                        Override the worker pool used for a given taskgraph worker alias, by appending a suffix to the
+                        work-pool. The argument should be `<alias>=<suffix>`. Can be specified multiple times.
+  --worker-type WORKER_TYPES
+                        Select tasks that only run on the specified worker.
 ```
 
 ## Workflow
@@ -237,6 +254,12 @@ To run all the tests that triggered a given alert, use `./mach try perf --alert 
 Using the `--tests` option, you can run all tasks that run a specific test. This is based on the test name that is used in the command that runs in the task. For Raptor, this is the test specified by `--test`. For Talos, it can either be a specific test in a suite like `tp5n` from `xperf`, or the suite `xperf` can be specified. For AWSY though, there are no specific tests that can be selected so the only option to select AWSY tests is to specify `AWSY` as the test.
 
 If it's used with `--alert <NUM>`, only the tasks that run the specific test will be run on try. If it's used with `--show-all` or `--full`, you will only see the tasks that run the specific test in the fuzzy interface. Finally, if it's used without either of those, then categories of the tests that were specified will be displayed in the fuzzy interface. For example, if `--tests amazon` is used, then categories like `amazon linux firefox` or `amazon desktop` will be displayed.
+
+## Re-running Previous Selections
+
+The last 10 selections pushed with `./mach try perf` are stored in `~/.mozbuild/try_perf_selection_history.json`. To push the most recent one again, use `./mach try perf --again`. This skips the selection interface, and reuses the tasks that were selected. Only the tasks and the categories they were selected through are stored, along with the defaults of those categories (e.g. their rebuild counts), which are applied again. No other options are stored, so any options (e.g. `--rebuild`, `--extra-args`, or `--comparator`) need to be passed again on the command line.
+
+Use `./mach try perf --list` to see the stored selections, and `--index <N>` to re-run a specific one, where `0` is the most recent. To adjust the selection before pushing, add `--edit`, which opens the previously selected categories in the selection interface so you can pick the ones to run again. If the selection wasn't made through categories (e.g. with `--show-all` or `--alert`), the previously selected tasks are shown instead.
 
 ## Presets
 

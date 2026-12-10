@@ -31,6 +31,8 @@ native nscolor(nscolor);
 interface nsIArray;
 interface nsICycleCollectorListener;
 interface nsIDragSession;
+interface nsIGtkIMContextEmulator;
+interface nsIGtkIMETester;
 interface nsIPreloadedStyleSheet;
 interface nsITransferable;
 interface nsIQueryContentEventResult;
@@ -456,6 +458,15 @@ interface nsIDOMWindowUtils : nsISupports {
                             [optional] in nsISynthesizedEventCallback aCallback);
 
   /**
+   * Attach/detach the emulator to/from the GtkIMContextProxy instances of the
+   * widget for testing our native IME handler.  They are available only on
+   * Linux and only in the main process since the tester is not built on the
+   * other platforms and the test target, mozilla::widget::IMContextWrapper,
+   * is available only in the main process on Linux. */
+  nsIGtkIMETester attachGtkIMEEmulator(in nsIGtkIMContextEmulator aEmulator);
+  void detachGtkIMEEmulator(in nsIGtkIMContextEmulator aEmulator);
+
+  /**
    * Suppress animations that are applied to a window by OS when
    * resizing, moving, changing size mode, ...
    */
@@ -536,7 +547,7 @@ interface nsIDOMWindowUtils : nsISupports {
   const long TOUCH_CANCEL  = 0x08;
 
   /**
-   * Phase states for sendNativeTouchPadPinch.
+   * Phase states for sendNativeTouchpadPinch.
    */
   const long PHASE_BEGIN = 0;
   const long PHASE_UPDATE = 1;
@@ -2221,7 +2232,7 @@ interface nsIDOMWindowUtils : nsISupports {
   // meaningful after the script in question tried to mutate something in a
   // scroll event callback until the next refresh driver tick happens.
   //
-  // See https://firefox-source-docs.mozilla.org/performance/scroll-linked_effects.html
+  // See https://source.firefox.dev/docs/performance/scroll-linked_effects.html
   // about scroll-linked effects.
   readonly attribute boolean hasScrollLinkedEffect;
 

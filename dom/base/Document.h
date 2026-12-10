@@ -125,6 +125,7 @@
 #else
 namespace mozilla {
 namespace dom {
+class AnonymousContentOptions;
 class BooleanOrImportNodeOptions;
 class ElementCreationOptionsOrString;
 }  // namespace dom
@@ -275,6 +276,7 @@ class NodeFilter;
 class NodeInfo;
 class NodeIterator;
 enum class OrientationType : uint8_t;
+struct ParseHTMLUnsafeOptions;
 enum class PopoverAttributeState : uint8_t;
 enum class SkipTransitionReason : uint8_t;
 enum class PrefersColorSchemeOverride : uint8_t;
@@ -367,7 +369,7 @@ class ResizeObserver;
 class ResizeObserverController;
 class PostMessageEvent;
 
-#define DEPRECATED_OPERATION(_op) e##_op,
+#define DEPRECATED_OPERATION(_op, ...) e##_op,
 enum class DeprecatedOperations : uint16_t {
 #include "nsDeprecatedOperationList.inc"
   eDeprecatedOperationCount
@@ -1460,7 +1462,8 @@ class Document : public nsINode,
    */
   nsresult GetSrcdocData(nsAString& aSrcdocData);
 
-  already_AddRefed<AnonymousContent> InsertAnonymousContent(ErrorResult&);
+  already_AddRefed<AnonymousContent> InsertAnonymousContent(
+      const AnonymousContentOptions& aOptions, ErrorResult&);
   void RemoveAnonymousContent(AnonymousContent&);
   nsTArray<RefPtr<AnonymousContent>>& GetAnonymousContents() {
     return mAnonymousContents;
@@ -4203,6 +4206,10 @@ class Document : public nsINode,
   void ClearClipboardCopyTriggered() { mClipboardCopyTriggered = false; }
   void SetClipboardCopyTriggered() { mClipboardCopyTriggered = true; }
 
+  bool IsRunningExecCommandByContent() const {
+    return mIsRunningExecCommandByContent;
+  }
+
   // This should be called when this document receives events which are likely
   // to be user interaction with the document, rather than the byproduct of
   // interaction with the browser (i.e. a keypress to scroll the view port,
@@ -4604,19 +4611,19 @@ class Document : public nsINode,
 
   nsINode* GetServoRestyleRoot() const { return mServoRestyleRoot; }
 
-  uint32_t GetServoRestyleRootDirtyBits() const {
+  NodeStyleFlags GetServoRestyleRootDirtyBits() const {
     MOZ_ASSERT(mServoRestyleRoot);
-    MOZ_ASSERT(mServoRestyleRootDirtyBits);
+    MOZ_ASSERT(mServoRestyleRootDirtyBits != NodeStyleFlags(0));
     return mServoRestyleRootDirtyBits;
   }
 
   void ClearServoRestyleRoot() {
     mServoRestyleRoot = nullptr;
-    mServoRestyleRootDirtyBits = 0;
+    mServoRestyleRootDirtyBits = NodeStyleFlags(0);
   }
 
-  inline void SetServoRestyleRoot(nsINode* aRoot, uint32_t aDirtyBits);
-  inline void SetServoRestyleRootDirtyBits(uint32_t aDirtyBits);
+  inline void SetServoRestyleRoot(nsINode* aRoot, NodeStyleFlags aDirtyBits);
+  inline void SetServoRestyleRootDirtyBits(NodeStyleFlags aDirtyBits);
 
   bool ShouldThrowOnDynamicMarkupInsertion() {
     return mThrowOnDynamicMarkupInsertionCounter;
@@ -6059,7 +6066,7 @@ class Document : public nsINode,
   // We also track which "descendant" bits (normal/animation-only/lazy-fc) the
   // root corresponds to.
   nsCOMPtr<nsINode> mServoRestyleRoot;
-  uint32_t mServoRestyleRootDirtyBits;
+  NodeStyleFlags mServoRestyleRootDirtyBits;
 
   // Used in conjunction with the create-an-element-for-the-token algorithm to
   // prevent custom element constructors from being able to use document.open(),
@@ -6233,7 +6240,7 @@ class Document : public nsINode,
 
   MOZ_CAN_RUN_SCRIPT static already_AddRefed<Document> ParseHTMLUnsafe(
       GlobalObject& aGlobal, const TrustedHTMLOrString& aHTML,
-      const SetHTMLUnsafeOptions& aOptions, nsIPrincipal* aSubjectPrincipal,
+      const ParseHTMLUnsafeOptions& aOptions, nsIPrincipal* aSubjectPrincipal,
       ErrorResult& aError);
 
   static already_AddRefed<Document> ParseHTML(GlobalObject& aGlobal,

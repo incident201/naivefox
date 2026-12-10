@@ -6,6 +6,7 @@ package org.mozilla.fenix.components.ipprotection
 
 import android.content.Context
 import androidx.lifecycle.ProcessLifecycleOwner
+import kotlinx.coroutines.Dispatchers
 import mozilla.components.ExperimentalAndroidComponentsApi
 import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.concept.engine.Engine
@@ -32,6 +33,7 @@ import org.mozilla.fenix.ipprotection.store.IPProtectionPreferencesMiddleware
 import org.mozilla.fenix.ipprotection.store.IPProtectionSnackbarMessages
 import org.mozilla.fenix.ipprotection.store.IPProtectionSnackbarMiddleware
 import org.mozilla.fenix.ipprotection.store.IPProtectionTelemetryMiddleware
+import org.mozilla.fenix.settings.ipprotection.IPProtectionMessagingBinding
 import org.mozilla.fenix.utils.Settings
 
 /**
@@ -69,7 +71,7 @@ class IPProtection(
                         messages = snackbarMessages,
                     ),
                     IPProtectionTelemetryMiddleware(),
-                    IPProtectionPreferencesMiddleware(ipProtectionRepository),
+                    IPProtectionPreferencesMiddleware(preferences = ipProtectionRepository),
                     IPProtectionLocationMiddleware(repository = DefaultIPProtectionLocationRepository(context)),
                     engineMiddleware,
                 )
@@ -106,14 +108,22 @@ class IPProtection(
         )
     }
 
+    /** Binds IP Protection state to Nimbus messages for the VPN settings surface */
+    val iPProtectionMessagingBinding by lazy {
+        IPProtectionMessagingBinding(
+            appStore = lazyAppStore.value,
+            iPProtectionStore = store,
+            mainDispatcher = Dispatchers.Main,
+        )
+    }
+
     private val accountObserver by lazy { IPProtectionAccountObserver(ipProtectionRepository) }
 
     private val engineMiddleware by lazy { IPProtectionEngineMiddleware() }
 
     private val snackbarMessages by lazy {
         IPProtectionSnackbarMessages(
-            connectionError = context.getString(R.string.ip_protection_connection_error_snackbar),
-            locationSelectionReset = context.getString(R.string.ip_protection_location_selection_reset_snackbar),
+            connectionError = context.getString(R.string.ip_protection_connection_error_snackbar)
         )
     }
 

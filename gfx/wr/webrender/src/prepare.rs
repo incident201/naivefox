@@ -96,6 +96,7 @@ pub fn prepare_picture(
     scratch: &mut PrimitiveScratchBuffer,
     tile_caches: &mut FastHashMap<SliceId, Box<TileCacheInstance>>,
     prim_instances: &mut Vec<PrimitiveInstance>,
+    prim_coverage_rect: Option<PictureRect>,
 ) -> Option<storage::Index<PictureScratch>> {
     // Only successfully-prepared pictures are cached here, so a cache hit is
     // always a valid scratch handle. Pictures that yielded no scratch are not
@@ -116,6 +117,7 @@ pub fn prepare_picture(
         data_stores,
         scratch,
         tile_caches,
+        prim_coverage_rect,
     ) else {
         return None;
     };
@@ -281,6 +283,8 @@ fn prepare_prim_for_render(
                 &frame_state.surfaces[pic_context.surface_index.0],
                 &dl_stores.clips,
                 dl_stores,
+                frame_context.spatial_tree,
+                frame_state.stroked_paths,
             );
 
             quad::prepare_quad(
@@ -345,6 +349,7 @@ fn prepare_prim_for_render(
             scratch,
             tile_caches,
             prim_instances,
+            Some(scratch.frame.draw(draw_index).clip_chain.pic_coverage_rect),
         ) else {
             return;
         };
@@ -403,6 +408,8 @@ fn prepare_prim_for_render(
         &frame_state.surfaces[pic_context.surface_index.0],
         &dl_stores.clips,
         dl_stores,
+        frame_context.spatial_tree,
+        frame_state.stroked_paths,
     );
 
     match &mut prim_instance.kind {
@@ -1278,6 +1285,11 @@ fn add_clip_mask_render_task(
         clip_node_range,
         clips,
         frame_context.dl_stores,
+        raster_spatial_node_index,
+        device_pixel_scale,
+        frame_context.spatial_tree,
+        frame_state.stroked_paths,
+        false,
     );
 
     quad::prepare_clip_range(

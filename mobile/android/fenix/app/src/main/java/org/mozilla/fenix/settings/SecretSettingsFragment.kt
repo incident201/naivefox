@@ -36,7 +36,6 @@ import org.mozilla.fenix.BuildConfig
 import org.mozilla.fenix.Config
 import org.mozilla.fenix.FeatureFlags
 import org.mozilla.fenix.R
-import org.mozilla.fenix.components.appstate.AppAction
 import org.mozilla.fenix.debugsettings.data.DefaultDebugSettingsRepository
 import org.mozilla.fenix.e2e.SystemInsetsPaddedFragment
 import org.mozilla.fenix.ext.components
@@ -213,11 +212,6 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
             onPreferenceChangeListener = SharedPreferenceUpdater()
         }
 
-        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_show_more_shortcuts).apply {
-            isChecked = settings.showMoreShortcuts
-            onPreferenceChangeListener = SharedPreferenceUpdater()
-        }
-
         requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_picture_in_picture_window).apply {
             isChecked = settings.enablePictureInPictureWindow
             onPreferenceChangeListener = SharedPreferenceUpdater()
@@ -226,22 +220,6 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
         requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_homepage_weather_widget).apply {
             isChecked = settings.enableHomepageWeatherWidget
             onPreferenceChangeListener = SharedPreferenceUpdater()
-        }
-
-        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_homepage_wrexham_widget).apply {
-            isChecked = settings.enableHomepageWrexhamWidget
-            onPreferenceChangeListener =
-                object : SharedPreferenceUpdater() {
-                    override fun onPreferenceChange(preference: Preference, newValue: Any?): Boolean {
-                        val handled = super.onPreferenceChange(preference, newValue)
-                        if (handled) {
-                            preference.context.components.appStore.dispatch(
-                                AppAction.SportsWidgetAction.FeatureEnabledChanged(isEnabled = newValue as Boolean)
-                            )
-                        }
-                        return handled
-                    }
-                }
         }
 
         requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_ads_client_for_stories).apply {
@@ -355,12 +333,6 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
             onPreferenceChangeListener = SharedPreferenceUpdater()
         }
 
-        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_shake_to_summarize).apply {
-            isVisible = Config.channel.isNightlyOrDebug
-            isChecked = settings.shakeToSummarizeFeatureFlagEnabled
-            onPreferenceChangeListener = SharedPreferenceUpdater()
-        }
-
         requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_listen_to_page).apply {
             isVisible = Config.channel.isNightlyOrDebug || Config.channel.isBeta
             isChecked = settings.listenToPageFeatureFlagEnabled
@@ -421,14 +393,14 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
             onPreferenceChangeListener = SharedPreferenceUpdater()
         }
 
-        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_uninstall_survey).apply {
-            isVisible = true
-            isChecked = context.components.settings.uninstallSurveyFeatureFlagEnabled
+        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_search_shortcut_suggestions).apply {
+            isChecked = settings.shouldShowShortcutSuggestions
             onPreferenceChangeListener = SharedPreferenceUpdater()
         }
 
-        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_oled_theme).apply {
-            isChecked = settings.enableOledTheme
+        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_uninstall_survey).apply {
+            isVisible = true
+            isChecked = context.components.settings.uninstallSurveyFeatureFlagEnabled
             onPreferenceChangeListener = SharedPreferenceUpdater()
         }
 
@@ -442,14 +414,8 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
             onPreferenceChangeListener = SharedPreferenceUpdater()
         }
 
-        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_open_links_in_youtube_feature_enabled).apply {
-            isVisible = Config.channel.isDebug
-            isChecked = settings.openLinksInYoutubeFeatureEnabled
-            onPreferenceChangeListener = SharedPreferenceUpdater()
-        }
-
-        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_homepage_customization).apply {
-            isChecked = settings.enableHomepageCustomization
+        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_open_links_in_video_sharing_feature_enabled).apply {
+            isChecked = settings.openLinksInVideoSharingFeatureEnabled
             onPreferenceChangeListener = SharedPreferenceUpdater()
         }
 
@@ -537,29 +503,13 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
             onPreferenceChangeListener = SharedPreferenceUpdater()
         }
 
-        // These two are mutually exclusive, which the Settings setters enforce, so they write through Settings
-        // rather than SharedPreferenceUpdater and refresh each other to reflect the setter's side effect.
-        val powerSavingModeAutoPreference =
-            requirePreference<SwitchPreferenceCompat>(R.string.pref_key_power_saving_mode_auto_enabled)
-        val powerSavingModeManualPreference =
-            requirePreference<SwitchPreferenceCompat>(R.string.pref_key_power_saving_mode_manually_enabled)
-
-        powerSavingModeAutoPreference.apply {
+        // Writes through Settings rather than SharedPreferenceUpdater so the setter can turn off the other Power
+        // Saving Mode preferences.
+        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_power_saving_mode_allowed).apply {
             isVisible = Config.channel.isNightlyOrDebug
-            isChecked = settings.powerSavingModeAutoEnabled
+            isChecked = settings.powerSavingModeAllowed
             onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, newValue ->
-                settings.powerSavingModeAutoEnabled = newValue as Boolean
-                powerSavingModeManualPreference.isChecked = settings.powerSavingModeManuallyEnabled
-                true
-            }
-        }
-
-        powerSavingModeManualPreference.apply {
-            isVisible = Config.channel.isNightlyOrDebug
-            isChecked = settings.powerSavingModeManuallyEnabled
-            onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, newValue ->
-                settings.powerSavingModeManuallyEnabled = newValue as Boolean
-                powerSavingModeAutoPreference.isChecked = settings.powerSavingModeAutoEnabled
+                settings.powerSavingModeAllowed = newValue as Boolean
                 true
             }
         }
@@ -645,6 +595,7 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
                         if (enabled) {
                             context.components.menuCustomizationRepository.warmUp()
                         }
+
                         return super.onPreferenceChange(preference, newValue)
                     }
                 }

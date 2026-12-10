@@ -4,8 +4,10 @@
 
 import { html } from "chrome://global/content/vendor/lit.all.mjs";
 import "chrome://browser/content/aiwindow/components/smartwindow-prompts.mjs";
+import "chrome://browser/content/aiwindow/components/smartwindow-digest-prompt.mjs";
 
 window.MozXULElement.insertFTLIfNeeded("browser/aiWindow.ftl");
+window.MozXULElement.insertFTLIfNeeded("preview/aiWindow.ftl");
 
 // The digest pill borrows smartwindow-prompts' styles, so each story renders
 // it inside a prompts row.

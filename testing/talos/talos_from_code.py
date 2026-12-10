@@ -15,6 +15,7 @@ import re
 import sys
 import urllib.parse
 from optparse import OptionParser
+from pathlib import Path
 
 
 def main():
@@ -43,31 +44,28 @@ def main():
         jsonFilename = download_file(options.talos_json_url)
     except Exception as e:
         print("ERROR: We tried to download the talos.json file but something failed.")
-        print("ERROR: %s" % str(e))
+        print(f"ERROR: {str(e)}")
         sys.exit(1)
 
     # 3) download the necessary files
-    print("INFO: talos.json URL: %s" % options.talos_json_url)
+    print(f"INFO: talos.json URL: {options.talos_json_url}")
     try:
         key = "talos.zip"
         entity = get_value(jsonFilename, key)
         if passesRestrictions(options.talos_json_url, entity["url"]):
             # the key is at the same time the filename e.g. talos.zip
-            print(
-                "INFO: Downloading %s as %s"
-                % (entity["url"], os.path.join(entity["path"], key))
-            )
+            print(f"INFO: Downloading {entity['url']} as {Path(entity['path'], key)}")
             download_file(entity["url"], entity["path"], key)
         else:
             print(
                 "ERROR: You have tried to download a file "
-                + "from: %s " % entity["url"]
+                + f"from: {entity['url']} "
                 + "which is a location different than http://talos-bundles.pvt.build.mozilla.org/"
             )
             print("ERROR: This is only allowed for the certain branches.")
             sys.exit(1)
     except Exception as e:
-        print("ERROR: %s" % str(e))
+        print(f"ERROR: {str(e)}")
         sys.exit(1)
 
 
@@ -102,8 +100,8 @@ def get_filename_from_url(url):
         return parsed.path.rsplit("/", 1)[-1]
     else:
         print(
-            "ERROR: We were trying to download a file from %s "
-            + "but the URL seems to be incorrect."
+            f"ERROR: We were trying to download a file from {url} "
+            "but the URL seems to be incorrect."
         )
         sys.exit(1)
 
@@ -114,15 +112,15 @@ def download_file(url, path="", saveAs=None):
     """
     req = urllib.request.Request(url)
     f = urllib.request.urlopen(req)
-    if path != "" and not os.path.isdir(path):
+    if path != "" and not Path(path).is_dir():
         try:
             os.makedirs(path)
-            print("INFO: directory %s created" % path)
+            print(f"INFO: directory {path} created")
         except Exception as e:
-            print("ERROR: %s" % str(e))
+            print(f"ERROR: {str(e)}")
             sys.exit(1)
     filename = saveAs if saveAs else get_filename_from_url(url)
-    local_file = open(os.path.join(path, filename), "wb")
+    local_file = open(Path(path, filename), "wb")
     local_file.write(f.read())
     local_file.close()
     return filename

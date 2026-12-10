@@ -2124,9 +2124,11 @@ already_AddRefed<nsIContentSecurityPolicy> LoadInfo::GetPreloadCsp() {
   if (cspInfo.isNothing()) {
     return nullptr;
   }
-  nsCOMPtr<nsIContentSecurityPolicy> preloadCSP =
-      CSPInfoToCSP(cspInfo.ref(), doc);
-  return preloadCSP.forget();
+  auto cspOrErr = CSPInfoToCSP(cspInfo.ref(), doc);
+  if (NS_WARN_IF(cspOrErr.isErr())) {
+    return nullptr;
+  }
+  return cspOrErr.unwrap();
 #endif
 }
 
@@ -2174,10 +2176,12 @@ already_AddRefed<nsIPolicyContainer> LoadInfo::GetPolicyContainer() {
   if (policyContainerArgs.isNothing()) {
     return nullptr;
   }
-  RefPtr<PolicyContainer> clientPolicyContainer;
-  PolicyContainer::FromArgs(policyContainerArgs.ref(), doc,
-                            getter_AddRefs(clientPolicyContainer));
-  return clientPolicyContainer.forget();
+  auto policyContainerOrErr =
+      PolicyContainer::FromArgs(policyContainerArgs.ref(), doc);
+  if (NS_WARN_IF(policyContainerOrErr.isErr())) {
+    return nullptr;
+  }
+  return policyContainerOrErr.unwrap();
 #endif
 }
 

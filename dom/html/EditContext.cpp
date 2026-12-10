@@ -150,7 +150,7 @@ void EditContext::Init(const EditContextInit& aInit, ErrorResult& aRv) {
   RefPtr<Document> document = window->GetDoc();
   MOZ_ASSERT(document);
   RefPtr<AnonymousContent> anonymousContent =
-      document->InsertAnonymousContent(aRv);
+      document->InsertAnonymousContent(AnonymousContentOptions{}, aRv);
   if (NS_WARN_IF(!anonymousContent)) {
     aRv.Throw(NS_ERROR_FAILURE);
     return;
@@ -903,7 +903,10 @@ void EditContext::FireCharacterBoundsUpdateIfNeeded(IsFromFocus aIsFromFocus) {
     if (!mWarnedAboutUpdateCharacterBoundsNotCalled) {
       nsContentUtils::ReportToConsole(
           nsIScriptError::warningFlag, "DOM"_ns, mText->OwnerDoc(),
-          PropertiesFile::DOM_PROPERTIES, "EditContextCharacterBoundsWarning");
+          FluentResourceFile::DOM,
+          "dom-edit-context-character-bounds-warning"_ns,
+          {{"url"_ns,
+            "https://developer.mozilla.org/docs/Web/API/EditContext/updateCharacterBounds"_ns}});
       mWarnedAboutUpdateCharacterBoundsNotCalled = true;
     }
   };

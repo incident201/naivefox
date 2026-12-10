@@ -36,6 +36,8 @@
 #include "mozilla/dom/BrowserParent.h"
 #include "mozilla/dom/ContentChild.h"
 #include "mozilla/dom/Document.h"
+#include "mozilla/dom/Element.h"
+#include "mozilla/dom/MouseEventBinding.h"
 #include "mozilla/dom/SimpleGestureEventBinding.h"
 #include "mozilla/dom/ViewTransition.h"
 #include "mozilla/gfx/2D.h"
@@ -1293,13 +1295,10 @@ void nsIWidget::MayStartSwipeForTouchInput(const MultiTouchInput& aInput,
         rejectSwipe();
         return;
       }
-      if (aResult.mSwipableDirectionsForTouch) {
-        mTouchSwipeState.Start(*aResult.mSwipableDirectionsForTouch,
-                               aInput.mTouches[0].mScreenPoint);
-      } else {
-        mTouchSwipeState.Wait(aResult.mInputBlockId,
-                              aInput.mTouches[0].mScreenPoint);
-      }
+      // APZ tells the swipable directions on the first MULTITOUCH_MOVE out of
+      // slop, so don't narrow them here.
+      mTouchSwipeState.Start(SideBits::eLeftRight,
+                             aInput.mTouches[0].mScreenPoint);
       return;
     case MultiTouchInput::MULTITOUCH_END:
     case MultiTouchInput::MULTITOUCH_CANCEL:
@@ -1349,17 +1348,15 @@ void nsIWidget::MayStartSwipeForTouchInput(const MultiTouchInput& aInput,
     return;
   }
 
-  if (!aResult.mSwipableDirectionsForTouch) {
+  if (aResult.mWaitForTouchSwipableDirections) {
     // We don't know whether this event can start a swipe, so we need
     // to queue up events and wait for a response from APZ.
     mTouchSwipeState.Wait(aResult.mInputBlockId,
                           *mTouchSwipeState.previousTouchPoint);
     auto info = TouchSwipeInfo{.input = aInput, .result = aResult};
-    // Set some value, otherwise we would arrive here again when picking this
-    // info up from the queue and consuming it. The value itself is not used
-    // for MULTITOUCH_MOVE, because the swipable directions APZ notifies are
-    // used instead.
-    info.result.mSwipableDirectionsForTouch = Some(SideBits::eNone);
+    // Set false, otherwise we would arrive here again when picking this info up
+    // from the queue and consuming it.
+    info.result.mWaitForTouchSwipableDirections = false;
     mTouchSwipeState.QueueInfo(std::move(info));
     return;
   }
@@ -1489,18 +1486,9 @@ void nsIWidget::ReceiveTouchSwipableDirections(uint64_t aInputBlockId,
                          *mTouchSwipeState.previousTouchPoint);
 
   for (auto& info : queue->queuedInfo) {
-    // A queued touchmove of the same block started another content response
-    // wait. Transfer the remaining inputs to the new queue instead of
-    // processing them. This happens when that touchmove reached APZ after APZ
-    // had sent the swipable directions that this function is now handling,
-    // but before they arrived here. Since APZ had no pending notification for
-    // this block at that point, that touchmove started a new wait while this
-    // widget was still waiting.
-    if (mTouchSwipeState.phase == TouchSwipeState::Phase::WaitingForAPZ) {
-      mTouchSwipeState.QueueInfo(std::move(info));
-      continue;
-    }
-
+    // APZ requests the swipable directions at most once per block, so the
+    // queued inputs can't start another wait.
+    MOZ_ASSERT(mTouchSwipeState.phase != TouchSwipeState::Phase::WaitingForAPZ);
     mTouchSwipeState.touchCounter.Update(info.input);
     HandleTouchInputForSwipe(info.input, info.result);
   }
@@ -1512,18 +1500,10 @@ bool nsIWidget::IsTouchSwipeEnabled() const {
 }
 
 bool nsIWidget::MayTriggerSwipe(const MultiTouchInput& aInput) {
-  if (!IsTouchSwipeEnabled()) {
-    return false;
-  }
-  switch (aInput.mType) {
-    case MultiTouchInput::MULTITOUCH_START:
-      return mTouchSwipeState.phase == TouchSwipeState::Phase::Idle;
-    case MultiTouchInput::MULTITOUCH_MOVE:
-      return mTouchSwipeState.phase == TouchSwipeState::Phase::Pending ||
-             mTouchSwipeState.phase == TouchSwipeState::Phase::WaitingForAPZ;
-    default:
-      return false;
-  }
+  return IsTouchSwipeEnabled() &&
+         (aInput.mType == MultiTouchInput::MULTITOUCH_MOVE) &&
+         (mTouchSwipeState.phase == TouchSwipeState::Phase::Pending ||
+          mTouchSwipeState.phase == TouchSwipeState::Phase::WaitingForAPZ);
 }
 
 // Updates the touch swipe state with aInput, which APZ has handled with
@@ -1568,7 +1548,41 @@ void nsIWidget::HandleTouchInputForSwipe(const MultiTouchInput& aInput,
   }
 }
 
-void nsIWidget::DispatchTouchInput(MultiTouchInput& aInput) {
+bool nsIWidget::TouchDownStartsDragAt(const LayoutDeviceIntPoint& aPoint) {
+  WidgetMouseEvent hittest(true, eMouseHitTest, this, WidgetMouseEvent::eReal);
+  hittest.mRefPoint = aPoint;
+  hittest.mIgnoreRootScrollFrame = true;
+  hittest.mInputSource = MouseEvent_Binding::MOZ_SOURCE_TOUCH;
+  DispatchInputEvent(&hittest);
+
+  EventTarget* target = hittest.GetDOMEventTarget();
+  nsIContent* content = target ? nsIContent::FromEventTarget(target) : nullptr;
+  if (!content) {
+    return false;
+  }
+  for (Element* element = content->GetAsElementOrParentElement(); element;
+       element = element->GetParentElement()) {
+    nsAutoString startDrag;
+    element->GetAttribute(u"touchdownstartsdrag"_ns, startDrag);
+    if (!startDrag.IsEmpty()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+nsIWidget::ContentAndAPZEventStatus nsIWidget::DispatchTouchInput(
+    MultiTouchInput& aInput) {
+  const auto dispatchToContent = [this](const MultiTouchInput& aInput,
+                                        const APZEventResult& aResult) {
+    WidgetTouchEvent event = aInput.ToWidgetEvent(this);
+    const auto contentStatus = ProcessUntransformedAPZEvent(&event, aResult);
+    return ContentAndAPZEventStatus{
+        .mApzStatus = aResult.GetStatus(),
+        .mContentStatus = contentStatus,
+    };
+  };
+
   MOZ_ASSERT(NS_IsMainThread());
   MOZ_ASSERT(aInput.mInputSource ==
                  mozilla::dom::MouseEvent_Binding::MOZ_SOURCE_TOUCH ||
@@ -1577,88 +1591,92 @@ void nsIWidget::DispatchTouchInput(MultiTouchInput& aInput) {
   if (mAPZC) {
     MOZ_ASSERT(APZThreadUtils::IsControllerThread());
 
-    switch (aInput.mInputSource) {
-      case mozilla::dom::MouseEvent_Binding::MOZ_SOURCE_TOUCH: {
-        mTouchSwipeState.AssertCountConsistency();
+    mTouchSwipeState.AssertCountConsistency();
 
-        if (mTouchSwipeState.phase == TouchSwipeState::Phase::WaitingForAPZ &&
-            aInput.mType == MultiTouchInput::MULTITOUCH_START) {
-          // A new touch block discards the waiting one. An added finger
-          // rejects swipe in HandleTouchInputForSwipe().
-          mAPZC->Bridge()->SetBrowserGestureResponse(
-              mTouchSwipeState.touchSwipeInfoQueue->inputBlockId,
-              BrowserGestureResponse::NotConsumed);
-          if (aInput.mTouches.Length() == 1) {
-            mTouchSwipeState.Reset();
-          }
-        }
-
-        // This must be after the Reset() above, so that the touchstart of a new
-        // gesture can trigger swipe.
-        aInput.mMayTriggerSwipe = MayTriggerSwipe(aInput);
-
-        if (mTouchSwipeState.phase == TouchSwipeState::Phase::WaitingForAPZ &&
-            aInput.mType != MultiTouchInput::MULTITOUCH_START) {
-          // Queue the input to handle it for swipe once APZ notifies the
-          // swipable directions. See ReceiveTouchSwipableDirections().
-          const APZEventResult result =
-              mAPZC->Bridge()->ReceiveInputEvent(aInput);
-          mTouchSwipeState.QueueInfo(
-              TouchSwipeInfo{.input = aInput, .result = result});
-          if (result.GetStatus() == nsEventStatus_eConsumeNoDefault) {
-            return;
-          }
-          WidgetTouchEvent event = aInput.ToWidgetEvent(this);
-          ProcessUntransformedAPZEvent(&event, result);
-          return;
-        }
-
-        const bool touchSwipeEnabled = IsTouchSwipeEnabled();
-        if (touchSwipeEnabled) {
-          // Count touches before passing the input to APZ because APZ may
-          // consume some events of a gesture.
-          mTouchSwipeState.touchCounter.Update(aInput);
-        }
-
-        APZEventResult result = mAPZC->Bridge()->ReceiveInputEvent(aInput);
+    // Another pointer type comes. Prevent if from affecting swipe or update the
+    // current input source.
+    if (aInput.mInputSource != mTouchSwipeState.currentInputSource) {
+      if (mTouchSwipeState.phase != mozilla::TouchSwipeState::Phase::Idle) {
+        const APZEventResult result =
+            mAPZC->Bridge()->ReceiveInputEvent(aInput);
         if (result.GetStatus() == nsEventStatus_eConsumeNoDefault) {
-          if (touchSwipeEnabled) {
-            HandleTouchInputForSwipe(aInput, result);
-          }
-          return;
+          return ContentAndAPZEventStatus{
+              .mApzStatus = result.GetStatus(),
+          };
         }
-
-        // Note that HandleTouchInputForSwipe must be used after passing the
-        // input to APZ. We have to pass each event to APZ first so that APZ can
-        // track the full block, from MULTITOUCH_START through MULTITOUCH_END or
-        // MULTITOUCH_CANCEL. Also, we have to pass each event to UI and Content
-        // Process as well, because events such as touchmove have to be fired
-        // even during swipe-to-nav on touchscreen.
-        if (touchSwipeEnabled) {
-          HandleTouchInputForSwipe(aInput, result);
-        }
-
-        WidgetTouchEvent event = aInput.ToWidgetEvent(this);
-        ProcessUntransformedAPZEvent(&event, result);
-        return;
+        return dispatchToContent(aInput, result);
       }
-      case mozilla::dom::MouseEvent_Binding::MOZ_SOURCE_PEN: {
-        APZEventResult result = mAPZC->Bridge()->ReceiveInputEvent(aInput);
-        if (result.GetStatus() == nsEventStatus_eConsumeNoDefault) {
-          return;
-        }
-
-        WidgetTouchEvent event = aInput.ToWidgetEvent(this);
-        ProcessUntransformedAPZEvent(&event, result);
-        return;
-      }
-      default:
-        MOZ_ASSERT_UNREACHABLE("Unexpected type.");
+      mTouchSwipeState.currentInputSource = aInput.mInputSource;
     }
-  } else {
-    WidgetTouchEvent event = aInput.ToWidgetEvent(this);
-    DispatchEvent(&event);
+
+    if (mTouchSwipeState.phase == TouchSwipeState::Phase::WaitingForAPZ &&
+        aInput.mType == MultiTouchInput::MULTITOUCH_START) {
+      // A new touch block discards the waiting one. An added finger
+      // rejects swipe in HandleTouchInputForSwipe().
+      mAPZC->Bridge()->SetBrowserGestureResponse(
+          mTouchSwipeState.touchSwipeInfoQueue->inputBlockId,
+          BrowserGestureResponse::NotConsumed);
+      if (aInput.mTouches.Length() == 1) {
+        mTouchSwipeState.Reset();
+        // Reset() resets the current input source. Because this input starts a
+        // new gesture, keep tracking its source.
+        mTouchSwipeState.currentInputSource = aInput.mInputSource;
+      }
+    }
+
+    // This must be after the Reset() above, so that the touchstart of a new
+    // gesture can trigger swipe.
+    aInput.mMayTriggerSwipe = MayTriggerSwipe(aInput);
+
+    if (mTouchSwipeState.phase == TouchSwipeState::Phase::WaitingForAPZ &&
+        aInput.mType != MultiTouchInput::MULTITOUCH_START) {
+      // Queue the input to handle it for swipe once APZ notifies the
+      // swipable directions. See ReceiveTouchSwipableDirections().
+      const APZEventResult result = mAPZC->Bridge()->ReceiveInputEvent(aInput);
+      mTouchSwipeState.QueueInfo(
+          TouchSwipeInfo{.input = aInput, .result = result});
+      if (result.GetStatus() == nsEventStatus_eConsumeNoDefault) {
+        return ContentAndAPZEventStatus{
+            .mApzStatus = result.GetStatus(),
+        };
+      }
+      return dispatchToContent(aInput, result);
+    }
+
+    const bool touchSwipeEnabled = IsTouchSwipeEnabled();
+    if (touchSwipeEnabled) {
+      // Count touches before passing the input to APZ because APZ may
+      // consume some events of a gesture.
+      mTouchSwipeState.touchCounter.Update(aInput);
+    }
+
+    APZEventResult result = mAPZC->Bridge()->ReceiveInputEvent(aInput);
+    if (result.GetStatus() == nsEventStatus_eConsumeNoDefault) {
+      if (touchSwipeEnabled) {
+        HandleTouchInputForSwipe(aInput, result);
+      }
+      return ContentAndAPZEventStatus{
+          .mApzStatus = result.GetStatus(),
+      };
+    }
+
+    // Note that HandleTouchInputForSwipe must be used after passing the
+    // input to APZ. We have to pass each event to APZ first so that APZ can
+    // track the full block, from MULTITOUCH_START through MULTITOUCH_END or
+    // MULTITOUCH_CANCEL. Also, we have to pass each event to UI and Content
+    // Process as well, because events such as touchmove have to be fired
+    // even during swipe-to-nav on touchscreen.
+    if (touchSwipeEnabled) {
+      HandleTouchInputForSwipe(aInput, result);
+    }
+
+    return dispatchToContent(aInput, result);
   }
+
+  WidgetTouchEvent event = aInput.ToWidgetEvent(this);
+  return ContentAndAPZEventStatus{
+      .mContentStatus = DispatchEvent(&event),
+  };
 }
 
 void nsIWidget::DispatchPanGestureInput(PanGestureInput& aInput) {

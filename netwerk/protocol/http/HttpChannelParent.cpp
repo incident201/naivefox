@@ -299,13 +299,6 @@ void HttpChannelParent::CleanupBackgroundChannel() {
   }
 }
 
-base::ProcessId HttpChannelParent::OtherPid() const {
-  if (mIPCClosed) {
-    return 0;
-  }
-  return PHttpChannelParent::OtherPid();
-}
-
 //-----------------------------------------------------------------------------
 // HttpChannelParent::nsISupports
 //-----------------------------------------------------------------------------
@@ -646,9 +639,7 @@ bool HttpChannelParent::DoAsyncOpen(
   if (priority != nsISupportsPriority::PRIORITY_NORMAL) {
     httpChannel->SetPriority(priority);
   }
-  if (classOfService.Flags() || classOfService.Incremental()) {
-    httpChannel->SetClassOfService(classOfService);
-  }
+  httpChannel->SetClassOfService(classOfService);
   httpChannel->SetRedirectionLimit(redirectionLimit);
   httpChannel->SetThirdPartyFlags(thirdPartyFlags);
   httpChannel->SetAllowSpdy(allowSpdy);
@@ -1384,7 +1375,7 @@ HttpChannelParent::OnStartRequest(nsIRequest* aRequest) {
 
   rv = NS_OK;
 
-  nsCOMPtr<nsICacheEntry> altDataSource;
+  nsCOMPtr<nsIInputStream> altDataStream;
   nsCOMPtr<nsICacheInfoChannel> cacheChannel =
       do_QueryInterface(static_cast<nsIChannel*>(mChannel.get()));
   if (cacheChannel) {
@@ -1393,7 +1384,8 @@ HttpChannelParent::OnStartRequest(nsIRequest* aRequest) {
           pref.deliverAltData() ==
               nsICacheInfoChannel::PreferredAlternativeDataDeliveryType::
                   SERIALIZE) {
-        altDataSource = mCacheEntry;
+        (void)cacheChannel->GetAlternativeDataInputStream(
+            getter_AddRefs(altDataStream));
         break;
       }
     }
@@ -1422,7 +1414,7 @@ HttpChannelParent::OnStartRequest(nsIRequest* aRequest) {
     if (!mBgParent->OnStartRequest(
             std::move(newResponseHead), useResponseHead,
             cleanedUpRequest ? cleanedUpRequestHeaders : requestHead->Headers(),
-            args, altDataSource, chan->GetOnStartRequestStartTime())) {
+            args, altDataStream, chan->GetOnStartRequestStartTime())) {
       rv = NS_ERROR_UNEXPECTED;
     }
   }
@@ -1639,13 +1631,16 @@ bool HttpChannelParent::NeedFlowControl() {
   // By design, we won't trigger the flow control if
   // a. pref-out
   // b. the resource is from cache or partial cache
-  // c. the resource is small
+  // c. the resource is known to be small
   // Note that we served the cached resource first for partical cache, which is
   // ignored here since we only take the first ODA into consideration.
   if (gHttpHandler->SendWindowSize() == 0 || !httpChannelImpl ||
       httpChannelImpl->IsReadingFromCache() ||
       NS_FAILED(httpChannelImpl->GetContentLength(&contentLength)) ||
-      contentLength < gHttpHandler->SendWindowSize()) {
+      (contentLength < 0
+           ? !StaticPrefs::
+                 network_http_flow_control_unknown_content_length_AtStartup()
+           : contentLength < gHttpHandler->SendWindowSize())) {
     mNeedFlowControl = false;
   }
   mCacheNeedFlowControlInitialized = true;
@@ -2058,31 +2053,6 @@ void HttpChannelParent::UpdateAltDataBindingOrigin(HttpBaseChannel* aChannel) {
   principal->GetOrigin(mAltDataBindingOrigin);
 }
 
-// Records, atomically with the alt-data write, the remote type of the process
-// and the origin of the principal that produced the alt-data.  The remote type
-// comes from the IPC actor, so the content process cannot choose it.
-static void RecordAltDataBinding(nsICacheEntry* aCacheEntry,
-                                 const nsACString& aOrigin,
-                                 PNeckoParent* aNeckoParent) {
-  if (!aCacheEntry) {
-    return;
-  }
-  aCacheEntry->SetMetaDataElement(
-      "alt-data-from-child",
-      static_cast<ContentParent*>(aNeckoParent->Manager())
-          ->GetRemoteType()
-          .Stringify()
-          .get());
-  if (aOrigin.IsEmpty()) {
-    // Fail closed: without a known principal, clear any binding so that reads
-    // reject this alt-data.
-    aCacheEntry->SetMetaDataElement("alt-data-principal", nullptr);
-  } else {
-    aCacheEntry->SetMetaDataElement("alt-data-principal",
-                                    PromiseFlatCString(aOrigin).get());
-  }
-}
-
 CacheEntryWriteHandleParent::CacheEntryWriteHandleParent(
     nsICacheEntry* aCacheEntry, const nsACString& aBindingOrigin)
     : mCacheEntry(aCacheEntry), mBindingOrigin(aBindingOrigin) {}
@@ -2095,12 +2065,12 @@ CacheEntryWriteHandleParent::OpenAlternativeOutputStream(
     return NS_ERROR_NOT_AVAILABLE;
   }
 
-  nsresult rv =
-      mCacheEntry->OpenAlternativeOutputStream(type, predictedSize, _retval);
-  if (NS_SUCCEEDED(rv)) {
-    RecordAltDataBinding(mCacheEntry, mBindingOrigin, Manager());
-  }
-  return rv;
+  return mCacheEntry->OpenAlternativeOutputStream(
+      type, predictedSize,
+      static_cast<ContentParent*>(Manager()->Manager())
+          ->GetRemoteType()
+          .Stringify(),
+      mBindingOrigin, _retval);
 }
 
 CacheEntryWriteHandleParent* HttpChannelParent::AllocCacheEntryWriteHandle() {
@@ -2115,12 +2085,12 @@ nsresult HttpChannelParent::OpenAlternativeOutputStream(
   if (!mCacheEntry) {
     return NS_ERROR_NOT_AVAILABLE;
   }
-  nsresult rv =
-      mCacheEntry->OpenAlternativeOutputStream(type, predictedSize, _retval);
-  if (NS_SUCCEEDED(rv)) {
-    RecordAltDataBinding(mCacheEntry, mAltDataBindingOrigin, Manager());
-  }
-  return rv;
+  return mCacheEntry->OpenAlternativeOutputStream(
+      type, predictedSize,
+      static_cast<ContentParent*>(Manager()->Manager())
+          ->GetRemoteType()
+          .Stringify(),
+      mAltDataBindingOrigin, _retval);
 }
 
 already_AddRefed<nsITransportSecurityInfo> HttpChannelParent::SecurityInfo() {

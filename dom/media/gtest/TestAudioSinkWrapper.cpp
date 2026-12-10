@@ -399,6 +399,59 @@ class AudioSinkWrapperReuseTest : public ::testing::Test {
     return prePlayed;
   }
 
+  // Sample values that distinguish the packets on either side of a gap. The
+  // packet after the gap has a distinct first frame, to tell a copy of that
+  // frame apart from any other frame of the packet.
+  static constexpr AudioDataValue kBeforeGapDataValue = 0.5f;
+  static constexpr AudioDataValue kAfterGapFirstFrameValue = 0.75f;
+  static constexpr AudioDataValue kAfterGapDataValue = 0.25f;
+
+  // Play two packets from the start with aGapFrames between them, and check
+  // that the gap is played as aFillValue. The second packet is shortened by the
+  // gap so that the whole output fills a whole number of callbacks and no
+  // underrun silence is recorded.
+  void ExpectGapFill(uint32_t aGapFrames, AudioDataValue aFillValue) {
+    static_assert(kBufferFrames % kCallbackFrames == 0);
+    MOZ_RELEASE_ASSERT(aGapFrames < kBufferFrames);
+    const uint32_t channels = mInfo.mAudio.mChannels;
+    const uint32_t rate = mInfo.mAudio.mRate;
+    PushAudio(media::TimeUnit::Zero(), kBufferFrames, kBeforeGapDataValue);
+    AlignedAudioBuffer afterGapBuffer((kBufferFrames - aGapFrames) * channels);
+    std::fill_n(afterGapBuffer.Data(), channels, kAfterGapFirstFrameValue);
+    std::fill_n(afterGapBuffer.Data() + channels,
+                afterGapBuffer.Length() - channels, kAfterGapDataValue);
+    // AudioSink measures gaps in whole microseconds, truncating, so round the
+    // start up to the next microsecond for the gap to measure aGapFrames.
+    const media::TimeUnit afterGapStart =
+        media::TimeUnit(CheckedInt64(kBufferFrames) + aGapFrames, rate)
+            .ToBase<media::TimeUnit::CeilingPolicy>(USECS_PER_S);
+    mAudioQueue.Push(new AudioData(0, afterGapStart, std::move(afterGapBuffer),
+                                   channels, rate));
+    Start(media::TimeUnit::Zero());
+    MOZ_RELEASE_ASSERT(mStream);
+    mStream->SetOutputRecordingEnabled(true);
+
+    nsTArray<AudioDataValue> expected;
+    auto appendFrames = [&](uint32_t aFrames, AudioDataValue aValue) {
+      for (uint32_t i = 0; i < aFrames * channels; ++i) {
+        expected.AppendElement(aValue);
+      }
+    };
+    appendFrames(kBufferFrames, kBeforeGapDataValue);
+    appendFrames(aGapFrames, aFillValue);
+    appendFrames(1, kAfterGapFirstFrameValue);
+    appendFrames(kBufferFrames - aGapFrames - 1, kAfterGapDataValue);
+
+    // Compare sample by sample, since gtest elides all but the start of long
+    // arrays.
+    const nsTArray<AudioDataValue> played =
+        DrainRecordedOutput(expected.Length());
+    ASSERT_EQ(played.Length(), expected.Length());
+    for (size_t i = 0; i < played.Length(); ++i) {
+      ASSERT_EQ(played[i], expected[i]) << "sample " << i;
+    }
+  }
+
   static size_t SamplesMatchingNum(const nsTArray<AudioDataValue>& aSamples,
                                    AudioDataValue aValue) {
     return static_cast<size_t>(
@@ -693,20 +746,48 @@ TEST_F(AudioSinkWrapperReuseTest, StreamRecreatedAcrossSeekWhenReuseDisabled) {
 // A sink stashed for seek reuse but never resumed, because shutdown happens
 // first, must be torn down, not leaked.
 TEST_F(AudioSinkWrapperReuseTest, StashedSinkDiscardedOnShutdown) {
-  CreateWrapper();
-  Start(media::TimeUnit::Zero());
-  EXPECT_EQ(mInits, 1);
+  CreateWrapper(ReuseStream::Enabled, MockCubeb::RunningMode::Manual);
+  ASSERT_FALSE(
+      PlayAudioFromStart(kBufferFrames, kCallbackFrames, kPreSeekDataValue)
+          .IsEmpty());
 
   // Seek with reuse enabled and stop, so the sink is stashed with its stream
   // kept alive.
   SeekStop();
-  EXPECT_EQ(mDestroys, 0) << "stream should be stashed, not destroyed";
+  ASSERT_EQ(mDestroys, 0) << "stream should be stashed, not destroyed";
+  mAudioQueue.Reset();
 
   // Shut down instead of resuming.
   mWrapper->Shutdown();
+  mWrapperShutDown = true;
   ProcessPending();
   EXPECT_EQ(mDestroys, 1) << "stashed stream must be destroyed on shutdown";
-  mWrapperShutDown = true;
+  EXPECT_EQ(mAudioQueue.GetSize(), 0u);
+}
+
+TEST_F(AudioSinkWrapperReuseTest, ShutdownAfterSeekRequeuesOnlyPostSeekAudio) {
+  CreateWrapper(ReuseStream::Enabled, MockCubeb::RunningMode::Manual);
+  ASSERT_FALSE(PlayPreSeekThenSeek(kBufferFrames, kCallbackFrames,
+                                   kPreSeekDataValue, kCallbackFrames,
+                                   kPostSeekDataValue,
+                                   media::TimeUnit::FromSeconds(10))
+                   .IsEmpty());
+  ASSERT_EQ(mDestroys, 0);
+  ASSERT_EQ(mAudioQueue.GetSize(), 0u);
+
+  mWrapper->SetVolume(0.0);
+  ProcessPending();
+  EXPECT_EQ(mDestroys, 1);
+
+  uint32_t recoveredFrames = 0;
+  while (RefPtr<AudioData> packet = mAudioQueue.PopFront()) {
+    recoveredFrames += packet->Frames();
+    const auto samples = packet->Data();
+    EXPECT_TRUE(std::all_of(
+        samples.begin(), samples.end(),
+        [](AudioDataValue aSample) { return aSample == kPostSeekDataValue; }));
+  }
+  EXPECT_EQ(recoveredFrames, static_cast<uint32_t>(kCallbackFrames));
 }
 
 // A stream that fails or reaches end-of-stream while stashed for reuse cannot
@@ -1103,4 +1184,19 @@ TEST_F(AudioSinkWrapperReuseTest, MutedSeekResumeThenUnmuteFreshStream) {
 TEST_F(AudioSinkWrapperReuseTest, MutedSeekResumeThenUnmuteReusedStream) {
   CreateWrapper(ReuseStream::Enabled);
   RunMutedSeekResumeThenUnmuteDoesNotRegress();
+}
+
+// Packet timestamps that run slightly ahead of the audio they carry leave gaps
+// of a few frames between packets. Filling such a gap with silence would put a
+// click in the output, so it is filled with the first frame of the next packet.
+TEST_F(AudioSinkWrapperReuseTest, SmallGapHoldsNextPacketsFirstFrame) {
+  CreateWrapper(ReuseStream::Disabled, MockCubeb::RunningMode::Manual);
+  ExpectGapFill(AudioSink::kMaxHeldGapFrames, kAfterGapFirstFrameValue);
+}
+
+// Gaps larger than kMaxHeldGapFrames are filled with silence so the next packet
+// plays at its timestamp.
+TEST_F(AudioSinkWrapperReuseTest, LargeGapBetweenPacketsIsSilent) {
+  CreateWrapper(ReuseStream::Disabled, MockCubeb::RunningMode::Manual);
+  ExpectGapFill(AudioSink::kMaxHeldGapFrames + 1, 0.0f);
 }

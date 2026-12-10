@@ -21,7 +21,7 @@ use crate::picture::{PictureInstance, PictureScratch};
 use crate::render_task_graph::RenderTaskId;
 use crate::resource_cache::ImageProperties;
 use crate::util::Recycler;
-use crate::internal_types::{FastHashSet, LayoutPrimitiveInfo};
+use crate::internal_types::{FastHashMap, FastHashSet, LayoutPrimitiveInfo};
 use crate::visibility::{BackdropCaptures, PrimitiveDrawHeader, PrimitiveDrawIndex};
 use std::ops;
 
@@ -59,10 +59,6 @@ pub struct PrimitiveOpacity {
 impl PrimitiveOpacity {
     pub fn opaque() -> PrimitiveOpacity {
         PrimitiveOpacity { is_opaque: true }
-    }
-
-    pub fn translucent() -> PrimitiveOpacity {
-        PrimitiveOpacity { is_opaque: false }
     }
 
     pub fn from_alpha(alpha: f32) -> PrimitiveOpacity {
@@ -230,8 +226,6 @@ pub enum ClipMaskKind {
     Mask(RenderTaskId),
     /// The segment has no clip mask.
     None,
-    /// The segment is made invisible / clipped completely.
-    Clipped,
 }
 
 // `NinePatchDescriptor` now lives in `webrender_api` so builder-side interning
@@ -565,6 +559,8 @@ pub struct PrimitiveFrameScratch {
     /// The backdrop-filter chains whose `BackdropRender` is drawn this frame,
     /// determined during the visibility pass
     pub required_backdrop_chains: FastHashSet<PictureIndex>,
+    /// The number of required backdrop-filter chains under each backdrop root.
+    required_backdrop_chains_per_root: FastHashMap<PictureIndex, usize>,
 
     /// Temporary buffers for building segments in to during prepare pass
     pub quad_direct_segments: Vec<QuadSegment>,
@@ -574,6 +570,9 @@ pub struct PrimitiveFrameScratch {
     /// `PrimitiveCommand::Path`.
     pub path_prims: Vec<PathPrimitive>,
 }
+
+/// The most backdrop-filters drawn under one backdrop root in a frame.
+pub const MAX_BACKDROP_CHAINS_PER_ROOT: usize = 64;
 
 impl Default for PrimitiveFrameScratch {
     fn default() -> Self {
@@ -589,6 +588,7 @@ impl Default for PrimitiveFrameScratch {
             clip_mask_instances: Vec::new(),
             debug_items: Vec::new(),
             required_backdrop_chains: FastHashSet::default(),
+            required_backdrop_chains_per_root: FastHashMap::default(),
             quad_direct_segments: Vec::new(),
             quad_indirect_segments: Vec::new(),
             path_prims: Vec::new(),
@@ -597,6 +597,25 @@ impl Default for PrimitiveFrameScratch {
 }
 
 impl PrimitiveFrameScratch {
+    /// Mark the backdrop-filter chain `pic_index` as drawn this frame, unless
+    /// its backdrop root already has `MAX_BACKDROP_CHAINS_PER_ROOT` of them.
+    /// Every primitive behind an element is drawn into its capture too, so the
+    /// cost grows with the product of the two; past the limit, the filter is
+    /// not drawn.
+    pub fn require_backdrop_chain(&mut self, pic_index: PictureIndex) {
+        if self.required_backdrop_chains.contains(&pic_index) {
+            return;
+        }
+        if let Some(capture) = self.backdrop_captures.for_chain(pic_index) {
+            let count = self.required_backdrop_chains_per_root.entry(capture.root_pic_index).or_insert(0);
+            if *count >= MAX_BACKDROP_CHAINS_PER_ROOT {
+                return;
+            }
+            *count += 1;
+        }
+        self.required_backdrop_chains.insert(pic_index);
+    }
+
     /// Prepare the draw storage for a new frame over a scene with
     /// `picture_count` pictures.
     pub fn reset_draws(&mut self, picture_count: usize) {
@@ -709,6 +728,7 @@ impl PrimitiveFrameScratch {
         self.path_prims.clear();
 
         self.required_backdrop_chains.clear();
+        self.required_backdrop_chains_per_root.clear();
 
         self.debug_items.clear();
     }
@@ -854,7 +874,6 @@ impl PrimitiveScratchBuffer {
         self.push_debug_rect(left_edge * DevicePixelScale::new(1.0), 1, border, border);
     }
 
-    #[allow(dead_code)]
     pub fn push_debug_rect(
         &mut self,
         rect: DeviceRect,
@@ -870,7 +889,6 @@ impl PrimitiveScratchBuffer {
         });
     }
 
-    #[allow(dead_code)]
     pub fn push_debug_string(
         &mut self,
         position: DevicePoint,
@@ -884,7 +902,6 @@ impl PrimitiveScratchBuffer {
         });
     }
 
-    #[allow(dead_code)]
     pub fn log(
         &mut self,
         msg: String,

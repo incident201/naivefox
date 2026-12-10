@@ -99,7 +99,9 @@ class OffThreadBaselineSnapshot
 
 using BaselineSnapshotList = mozilla::LinkedList<OffThreadBaselineSnapshot>;
 
-class BaselineCompileTask final : public HelperThreadTask {
+class BaselineCompileTask final
+    : public HelperThreadTask,
+      public mozilla::LinkedListElement<BaselineCompileTask> {
  public:
   BaselineCompileTask(CompileRealm* realm, LifoAlloc* alloc,
                       BaselineSnapshotList&& snapshots)
@@ -127,6 +129,7 @@ class BaselineCompileTask final : public HelperThreadTask {
     return firstScript()->runtimeFromAnyThread();
   }
   Zone* zoneFromAnyThread() const { return firstScript()->zoneFromAnyThread(); }
+  CompileRealm* compileRealm() const { return realm_; }
   bool scriptMatches(JSScript* script) {
     for (auto* snapshot : snapshots_) {
       if (snapshot->script() == script) {

@@ -7,9 +7,9 @@ import {
   isSmartPageURL,
   isTasksURL,
 } from "chrome://browser/content/aiwindow/modules/TrustedInternalURLs.mjs";
+import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
-const lazy = {};
-ChromeUtils.defineESModuleGetters(lazy, {
+const lazy = XPCOMUtils.declareLazy({
   AIWindow:
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs",
   captureThumbnail:
@@ -62,6 +62,10 @@ export class AIChatContentParent extends JSWindowActorParent {
 
   dispatchTruncateToChatContent(payload) {
     this.sendAsyncMessage("AIChatContent:TruncateConversation", payload);
+  }
+
+  dispatchRemoveMessageToChatContent(payload) {
+    this.sendAsyncMessage("AIChatContent:RemoveMessage", payload);
   }
 
   dispatchRemoveAppliedMemoryToChatContent(payload) {
@@ -294,12 +298,9 @@ export class AIChatContentParent extends JSWindowActorParent {
   }
 
   #getAIWindowElement() {
-    const browser = this.browsingContext.embedderElement;
-    const root = browser?.getRootNode?.();
-    if (root?.host?.localName === "ai-window") {
-      return root.host;
-    }
-    return browser?.ownerDocument?.querySelector("ai-window") ?? null;
+    return lazy.AIWindowUI.findAiWindowHosting(
+      this.browsingContext.embedderElement
+    );
   }
 
   #handleFollowUpFromChild(data) {

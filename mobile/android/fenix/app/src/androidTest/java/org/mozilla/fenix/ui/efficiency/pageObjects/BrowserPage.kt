@@ -4,6 +4,7 @@
 
 package org.mozilla.fenix.ui.efficiency.pageObjects
 
+import android.annotation.SuppressLint
 import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
@@ -88,14 +89,22 @@ class BrowserPage(composeRule: AndroidComposeTestRule<HomeActivityIntentTestRule
                 ),
         )
 
-        // Use UIAutomator selector to avoid Compose sync hanging when GeckoView is active.
+        // Opening a new tab lands on the homepage with the search bar in edit mode (keyboard up). A single blind
+        // PressBack races that transition: fired before edit mode is up it reaches the activity's back handler and
+        // finishes HomeActivity (exits the app), after which the HomePage readiness check can never resolve and times
+        // out with "No compose hierarchies found". Wait for edit mode to actually appear, then press back only while
+        // the edit-mode box is present and stop the instant it is gone — without the wait, PressBackUntilGone probes
+        // before the transition settles, sees edit mode absent, presses zero times and reaches Home with edit mode
+        // about to pop up. Mirrors legacy BrowserRobot.goToHomescreen, which waited for the homepage before pressing
+        // back. Use UIAutomator selector to avoid Compose sync hanging when GeckoView is active.
         builder.register(
             from = pageName,
             to = "HomePage",
             steps =
                 listOf(
                     NavigationStep.Click(ToolbarSelectors.NEW_TAB_BUTTON),
-                    NavigationStep.PressBack,
+                    NavigationStep.WaitUntilPresent(SearchBarSelectors.TOOLBAR_IN_EDIT_MODE),
+                    NavigationStep.PressBackUntilGone(SearchBarSelectors.TOOLBAR_IN_EDIT_MODE),
                 ),
         )
 
@@ -702,6 +711,10 @@ class BrowserPage(composeRule: AndroidComposeTestRule<HomeActivityIntentTestRule
 
     // Matches addressForm.html's specific field ids; a differently-shaped address form would need its own fill method.
     fun fillAddressForm(address: AddressDetails): BrowserPage {
+        // navigateToPage returns once the engineView widget exists, which is before GeckoView populates the web
+        // content into the accessibility tree, so wait for the first field to appear before typing into it
+        // (mirrors setLoginFormCredentials' wait on USERNAME_WEB_FIELD).
+        mozVerify(BrowserPageSelectors.ADDRESS_STREET_WEB_FIELD, timeout = waitingTimeLong)
         mozClearAndEnterText(address.streetAddress, BrowserPageSelectors.ADDRESS_STREET_WEB_FIELD)
         dismissKnownOverlaysIfPresent()
         mozClearAndEnterText(address.city, BrowserPageSelectors.ADDRESS_CITY_WEB_FIELD)
@@ -713,7 +726,19 @@ class BrowserPage(composeRule: AndroidComposeTestRule<HomeActivityIntentTestRule
         return this
     }
 
+    /**
+     * Focus the first interactive field of a freshly-loaded web form. navigateToPage returns once the engineView widget
+     * exists, which is before GeckoView populates the page's content into the accessibility tree, so this polls for the
+     * field itself before clicking it (mirrors setLoginFormCredentials' wait on USERNAME_WEB_FIELD).
+     */
+    fun focusWebField(selector: Selector): BrowserPage {
+        mozClick(selector, WaitPolicy.Poll(timeout = waitingTimeLong))
+        return this
+    }
+
     /** Focus the web address form's street-address field, which triggers the autofill prompt. */
+    // No public API to change this device setting from a test.
+    @SuppressLint("DiscouragedApi")
     fun clickAddressFormStreetField(): BrowserPage {
         // Android stylus handwriting pops a "Try out your stylus" dialog when a web text field is
         // focused, covering the page and suppressing the autofill prompt. Disable it for the run so
@@ -722,7 +747,7 @@ class BrowserPage(composeRule: AndroidComposeTestRule<HomeActivityIntentTestRule
         try {
             mDevice.executeShellCommand("settings put secure stylus_handwriting_enabled 0")
         } catch (_: Throwable) {}
-        mozClick(BrowserPageSelectors.ADDRESS_STREET_WEB_FIELD)
+        focusWebField(BrowserPageSelectors.ADDRESS_STREET_WEB_FIELD)
         dismissKnownOverlaysIfPresent()
         return this
     }
@@ -769,13 +794,15 @@ class BrowserPage(composeRule: AndroidComposeTestRule<HomeActivityIntentTestRule
     // --- Credit card autofill on a web form ---
 
     /** Focus the web credit card form's card-number field, which triggers the autofill prompt. */
+    // No public API to change this device setting from a test.
+    @SuppressLint("DiscouragedApi")
     fun clickCreditCardNumberField(): BrowserPage {
         // Same stylus-handwriting overlay as the address form: focusing a web text field pops a
         // "Try out your stylus" dialog that covers the page and suppresses the autofill prompt.
         try {
             mDevice.executeShellCommand("settings put secure stylus_handwriting_enabled 0")
         } catch (_: Throwable) {}
-        mozClick(BrowserPageSelectors.CREDIT_CARD_NUMBER_WEB_FIELD)
+        focusWebField(BrowserPageSelectors.CREDIT_CARD_NUMBER_WEB_FIELD)
         dismissKnownOverlaysIfPresent()
         return this
     }

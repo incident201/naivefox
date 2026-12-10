@@ -20,10 +20,12 @@
 #include "mozilla/dom/MouseEvent.h"
 #include "mozilla/dom/PageTransitionEvent.h"
 #include "mozilla/dom/Promise-inl.h"
+#include "mozilla/dom/UserActivation.h"
 #include "mozilla/Logging.h"
 #include "mozilla/PresShell.h"
 #include "mozilla/Services.h"
 #include "mozilla/StaticPrefs_ui.h"
+#include "mozilla/TextEvents.h"
 #include "nsCRT.h"
 #include "nsString.h"
 #include "nsPIDOMWindow.h"
@@ -49,7 +51,8 @@ using mozilla::LogLevel;
 static mozilla::LazyLogModule sLogger("satchel");
 
 NS_IMPL_CYCLE_COLLECTION(nsFormFillController, mController, mFocusedPopup,
-                         mLastListener, mFocusListeners, mFocusPendingPromise)
+                         mLastListener, mFocusListeners, mFocusPendingPromise,
+                         mPressedElement)
 
 NS_INTERFACE_MAP_BEGIN_CYCLE_COLLECTION(nsFormFillController)
   NS_INTERFACE_MAP_ENTRY_AMBIGUOUS(nsISupports, nsIFormFillController)
@@ -191,17 +194,6 @@ void nsFormFillController::ContentWillBeRemoved(nsIContent* aChild,
                           &nsFormFillController::RevalidateDataList));
   }
 }
-
-void nsFormFillController::CharacterDataWillChange(
-    nsIContent*, const CharacterDataChangeInfo&) {}
-
-void nsFormFillController::CharacterDataChanged(
-    nsIContent*, const CharacterDataChangeInfo&) {}
-
-void nsFormFillController::AttributeWillChange(mozilla::dom::Element*, int32_t,
-                                               nsAtom*, AttrModType) {}
-
-void nsFormFillController::ParentChainChanged(nsIContent*) {}
 
 MOZ_CAN_RUN_SCRIPT_BOUNDARY
 void nsFormFillController::NodeWillBeDestroyed(nsINode* aNode) {
@@ -713,6 +705,31 @@ nsFormFillController::Observe(nsISupports* aSubject, const char* aTopic,
   return NS_OK;
 }
 
+// Returns true if the "input" event comes from an edit the user made: it is
+// dispatched while handling user input, or it is a composition or drop edit,
+// whose input events are not dispatched while handling user input.
+static bool IsUserEditorInputEvent(const InternalEditorInputEvent* aEvent) {
+  if (UserActivation::IsHandlingUserInput()) {
+    return true;
+  }
+  if (!aEvent) {
+    return false;
+  }
+  // Composition and drop events are not user interaction events per
+  // UserActivation::IsUserInteractionEvent, but they can only be trusted when
+  // they come from the widget, so the edits they cause are made by the user.
+  switch (aEvent->mInputType) {
+    case EditorInputType::eInsertCompositionText:
+    case EditorInputType::eInsertFromComposition:
+    case EditorInputType::eDeleteByComposition:
+    case EditorInputType::eDeleteCompositionText:
+    case EditorInputType::eInsertFromDrop:
+      return true;
+    default:
+      return false;
+  }
+}
+
 ////////////////////////////////////////////////////////////////////////
 //// nsIDOMEventListener
 
@@ -744,10 +761,14 @@ nsFormFillController::HandleEvent(Event* aEvent) {
       return Focus(aEvent);
     case eMouseDown:
       return MouseDown(aEvent);
+    case eMouseUp:
+      mPressedElement = nullptr;
+      return NS_OK;
     case eKeyDown:
       return KeyDown(aEvent);
     case eEditorInput: {
-      if (!(mAutoCompleteActive || mSuppressOnInput)) {
+      if (!(mAutoCompleteActive || mSuppressOnInput) &&
+          IsUserEditorInputEvent(internalEvent->AsEditorInputEvent())) {
         nsCOMPtr<nsINode> input =
             do_QueryInterface(aEvent->GetComposedTarget());
         if (IsTextControl(input) && IsFocusedInputControlled()) {
@@ -817,6 +838,7 @@ void nsFormFillController::AttachListeners(EventTarget* aEventTarget) {
   elm->AddEventListenerByType(this, u"blur"_ns, TrustedEventsAtCapture());
   elm->AddEventListenerByType(this, u"pagehide"_ns, TrustedEventsAtCapture());
   elm->AddEventListenerByType(this, u"mousedown"_ns, TrustedEventsAtCapture());
+  elm->AddEventListenerByType(this, u"mouseup"_ns, TrustedEventsAtCapture());
   elm->AddEventListenerByType(this, u"input"_ns, TrustedEventsAtCapture());
   elm->AddEventListenerByType(this, u"keydown"_ns, TrustedEventsAtCapture());
   elm->AddEventListenerByType(this, u"keypress"_ns,
@@ -831,6 +853,10 @@ void nsFormFillController::AttachListeners(EventTarget* aEventTarget) {
 
 void nsFormFillController::RemoveForDocument(Document* aDoc) {
   MOZ_LOG(sLogger, LogLevel::Verbose, ("RemoveForDocument: %p", aDoc));
+
+  if (mPressedElement && (!aDoc || mPressedElement->OwnerDoc() == aDoc)) {
+    mPressedElement = nullptr;
+  }
 
   for (auto iter = mAutoCompleteInputs.Iter(); !iter.Done(); iter.Next()) {
     const nsINode* key = iter.Key();
@@ -1139,10 +1165,12 @@ nsresult nsFormFillController::MouseDown(Event* aEvent) {
   auto* element = Element::FromNodeOrNull(targetNode);
   if (!element ||
       !element->IsAnyOfHTMLElements(nsGkAtoms::input, nsGkAtoms::textarea)) {
+    mPressedElement = nullptr;
     return NS_OK;
   }
 
   int16_t button = mouseEvent->Button();
+  mPressedElement = button == 0 ? element : nullptr;
 
   // In case of a right click we set a timestamp that
   // will be checked in Focus() to avoid showing
@@ -1201,6 +1229,31 @@ nsFormFillController::ShowPopup() {
 NS_IMETHODIMP nsFormFillController::GetPasswordPopupAutomaticallyOpened(
     bool* _retval) {
   *_retval = mPasswordPopupAutomaticallyOpened;
+  return NS_OK;
+}
+
+NS_IMETHODIMP
+nsFormFillController::IsFocusedByUser(Element* aElement, bool* aResult) {
+  NS_ENSURE_ARG(aElement);
+  *aResult = false;
+
+  nsFocusManager* fm = nsFocusManager::GetFocusManager();
+  nsPIDOMWindowOuter* window = aElement->OwnerDoc()->GetWindow();
+  if (!fm || !window) {
+    return NS_OK;
+  }
+
+  const uint32_t method = fm->GetLastFocusMethod(window);
+  if (method & nsIFocusManager::FLAG_BYJS) {
+    return NS_OK;
+  }
+  if (method &
+      (nsIFocusManager::FLAG_BYKEY | nsIFocusManager::FLAG_BYACCESSIBILITY)) {
+    *aResult = true;
+    return NS_OK;
+  }
+  *aResult =
+      aElement == mPressedElement && UserActivation::IsHandlingUserInput();
   return NS_OK;
 }
 

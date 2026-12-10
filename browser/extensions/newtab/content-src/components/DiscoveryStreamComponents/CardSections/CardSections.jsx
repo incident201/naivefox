@@ -6,7 +6,6 @@ import React, {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useRef,
   useState,
 } from "react";
 import { DSEmptyState } from "../DSEmptyState/DSEmptyState";
@@ -57,10 +56,9 @@ const PREF_SPOCS_STARTUPCACHE_ENABLED =
   "discoverystream.spocs.startupCache.enabled";
 const PREF_CAROUSEL_ENABLED = "discoverystream.carousel.enabled";
 const PREF_CAROUSEL_SLIDE_COUNT = "discoverystream.carousel.slideCount";
+const PREF_EDITORS_PICK_SHOW_BADGE = "discoverystream.editorsPick.showBadge";
 const PREF_TOPIC_NAVIGATION_ENABLED =
   "discoverystream.sections.topicNavigation.enabled";
-// @nova-cleanup(remove-pref): Remove PREF_NOVA_ENABLED
-const PREF_NOVA_ENABLED = "nova.enabled";
 
 // Divides evenly by 2, 3, and 4 to avoid orphan cards in any column layout.
 const DEFAULT_MAX_TILES = 12;
@@ -214,6 +212,54 @@ const prefToArray = (pref = "") => {
     .filter(item => item);
 };
 
+/**
+ * Reads Nova's column count (--sections-col-count, set by CSS container
+ * queries) on mount and whenever the sections wrapper resizes. Classic has no
+ * --sections-col-count: it uses window.innerWidth, refreshed on focus.
+ *
+ * @param {boolean} novaEnabled
+ * @returns {{
+ *   activeColumnLayout: string,
+ *   setActiveColumnLayout: Function,
+ *   wrapperRef: Function,
+ * }}
+ */
+function useColumnLayout(novaEnabled) {
+  const [activeColumnLayout, setActiveColumnLayout] = useState(() =>
+    getActiveColumnLayout(window.innerWidth)
+  );
+  // The wrapper only appears once there's data, and the effect has to run again
+  // when it does.
+  const [wrapper, setWrapper] = useState(null);
+
+  useLayoutEffect(() => {
+    if (!novaEnabled || !wrapper) {
+      return undefined;
+    }
+    const syncLayout = () => {
+      const nextLayout = getNovaColumnLayout(wrapper);
+      if (nextLayout) {
+        setActiveColumnLayout(nextLayout);
+      }
+    };
+    syncLayout();
+
+    // Only a width change can change the column count.
+    let lastInlineSize = null;
+    const observer = new ResizeObserver(entries => {
+      const [{ inlineSize }] = entries.at(-1).contentBoxSize;
+      if (inlineSize !== lastInlineSize) {
+        lastInlineSize = inlineSize;
+        syncLayout();
+      }
+    });
+    observer.observe(wrapper);
+    return () => observer.disconnect();
+  }, [novaEnabled, wrapper]);
+
+  return { activeColumnLayout, setActiveColumnLayout, wrapperRef: setWrapper };
+}
+
 function CardSection({
   sectionPosition,
   section,
@@ -225,7 +271,6 @@ function CardSection({
   spocsLoading,
   activeColumnLayout,
   syncLayoutOnFocus,
-  gridRef,
 }) {
   const prefs = useSelector(state => state.Prefs.values);
 
@@ -314,7 +359,7 @@ function CardSection({
   const mayHaveSectionsPersonalization =
     prefs[PREF_SECTIONS_PERSONALIZATION_ENABLED];
   // @nova-cleanup(remove-conditional): Remove novaEnabled, always use Nova layout
-  const novaEnabled = prefs[PREF_NOVA_ENABLED];
+  const novaEnabled = true;
   // @nova-cleanup(remove-conditional): Drop the novaEnabled check
   const carouselEnabled =
     (prefs.trainhopConfig?.carousel?.enabled || prefs[PREF_CAROUSEL_ENABLED]) &&
@@ -322,6 +367,9 @@ function CardSection({
   const carouselSlideCount =
     prefs.trainhopConfig?.carousel?.slideCount ??
     prefs[PREF_CAROUSEL_SLIDE_COUNT];
+  const editorsPickShowBadge =
+    prefs.trainhopConfig?.editorsPick?.showBadge ??
+    prefs[PREF_EDITORS_PICK_SHOW_BADGE];
 
   const { sectionKey, title, subtitle, followable } = section;
   const { responsiveLayouts, name: layoutName } = section.layout;
@@ -485,6 +533,7 @@ function CardSection({
         source_section_id={rec.source_section_id}
         format={rec.format}
         is_ad_eligible_position={rec.is_ad_eligible_position}
+        showEditorsPickBadge={!!rec.is_editors_pick && editorsPickShowBadge}
         alt_text={rec.alt_text}
         mayHaveSectionsCards={mayHaveSectionsCards}
         selectedTopics={selectedTopics}
@@ -502,6 +551,8 @@ function CardSection({
         onFocus={onFocus}
         attribution={rec.attribution}
         isActive={isActive}
+        // @nova-cleanup(remove-conditional): Always pass activeColumnLayout
+        columnLayout={novaEnabled ? activeColumnLayout : undefined}
       />
     );
   }
@@ -778,7 +829,6 @@ function CardSection({
           ))}
       </div>
       <div
-        ref={gridRef}
         className={`ds-section-grid ds-card-grid`}
         onFocusCapture={syncLayoutOnFocus}
         onKeyDown={handleCardKeyDown}
@@ -826,59 +876,23 @@ function CardSections({
   const personalizationEnabled = prefs[PREF_SECTIONS_PERSONALIZATION_ENABLED];
   const interestPickerEnabled = prefs[PREF_INTEREST_PICKER_ENABLED];
   // @nova-cleanup(remove-conditional): Remove novaEnabled check once classic path is gone
-  const novaEnabled = prefs[PREF_NOVA_ENABLED];
+  const novaEnabled = true;
   // @nova-cleanup(remove-conditional): Drop the novaEnabled check
   const topicNavigationEnabled =
     (prefs.trainhopConfig?.topicNavigation?.enabled ||
       prefs[PREF_TOPIC_NAVIGATION_ENABLED]) &&
     novaEnabled;
-  const gridRef = useRef(null);
-  const layoutObserverRef = useRef(null);
-  const [activeColumnLayout, setActiveColumnLayout] = useState(() =>
-    getActiveColumnLayout(window.innerWidth)
-  );
+  const { activeColumnLayout, setActiveColumnLayout, wrapperRef } =
+    useColumnLayout(novaEnabled);
 
-  useLayoutEffect(() => {
-    if (!novaEnabled || !gridRef.current) {
-      return undefined;
-    }
-    const columnLayout = getNovaColumnLayout(gridRef.current);
-    if (columnLayout) {
-      setActiveColumnLayout(columnLayout);
-    }
-    return () => layoutObserverRef.current?.disconnect();
-  }, [novaEnabled]);
-
-  const syncLayoutOnFocus = useCallback(
-    e => {
-      const grid = gridRef.current ?? e.currentTarget;
-      const syncLayout = () => {
-        let nextLayout = getActiveColumnLayout(window.innerWidth);
-        if (novaEnabled) {
-          nextLayout = getNovaColumnLayout(grid);
-        }
-        if (!nextLayout) {
-          return;
-        }
-        setActiveColumnLayout(currLayout =>
-          currLayout === nextLayout ? currLayout : nextLayout
-        );
-      };
-
-      syncLayout();
-
-      // A stale activeColumnLayout can leave the roving tabindex on a card the
-      // breakpoint hides. Observing the grid keeps it current. Observation
-      // starts on first focus and continues once focus leaves, because a
-      // resize then would otherwise go unnoticed.
-      if (novaEnabled && !layoutObserverRef.current) {
-        const observer = new ResizeObserver(syncLayout);
-        observer.observe(grid);
-        layoutObserverRef.current = observer;
-      }
-    },
-    [novaEnabled]
-  );
+  // @nova-cleanup(remove-conditional): Remove along with the classic path; Nova
+  // keeps the layout current from useColumnLayout's observer.
+  const syncLayoutOnFocus = useCallback(() => {
+    const nextLayout = getActiveColumnLayout(window.innerWidth);
+    setActiveColumnLayout(currLayout =>
+      currLayout === nextLayout ? currLayout : nextLayout
+    );
+  }, [setActiveColumnLayout]);
 
   // Handle a render before feed has been fetched by displaying nothing
   if (!data) {
@@ -939,8 +953,8 @@ function CardSections({
       anySectionsFollowed={anySectionsFollowed}
       spocsLoading={spocsLoading}
       activeColumnLayout={activeColumnLayout}
-      syncLayoutOnFocus={syncLayoutOnFocus}
-      gridRef={sectionPosition === 0 ? gridRef : undefined}
+      // @nova-cleanup(remove-conditional): Drop syncLayoutOnFocus
+      syncLayoutOnFocus={novaEnabled ? undefined : syncLayoutOnFocus}
     />
   ));
 
@@ -1038,7 +1052,11 @@ function CardSections({
       <DSEmptyState status={data.status} dispatch={dispatch} feed={feed} />
     </div>
   ) : (
-    <div className="ds-section-wrapper">
+    <div
+      className="ds-section-wrapper"
+      // @nova-cleanup(remove-conditional): Always pass wrapperRef
+      ref={novaEnabled ? wrapperRef : undefined}
+    >
       <SectionsOrderReporter
         sectionKeys={filteredSections.map(s => s.sectionKey).join(",")}
         dispatch={dispatch}

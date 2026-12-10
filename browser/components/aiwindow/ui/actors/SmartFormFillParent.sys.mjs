@@ -4,9 +4,7 @@
 
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
-const lazy = {};
-
-ChromeUtils.defineESModuleGetters(lazy, {
+const lazy = XPCOMUtils.declareLazy({
   AIWindow:
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
@@ -26,21 +24,15 @@ ChromeUtils.defineESModuleGetters(lazy, {
     "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillTelemetry.sys.mjs",
   getSourceTexts:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillSources.sys.mjs",
+  SmartWindowAvailability:
+    "moz-src:///browser/components/aiwindow/ui/modules/SmartWindowAvailability.sys.mjs",
+  console() {
+    return console.createInstance({
+      logModule: "SmartFormFillParent",
+      maxLogLevelPref: "browser.smartwindow.smartformfill.logLevel",
+    });
+  },
 });
-
-ChromeUtils.defineLazyGetter(lazy, "console", function () {
-  return console.createInstance({
-    logModule: "SmartFormFillParent",
-    maxLogLevelPref: "browser.smartwindow.smartformfill.logLevel",
-  });
-});
-
-XPCOMUtils.defineLazyPreferenceGetter(
-  lazy,
-  "disallowedRegions",
-  "browser.smartwindow.smartformfill.disallowedRegions",
-  ""
-);
 
 /** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillController.sys.mjs").SmartFormFillController} Controller */
 /** @typedef {import("moz-src:///browser/components/aiwindow/ui/modules/SmartFormFillController.sys.mjs").FillFormResult} FillFormResult */
@@ -940,23 +932,7 @@ export class SmartFormFillParent extends JSWindowActorParent {
       return false;
     }
 
-    return !this.#destroyed && !this.#isDisallowedRegion();
-  }
-
-  /**
-   * Checks whether the user's home region is on the Smart Form Fill denylist.
-   * An unknown home region is treated as allowed.
-   *
-   * @returns {boolean}
-   */
-  #isDisallowedRegion() {
-    const homeRegion = lazy.Region.home?.toUpperCase();
-
-    return lazy.disallowedRegions
-      .split(",")
-      .map(region => region.trim().toUpperCase())
-      .filter(Boolean)
-      .includes(homeRegion);
+    return lazy.SmartWindowAvailability.isAvailable("smartformfill");
   }
 
   /**

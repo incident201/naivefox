@@ -65,6 +65,7 @@ class MacroAssemblerNone : public Assembler {
   static bool SupportsFastUnalignedFPAccesses() { return false; }
   static bool SupportsFloat64To16() { return false; }
   static bool SupportsFloat32To16() { return false; }
+  static bool SupportsAndNot() { return false; }
 
   void executableCopy(void*, bool = true) { MOZ_CRASH(); }
   void copyJumpRelocationTable(uint8_t*) { MOZ_CRASH(); }
@@ -73,6 +74,7 @@ class MacroAssemblerNone : public Assembler {
   void processCodeLabels(uint8_t*) { MOZ_CRASH(); }
 
   void flushBuffer() { MOZ_CRASH(); }
+  void flushBufferIfDue() { MOZ_CRASH(); }
 
   template <typename T>
   void bind(T) {
@@ -96,6 +98,7 @@ class MacroAssemblerNone : public Assembler {
 
   void nop() { MOZ_CRASH(); }
   void breakpoint() { MOZ_CRASH(); }
+  void crash() { MOZ_CRASH(); }
   void abiret() { MOZ_CRASH(); }
   BufferOffset ret() { MOZ_CRASH(); }
 

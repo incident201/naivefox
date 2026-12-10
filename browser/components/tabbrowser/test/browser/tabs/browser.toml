@@ -50,10 +50,14 @@ run-if = [
 ]
 skip-if = ["verify-standalone"]
 
+["browser_blank_load_clears_typed_value.js"]
+
 ["browser_blank_tab_label.js"]
 tags = "vertical-tabs"
 
 ["browser_bug580956.js"]
+
+["browser_bug585785.js"]
 
 ["browser_bug_1387976_restore_lazy_tab_browser_muted_state.js"]
 tags = "vertical-tabs"
@@ -400,6 +404,8 @@ tags = "vertical-tabs"
 ["browser_relatedTabs_reset.js"]
 tags = "vertical-tabs"
 
+["browser_reload_closes_permission_popup.js"]
+
 ["browser_reload_deleted_file.js"]
 tags = "vertical-tabs"
 
@@ -607,7 +613,11 @@ skip-if = [
 ["browser_tab_splitview_footer.js"]
 support-files = ["file_withicon.html"]
 
+["browser_tab_splitview_initial_width.js"]
+
 ["browser_tab_splitview_keyboard_focus.js"]
+
+["browser_tab_splitview_keyboard_shortcuts.js"]
 
 ["browser_tab_splitview_resize.js"]
 
@@ -678,6 +688,9 @@ skip-if = [
 support-files = ["startup-delayed-redirect.sjs"]
 
 ["browser_vertical_tab_animations.js"]
+tags = "vertical-tabs"
+
+["browser_vertical_tab_group_animations.js"]
 tags = "vertical-tabs"
 
 ["browser_viewSourceInTabOnViewSource.js"]

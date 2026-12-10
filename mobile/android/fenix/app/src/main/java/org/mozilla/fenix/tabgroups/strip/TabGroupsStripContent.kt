@@ -19,15 +19,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,26 +36,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.collectionItemInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mozilla.components.compose.base.button.IconButton
+import mozilla.components.compose.base.favicon.Favicon
+import mozilla.components.compose.base.modifier.horizontalFadingEdge
 import mozilla.components.compose.base.theme.ThemedValue
 import mozilla.components.compose.base.theme.ThemedValueProvider
+import mozilla.components.compose.browser.toolbar.browserChromebarHorizontalPadding
 import mozilla.components.ui.icons.R as iconsR
 import org.mozilla.fenix.R
-import org.mozilla.fenix.compose.Favicon
 import org.mozilla.fenix.tabgroups.TabGroupsTestTag
 import org.mozilla.fenix.tabgroups.strip.redux.TabGroupsStripAction
 import org.mozilla.fenix.tabgroups.strip.redux.TabGroupsStripState
 import org.mozilla.fenix.tabgroups.strip.redux.TabGroupsStripStore
+import org.mozilla.fenix.tabstray.ui.tabpage.TabCollectionSemantics
 import org.mozilla.fenix.theme.FirefoxTheme
 
 /**
@@ -80,7 +87,7 @@ internal fun TabGroupsStripContent(
     modifier: Modifier = Modifier,
     showAddButton: Boolean = true,
 ) {
-    val edgePadding = FirefoxTheme.layout.space.static100
+    val startPadding = FirefoxTheme.layout.space.static100
     val itemSpacing = FirefoxTheme.layout.space.static100
     val itemSize = FirefoxTheme.layout.size.static600
     val expandButtonWidth = FirefoxTheme.layout.size.static600
@@ -89,14 +96,16 @@ internal fun TabGroupsStripContent(
         modifier = modifier.fillMaxWidth().testTag(TabGroupsTestTag.TAB_GROUPS_STRIP),
         contentAlignment = Alignment.CenterStart,
     ) {
+        val endPadding = currentWindowAdaptiveInfoV2().windowSizeClass.browserChromebarHorizontalPadding()
         val tabsOverflowing =
-            remember(state.tabs.size, maxWidth, showAddButton) {
+            remember(state.tabs.size, maxWidth, showAddButton, endPadding) {
                 areTabsOverflowing(
                     tabCount = state.tabs.size,
                     availableWidth = maxWidth,
                     itemSize = itemSize,
                     itemSpacing = itemSpacing,
-                    edgePadding = edgePadding,
+                    startPadding = startPadding,
+                    endPadding = endPadding,
                     expandButtonWidth = expandButtonWidth,
                     showAddButton = showAddButton,
                 )
@@ -107,23 +116,25 @@ internal fun TabGroupsStripContent(
                 state = state,
                 listState = listState,
                 showAddButton = showAddButton,
+                endPadding = endPadding,
                 onTabClick = onTabClick,
                 onAddTabClick = onAddTabClick,
                 onExpandGroupClick = onExpandGroupClick,
             )
         } else {
+            val collectionSemantics = remember(state.tabs.size) { state.collectionSemantics() }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(end = expandButtonWidth + edgePadding),
+                modifier = Modifier.fillMaxWidth().padding(end = expandButtonWidth + endPadding),
                 horizontalArrangement = Arrangement.spacedBy(itemSpacing),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LazyRow(
-                    modifier = Modifier.weight(weight = 1f, fill = false),
+                    modifier = Modifier.weight(weight = 1f, fill = false).tabFaviconRowSemantics(collectionSemantics),
                     horizontalArrangement = Arrangement.spacedBy(itemSpacing),
-                    contentPadding = PaddingValues(start = edgePadding),
+                    contentPadding = PaddingValues(start = startPadding),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    tabFaviconItems(state.tabs, onTabClick)
+                    tabFaviconItems(state.tabs, collectionSemantics, onTabClick)
                 }
                 if (showAddButton) {
                     AddTabButton(onClick = onAddTabClick)
@@ -132,7 +143,7 @@ internal fun TabGroupsStripContent(
 
             ExpandButton(
                 onClick = onExpandGroupClick,
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = edgePadding),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = endPadding),
             )
         }
     }
@@ -141,12 +152,26 @@ internal fun TabGroupsStripContent(
 /** Lays out the group's tabs as favicon circles. */
 private fun LazyListScope.tabFaviconItems(
     tabs: List<TabGroupsStripState.Tab>,
+    collectionSemantics: TabCollectionSemantics,
     onTabClick: (String) -> Unit,
 ) {
-    items(items = tabs, key = { it.id }) { tab ->
-        TabFaviconCircle(tab = tab, onClick = { onTabClick(tab.id) })
+    itemsIndexed(items = tabs, key = { _, tab -> tab.id }) { index, tab ->
+        TabFaviconCircle(
+            tab = tab,
+            itemInfo = collectionSemantics.itemInfo(position = index),
+            onClick = { onTabClick(tab.id) },
+        )
     }
 }
+
+/** Reports the favicons' row to accessibility services. */
+private fun Modifier.tabFaviconRowSemantics(collectionSemantics: TabCollectionSemantics): Modifier = semantics {
+    collectionInfo = collectionSemantics.collectionInfo
+}
+
+/** Accessibility collection semantics for the strip's single row of favicons, one column per tab. */
+private fun TabGroupsStripState.TabGroupStripVisible.collectionSemantics() =
+    TabCollectionSemantics(itemCount = tabs.size, columns = tabs.size.coerceAtLeast(1))
 
 /** The tabs scrolling behind the pinned add and expand buttons, used when the group's tabs overflow the strip. */
 @Composable
@@ -154,11 +179,13 @@ private fun BoxScope.OverflowingTabGroupsStripContent(
     state: TabGroupsStripState.TabGroupStripVisible,
     listState: LazyListState,
     showAddButton: Boolean,
+    endPadding: Dp,
     onTabClick: (String) -> Unit,
     onAddTabClick: () -> Unit,
     onExpandGroupClick: () -> Unit,
 ) {
-    val edgePadding = FirefoxTheme.layout.space.static100
+    val collectionSemantics = remember(state.tabs.size) { state.collectionSemantics() }
+    val startPadding = FirefoxTheme.layout.space.static100
     val itemSpacing = FirefoxTheme.layout.space.static100
     val itemSize = FirefoxTheme.layout.size.static600
     val expandButtonWidth = FirefoxTheme.layout.size.static600
@@ -172,25 +199,30 @@ private fun BoxScope.OverflowingTabGroupsStripContent(
         }
     }
 
+    val fadeWidth = FirefoxTheme.layout.space.static200
+    val trailingWidth = addButtonWidth + expandButtonWidth + endPadding
     LazyRow(
         state = listState,
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier.fillMaxWidth()
+                .horizontalFadingEdge(fadeWidth = fadeWidth, endFadeStart = trailingWidth)
+                .tabFaviconRowSemantics(collectionSemantics),
         horizontalArrangement = Arrangement.spacedBy(itemSpacing),
         contentPadding =
             PaddingValues(
-                start = edgePadding,
-                end = gradientWidth + addButtonWidth + expandButtonWidth + edgePadding,
+                start = startPadding,
+                end = fadeWidth + trailingWidth,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        tabFaviconItems(state.tabs, onTabClick)
+        tabFaviconItems(state.tabs, collectionSemantics, onTabClick)
     }
 
     OverflowTrailingButtons(
         showAddButton = showAddButton,
         onAddTabClick = onAddTabClick,
         onExpandGroupClick = onExpandGroupClick,
-        endPadding = edgePadding,
+        endPadding = endPadding,
         modifier = Modifier.align(Alignment.CenterEnd),
     )
 }
@@ -211,7 +243,8 @@ private fun LazyListState.isItemFullyVisible(index: Int): Boolean {
  * @param availableWidth The total width available to the strip.
  * @param itemSize The width of a single tab favicon and of the add tab button.
  * @param itemSpacing The spacing between tabs.
- * @param edgePadding The padding at each end of the strip.
+ * @param startPadding The padding at the start of the strip.
+ * @param endPadding The padding after the pinned expand button, at the end of the strip.
  * @param expandButtonWidth The width of the pinned expand button.
  * @param showAddButton Whether the add tab button is shown.
  */
@@ -221,7 +254,8 @@ internal fun areTabsOverflowing(
     availableWidth: Dp,
     itemSize: Dp,
     itemSpacing: Dp,
-    edgePadding: Dp,
+    startPadding: Dp,
+    endPadding: Dp,
     expandButtonWidth: Dp,
     showAddButton: Boolean = true,
 ): Boolean {
@@ -229,8 +263,8 @@ internal fun areTabsOverflowing(
 
     val tabsWidth = itemSize * tabCount + itemSpacing * (tabCount - 1)
     val addButtonWidth = if (showAddButton) itemSpacing + itemSize else 0.dp
-    val requiredWidth = edgePadding + tabsWidth + addButtonWidth
-    val widthForContent = availableWidth - expandButtonWidth - edgePadding
+    val requiredWidth = startPadding + tabsWidth + addButtonWidth
+    val widthForContent = availableWidth - expandButtonWidth - endPadding
 
     return requiredWidth > widthForContent
 }
@@ -243,34 +277,15 @@ private fun OverflowTrailingButtons(
     endPadding: Dp,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        GradientScrim()
-        Row(
-            modifier = Modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(end = endPadding),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showAddButton) {
-                AddTabButton(onClick = onAddTabClick)
-            }
-            ExpandButton(onClick = onExpandGroupClick)
+    Row(
+        modifier = modifier.fillMaxHeight().padding(end = endPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showAddButton) {
+            AddTabButton(onClick = onAddTabClick)
         }
+        ExpandButton(onClick = onExpandGroupClick)
     }
-}
-
-/** The width of the gradient scrim that fades the tabs out behind the pinned trailing buttons. */
-private val gradientWidth: Dp
-    @Composable get() = FirefoxTheme.layout.space.static200
-
-@Composable
-private fun GradientScrim() {
-    Box(
-        modifier =
-            Modifier.fillMaxHeight()
-                .width(gradientWidth)
-                .background(
-                    Brush.horizontalGradient(colors = listOf(Color.Transparent, MaterialTheme.colorScheme.surface))
-                )
-    )
 }
 
 @Composable
@@ -290,6 +305,7 @@ private fun ExpandButton(
 @Composable
 private fun TabFaviconCircle(
     tab: TabGroupsStripState.Tab,
+    itemInfo: CollectionItemInfo,
     onClick: () -> Unit,
 ) {
     val focusedBorder =
@@ -298,12 +314,18 @@ private fun TabFaviconCircle(
         } else {
             Modifier
         }
+    val label = stringResource(R.string.tab_groups_strip_tab_content_description, tab.title)
 
     Box(
         modifier =
             Modifier.size(FirefoxTheme.layout.size.static600)
                 .clip(CircleShape)
-                .clickable(onClick = onClick, onClickLabel = tab.title, role = Role.Button)
+                .clickable(onClick = onClick, role = Role.Button)
+                .semantics {
+                    contentDescription = label
+                    collectionItemInfo = itemInfo
+                    selected = tab.isFocused
+                }
                 .testTag(TabGroupsTestTag.TAB_GROUPS_STRIP_TAB),
         contentAlignment = Alignment.Center,
     ) {

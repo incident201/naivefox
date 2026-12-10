@@ -315,12 +315,7 @@ impl<Src, Dst> MatrixHelpers<Src, Dst> for Transform3D<f32, Src, Dst> {
      *  a  b  0  1
      */
     fn is_2d_scale_translation(&self) -> bool {
-        (self.m33 - 1.0).abs() < NEARLY_ZERO &&
-            (self.m44 - 1.0).abs() < NEARLY_ZERO &&
-            self.m12.abs() < NEARLY_ZERO && self.m13.abs() < NEARLY_ZERO && self.m14.abs() < NEARLY_ZERO &&
-            self.m21.abs() < NEARLY_ZERO && self.m23.abs() < NEARLY_ZERO && self.m24.abs() < NEARLY_ZERO &&
-            self.m31.abs() < NEARLY_ZERO && self.m32.abs() < NEARLY_ZERO && self.m34.abs() < NEARLY_ZERO &&
-            self.m43.abs() < NEARLY_ZERO
+        api::is_2d_scale_translation(self)
     }
 
     fn as_grid_aligned_rotation(&self) -> Option<(ScaleOffset, bool)> {
@@ -435,14 +430,6 @@ pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
     (b - a) * t + a
 }
 
-#[repr(u32)]
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
-#[cfg_attr(feature = "capture", derive(Serialize))]
-#[cfg_attr(feature = "replay", derive(Deserialize))]
-pub enum TransformedRectKind {
-    AxisAligned = 0,
-    Complex = 1,
-}
 
 #[inline(always)]
 pub fn pack_as_float(value: u32) -> f32 {
@@ -684,6 +671,50 @@ pub mod test {
         let xref = LayoutTransform::scale(30.0, 11.0, 1.0)
             .then_translate(vec3(50.0, 240.0, 0.0));
         validate_convert(&xref);
+    }
+
+    #[test]
+    fn scale_offset_small_scale_rotation() {
+        // A skewed transform under a very small scale, as found in Google
+        // Slides documents that use EMUs as the unit of their content.
+        let skew = LayoutTransform::new(
+            1.6586037, -0.33344102, 0.0, 0.0,
+            0.25011343, 1.2441154, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+            267258.0, 6441.637, 0.0, 1.0,
+        );
+        let xref = skew.then_scale(0.00041010499, 0.00041010499, 1.0);
+        assert!(ScaleOffset::from_transform(&xref).is_none());
+        assert!(!xref.is_2d_scale_translation());
+
+        let xref = LayoutTransform::rotation(0.0, 0.0, 1.0, euclid::Angle::degrees(1.0))
+            .then_scale(0.001, 0.001, 1.0);
+        assert!(ScaleOffset::from_transform(&xref).is_none());
+
+        let xref = LayoutTransform::scale(0.001, 0.002, 1.0)
+            .then_translate(vec3(50.0, 240.0, 0.0));
+        validate_convert(&xref);
+        assert!(xref.is_2d_scale_translation());
+
+        let xref = LayoutTransform::scale(0.0, 1.0, 1.0);
+        assert!(ScaleOffset::from_transform(&xref).is_some());
+    }
+
+    #[test]
+    fn scale_offset_small_scale_perspective() {
+        let mut xref = LayoutTransform::scale(0.0004, 0.0004, 1.0);
+        xref.m14 = 0.00001;
+        assert!(ScaleOffset::from_transform(&xref).is_none());
+        assert!(!xref.is_2d_scale_translation());
+
+        let mut xref = LayoutTransform::scale(0.0004, 0.0004, 1.0);
+        xref.m24 = 0.00001;
+        assert!(ScaleOffset::from_transform(&xref).is_none());
+        assert!(!xref.is_2d_scale_translation());
+
+        let mut xref = LayoutTransform::scale(1.0, 1.0, 1.0);
+        xref.m14 = 0.00001;
+        assert!(ScaleOffset::from_transform(&xref).is_some());
     }
 
     fn validate_inverse(xref: &LayoutTransform) {
@@ -948,7 +979,6 @@ where
 
 #[derive(Debug)]
 pub struct Recycler {
-    pub num_allocations: usize,
 }
 
 impl Recycler {
@@ -962,7 +992,6 @@ impl Recycler {
 
     pub fn new() -> Self {
         Recycler {
-            num_allocations: 0,
         }
     }
 
@@ -977,7 +1006,6 @@ impl Recycler {
             // more memory than they need.
             //TODO: use `shrink_to` when it's stable
             *vec = Vec::with_capacity(vec.len() + vec.len() * Self::MIN_EXTRA_CAPACITY_PERCENT / 100);
-            self.num_allocations += 1;
         } else {
             vec.clear();
         }
@@ -1093,7 +1121,7 @@ fn scale_factors_large() {
 /// modification:
 ///
 /// * logs are taken in base 2 instead of base e.
-pub fn clamp_to_scale_factor(val: f32, round_down: bool) -> f32 {
+pub fn clamp_to_scale_factor(val: f32) -> f32 {
     // Arbitary scale factor limitation. We can increase this
     // for better scaling performance at the cost of worse
     // quality.
@@ -1116,13 +1144,9 @@ pub fn clamp_to_scale_factor(val: f32, round_down: bool) -> f32 {
     // next integer value.
     let power = if (power - power.round()).abs() < 1e-5 {
         power.round()
-    } else if inverse != round_down {
-        // Use floor when we are either inverted or rounding down, but
-        // not both.
+    } else if inverse {
         power.floor()
     } else {
-        // Otherwise, ceil when we are not inverted and not rounding
-        // down, or we are inverted and rounding down.
         power.ceil()
     };
 

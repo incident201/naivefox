@@ -199,90 +199,88 @@ interface FeatureCallout {
       // An array of anchor objects. Each anchor object represents a single
       // element on the page that the callout should be anchored to. The
       // callout will be anchored to the first visible element in the array.
-      anchors: [
-        {
-          // A CSS selector for the element to anchor to. The callout will be
-          // anchored to the first visible element that matches this selector.
-          // This supports a special token %triggerTab% that functions as a
-          // selector for the tab that triggered the callout, usually (but not
-          // always) the selected tab. It can be placed at any position in the
-          // selector, like other tokens. For example:
-          // "#tabbrowser-tabs %triggerTab%[visuallyselected] .tab-icon-image"
-          // This also supports a special ::%shadow% token that allows
-          // traversing into shadow DOM roots. This is required for some
-          // applications, such as anchoring callouts to elements inside
-          // shadow DOM components. It can be chained across multiple shadow
-          // DOM layers. For example:
-          // "#sidebar-main > sidebar-main::%shadow%
-          //  .tools-and-extensions::%shadow%
-          //  moz-button[view='viewReviewCheckerSidebar']"
-          // This also supports a special token ::%document% that allows
-          // traversing into a content document, such as an iframe. It
-          // can be chained with ::%shadow% to cross both document and
-          // shadow DOM boundaries. For example:
-          // "hbox.deck-selected browser::%document%
-          //  ai-window::%shadow%context-icon-button"
-          selector: string;
-          // panel_position is an object representing how the callout should be
-          // positioned relative to the anchor element.
-          //
-          // Note that the arrow position depends on the *combination* of both
-          // anchor_attachment and callout_attachment. For example, if the
-          // anchor_attachment is bottomcenter and the callout_attachment is
-          // topright, the arrow will be attached to the top edge of the
-          // callout, but towards the right side of that edge. But if
-          // anchor_attachment is changed to leftcenter, then the same
-          // callout_attachment of topright would put the arrow on the right
-          // edge of the callout, towards the top. It's easy to make a
-          // mistake, so you should always test your anchors.
-          //
-          // Note that horizontal attachment points are reversed in RTL mode
-          // (right-to-left scripts like Arabic). "leftcenter rightcenter"
-          // would put the callout to the left of the anchor in LTR, but to
-          // the right of the anchor in RTL. "bottomcenter topright" would put
-          // the callout under the anchor and flowing to the left in LTR, but
-          // under the anchor and flowing to the right in RTL.
-          panel_position: {
-            // The point on the anchor that the callout should be tied to. See
-            // PopupAttachmentPoint below for the possible values. These are the
-            // same values used by XULPopupElement.
-            anchor_attachment: PopupAttachmentPoint;
-            // The point on the callout that should be tied to the anchor.
-            callout_attachment: PopupAttachmentPoint;
-            // The flip behavior to apply to the panel when it would overflow
-            // the screen. "slide" makes the panel slide in the direction it's
-            // overflowing, to keep it on screen. If it overflows in the same
-            // direction it's aligned relative to the anchor, it will flip in
-            // that direction. This is the default behavior. "none" just allows
-            // the panel to bleed out of bounds, without flipping or sliding.
-            flip?: "slide" | "none";
-            // Offsets in pixels to apply to the callout position in the
-            // horizontal and vertical directions. Generally not needed.
-            offset_x?: number;
-            offset_y?: number;
-          };
-          // Hide the arrow that points from the callout to the anchor?
-          hide_arrow?: boolean;
-          // Whether to apply the [open] style to the anchor element when the
-          // callout is shown. Relevant for elements like buttons with an [open]
-          // style that adds shading, similar to :active. False to apply the
-          // style, true to skip it.
-          no_open_on_anchor?: boolean;
-          // The desired width of the arrow in a number of pixels. 33.94113 by
-          // default (this corresponds to a triangle with 24px edges). This
-          // also affects the height of the arrow.
-          arrow_width?: number;
-          // The desired distance between the arrow and the corner of the parent
-          // box element. A number of pixels. Default is 12px.
-          arrow_corner_distance?: number;
-          // By default, callouts are not focused when they are shown. The user
-          // must use a mouse or the F6 shortcut to interact with the callout.
-          // This property allows you to force an element inside the callout to
-          // be focused when the callout is shown. Use sparingly, as it can make
-          // callouts much more disruptive for users.
-          autofocus?: AutoFocusOptions;
-        },
-      ];
+      anchors: Array<{
+        // A CSS selector for the element to anchor to. The callout will be
+        // anchored to the first visible element that matches this selector.
+        // This supports a special token %triggerTab% that functions as a
+        // selector for the tab that triggered the callout, usually (but not
+        // always) the selected tab. It can be placed at any position in the
+        // selector, like other tokens. For example:
+        // "#tabbrowser-tabs %triggerTab%[visuallyselected] .tab-icon-image"
+        // This also supports a special ::%shadow% token that allows
+        // traversing into shadow DOM roots. This is required for some
+        // applications, such as anchoring callouts to elements inside
+        // shadow DOM components. It can be chained across multiple shadow
+        // DOM layers. For example:
+        // "#sidebar-main > sidebar-main::%shadow%
+        //  .tools-and-extensions::%shadow%
+        //  moz-button[view='viewReviewCheckerSidebar']"
+        // This also supports a special token ::%document% that allows
+        // traversing into a content document, such as an iframe. It
+        // can be chained with ::%shadow% to cross both document and
+        // shadow DOM boundaries. For example:
+        // "hbox.deck-selected browser::%document%
+        //  ai-window::%shadow%context-icon-button"
+        selector: string;
+        // panel_position is an object representing how the callout should be
+        // positioned relative to the anchor element.
+        //
+        // Note that the arrow position depends on the *combination* of both
+        // anchor_attachment and callout_attachment. For example, if the
+        // anchor_attachment is bottomcenter and the callout_attachment is
+        // topright, the arrow will be attached to the top edge of the
+        // callout, but towards the right side of that edge. But if
+        // anchor_attachment is changed to leftcenter, then the same
+        // callout_attachment of topright would put the arrow on the right
+        // edge of the callout, towards the top. It's easy to make a
+        // mistake, so you should always test your anchors.
+        //
+        // Note that horizontal attachment points are reversed in RTL mode
+        // (right-to-left scripts like Arabic). "leftcenter rightcenter"
+        // would put the callout to the left of the anchor in LTR, but to
+        // the right of the anchor in RTL. "bottomcenter topright" would put
+        // the callout under the anchor and flowing to the left in LTR, but
+        // under the anchor and flowing to the right in RTL.
+        panel_position: {
+          // The point on the anchor that the callout should be tied to. See
+          // PopupAttachmentPoint below for the possible values. These are the
+          // same values used by XULPopupElement.
+          anchor_attachment: PopupAttachmentPoint;
+          // The point on the callout that should be tied to the anchor.
+          callout_attachment: PopupAttachmentPoint;
+          // The flip behavior to apply to the panel when it would overflow
+          // the screen. "slide" makes the panel slide in the direction it's
+          // overflowing, to keep it on screen. If it overflows in the same
+          // direction it's aligned relative to the anchor, it will flip in
+          // that direction. This is the default behavior. "none" just allows
+          // the panel to bleed out of bounds, without flipping or sliding.
+          flip?: "slide" | "none";
+          // Offsets in pixels to apply to the callout position in the
+          // horizontal and vertical directions. Generally not needed.
+          offset_x?: number;
+          offset_y?: number;
+        };
+        // Hide the arrow that points from the callout to the anchor?
+        hide_arrow?: boolean;
+        // Whether to apply the [open] style to the anchor element when the
+        // callout is shown. Relevant for elements like buttons with an [open]
+        // style that adds shading, similar to :active. False to apply the
+        // style, true to skip it.
+        no_open_on_anchor?: boolean;
+        // The desired width of the arrow in a number of pixels. 33.94113 by
+        // default (this corresponds to a triangle with 24px edges). This
+        // also affects the height of the arrow.
+        arrow_width?: number;
+        // The desired distance between the arrow and the corner of the parent
+        // box element. A number of pixels. Default is 12px.
+        arrow_corner_distance?: number;
+        // By default, callouts are not focused when they are shown. The user
+        // must use a mouse or the F6 shortcut to interact with the callout.
+        // This property allows you to force an element inside the callout to
+        // be focused when the callout is shown. Use sparingly, as it can make
+        // callouts much more disruptive for users.
+        autofocus?: AutoFocusOptions;
+      }>;
       content: {
         position: "callout";
         // By default, callouts don't hide if the user clicks outside of them.
@@ -298,7 +296,7 @@ interface FeatureCallout {
         width?: string;
         // Callout card padding as a CSS value, e.g. "12px 16px" or "1em".
         // Defaults to "16px".
-        padding?: number;
+        padding?: string | number;
         // Callouts normally have a vertical layout, with rows of content. If
         // you want a single row with a more inline layout, you can use this
         // property, which works well in tandem with title_logo.
@@ -351,7 +349,7 @@ interface FeatureCallout {
         secondary_button?: {
           label: Label;
           // Extra text to show before the button.
-          text: Label;
+          text?: Label;
           has_arrow_icon?: boolean;
           disabled?: boolean | "hasActiveMultiSelect" | "hasTextInput";
           style?: "primary" | "secondary";
@@ -470,26 +468,26 @@ interface FeatureCallout {
             "--some-variable"?: string;
           };
         };
-        tiles_container: {
+        tiles_container?: {
           // Position of the tiles container relative to supporting content
           // like `above_button_content`. By default, it comes before supporting
           // content. Setting to "after_supporting_content" places it after.
           position?: null | "after_supporting_content";
           style?: {
-            padding: string;
-            margin: string;
-            marginBlock: string;
-            marginInline: string;
-            paddingBlock: string;
-            paddingInline: string;
-            flexDirection: string;
-            flexWrap: string;
-            flexFlow: string;
-            flexGrow: string;
-            flexShrink: string;
-            justifyContent: string;
-            alignItems: string;
-            gap: string;
+            padding?: string;
+            margin?: string;
+            marginBlock?: string;
+            marginInline?: string;
+            paddingBlock?: string;
+            paddingInline?: string;
+            flexDirection?: string;
+            flexWrap?: string;
+            flexFlow?: string;
+            flexGrow?: string;
+            flexShrink?: string;
+            justifyContent?: string;
+            alignItems?: string;
+            gap?: string;
           };
         };
         // The dots in the corner that show what screen you're on and how many
@@ -539,11 +537,11 @@ interface FeatureCallout {
           };
           action: {
             // One of the special message action ids.
-            type?: "string";
+            type?: string;
             // Data to pass to the action. Depends on the action.
             data?: any;
             // Dismiss screen after performing action? If there's no type, the
-            // action will *only_ dismiss the callout.
+            // action will *only* dismiss the callout.
             dismiss?: boolean;
           };
         }>;
@@ -638,17 +636,18 @@ interface LocalizableThing {
 }
 
 interface Logo {
-  imageURL: "chrome://branding/content/about-logo.svg";
-  darkModeImageURL: string;
-  reducedMotionImageURL: string;
-  darkModeReducedMotionImageURL: string;
+  // e.g. "chrome://branding/content/about-logo.svg"
+  imageURL?: string;
+  darkModeImageURL?: string;
+  reducedMotionImageURL?: string;
+  darkModeReducedMotionImageURL?: string;
   // <img> alt text. Defaults to ""
-  alt: string;
+  alt?: string;
   // CSS style overrides for the icon.
-  width: string;
-  height: string;
-  marginBlock: string;
-  marginInline: string;
+  width?: string;
+  height?: string;
+  marginBlock?: string;
+  marginInline?: string;
 }
 
 interface TitleLogo extends Logo {
@@ -660,7 +659,7 @@ interface TitleLogo extends Logo {
 // Click the Special Message Actions link at the bottom of the page.
 interface Action {
   // One of the special message action ids.
-  type?: "string";
+  type?: string;
   // Data to pass to the action. Depends on the action.
   data?: any;
   // Set to true if you want the action to dismiss the callout/tour. Can be used
@@ -807,7 +806,7 @@ interface MultiSelectItem {
   // group for your radios to make sure only one can be selected at a time.
   group?: string;
   // Set to true to make it selected/checked by default.
-  defaultValue: false;
+  defaultValue?: boolean;
   label?: Label;
   // Supporting copy for the item, rendered as a paragraph after the label and
   // wired to the checkbox with `aria-describedby`. In the "select-card" and
@@ -911,11 +910,13 @@ interface SubmenuItem {
   action?: Action;
   // Used only for type "menu". The submenu items to show when the
   // user hovers over this item. This is a recursive structure.
-  submenu: SubmenuItem[];
+  submenu?: SubmenuItem[];
   // An optional URL specifying an icon to show next to the label.
   icon?: string;
 }
 ```
+
+You can also see the JSON schema for a multistage screen content [here](https://searchfox.org/firefox-main/source/toolkit/components/messaging-system/schemas/MultiStageProtonScreenSchemas/MultiStageProtonScreenSchemas.json), which the Messaging System renders Feature Callouts from.
 
 ## Example JSON
 

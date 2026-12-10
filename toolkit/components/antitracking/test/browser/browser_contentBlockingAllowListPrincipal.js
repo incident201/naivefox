@@ -107,10 +107,7 @@ add_task(async () => {
   // See Bug 1686836, Bug 1686894.
   await SpecialPowers.pushPrefEnv({
     set: [
-      ["privacy.restrict3rdpartystorage.heuristic.redirect", false],
       ["privacy.restrict3rdpartystorage.heuristic.recently_visited", false],
-      ["privacy.restrict3rdpartystorage.heuristic.window_open", false],
-      ["dom.security.https_first_pbm", false],
     ],
   });
 });

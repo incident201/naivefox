@@ -285,22 +285,52 @@ uint32_t Localization::RemoveResourceIds(
   return ffi::localization_remove_res_ids(mRaw.get(), &ffiResourceIds);
 }
 
+static nsTArray<ffi::L10nArg> ConvertFluentArgs(
+    const nsTArray<FluentArg>& aArgs) {
+  nsTArray<ffi::L10nArg> l10nArgs(aArgs.Length());
+  for (const FluentArg& arg : aArgs) {
+    l10nArgs.AppendElement(ffi::L10nArg{
+        &arg.mName, arg.mValue.match(
+                        [](const nsCString& aValue) {
+                          return ffi::FluentArgument::String(&aValue);
+                        },
+                        [](double aValue) {
+                          return ffi::FluentArgument::Double_(aValue);
+                        })});
+  }
+  return l10nArgs;
+}
+
 already_AddRefed<Promise> Localization::FormatValue(
     const nsACString& aId, const Optional<L10nArgs>& aArgs, ErrorResult& aRv) {
   nsTArray<ffi::L10nArg> l10nArgs;
-  nsTArray<nsCString> errors;
 
   if (aArgs.WasPassed()) {
     const L10nArgs& args = aArgs.Value();
     FluentBundle::ConvertArgs(args, l10nArgs);
   }
+
+  return FormatValueInternal(aId, l10nArgs, aRv);
+}
+
+already_AddRefed<Promise> Localization::FormatValue(
+    const nsACString& aId, const nsTArray<FluentArg>& aArgs, ErrorResult& aRv) {
+  return FormatValueInternal(aId, ConvertFluentArgs(aArgs), aRv);
+}
+
+already_AddRefed<Promise> Localization::FormatValueInternal(
+    const nsACString& aId, const nsTArray<ffi::L10nArg>& aArgs,
+    ErrorResult& aRv) {
   RefPtr<Promise> promise = Promise::Create(mGlobal, aRv);
+  if (aRv.Failed()) {
+    return nullptr;
+  }
 
   ffi::localization_format_value(
-      mRaw.get(), &aId, &l10nArgs, promise,
-      [](const Promise* aPromise, const nsACString* aValue,
+      mRaw.get(), &aId, &aArgs, do_AddRef(promise).take(),
+      [](void* aPromise, const nsACString* aValue,
          const nsTArray<nsCString>* aErrors) {
-        Promise* promise = const_cast<Promise*>(aPromise);
+        RefPtr promise = dont_AddRef(static_cast<Promise*>(aPromise));
 
         ErrorResult rv;
         if (MaybeReportErrorsToGecko(*aErrors, rv,
@@ -314,6 +344,11 @@ already_AddRefed<Promise> Localization::FormatValue(
   return MaybeWrapPromise(promise);
 }
 
+already_AddRefed<Promise> Localization::FormatValue(const nsACString& aId,
+                                                    ErrorResult& aRv) {
+  return FormatValue(aId, Optional<L10nArgs>(), aRv);
+}
+
 already_AddRefed<Promise> Localization::FormatValues(
     const Sequence<OwningUTF8StringOrL10nIdArgs>& aKeys, ErrorResult& aRv) {
   nsTArray<ffi::L10nKey> l10nKeys = ConvertFromL10nKeys(aKeys);
@@ -324,12 +359,12 @@ already_AddRefed<Promise> Localization::FormatValues(
   }
 
   ffi::localization_format_values(
-      mRaw.get(), &l10nKeys, promise,
+      mRaw.get(), &l10nKeys, do_AddRef(promise).take(),
       // callback function which will be invoked by the rust code, passing the
       // promise back in.
-      [](const Promise* aPromise, const nsTArray<nsCString>* aValues,
+      [](void* aPromise, const nsTArray<nsCString>* aValues,
          const nsTArray<nsCString>* aErrors) {
-        Promise* promise = const_cast<Promise*>(aPromise);
+        RefPtr promise = dont_AddRef(static_cast<Promise*>(aPromise));
 
         ErrorResult rv;
         if (MaybeReportErrorsToGecko(*aErrors, rv,
@@ -353,13 +388,12 @@ already_AddRefed<Promise> Localization::FormatMessages(
   }
 
   ffi::localization_format_messages(
-      mRaw.get(), &l10nKeys, promise,
+      mRaw.get(), &l10nKeys, do_AddRef(promise).take(),
       // callback function which will be invoked by the rust code, passing the
       // promise back in.
-      [](const Promise* aPromise,
-         const nsTArray<ffi::OptionalL10nMessage>* aRaw,
+      [](void* aPromise, const nsTArray<ffi::OptionalL10nMessage>* aRaw,
          const nsTArray<nsCString>* aErrors) {
-        Promise* promise = const_cast<Promise*>(aPromise);
+        RefPtr promise = dont_AddRef(static_cast<Promise*>(aPromise));
 
         ErrorResult rv;
         if (MaybeReportErrorsToGecko(*aErrors, rv,
@@ -370,7 +404,7 @@ already_AddRefed<Promise> Localization::FormatMessages(
           if (!ConvertToL10nMessages(*aRaw, messages)) {
             promise->MaybeReject(NS_ERROR_OUT_OF_MEMORY);
           } else {
-            promise->MaybeResolve(std::move(messages));
+            promise->MaybeSafeResolve(std::move(messages));
           }
         }
       });
@@ -382,14 +416,27 @@ void Localization::FormatValueSync(const nsACString& aId,
                                    const Optional<L10nArgs>& aArgs,
                                    nsACString& aRetVal, ErrorResult& aRv) {
   nsTArray<ffi::L10nArg> l10nArgs;
-  nsTArray<nsCString> errors;
 
   if (aArgs.WasPassed()) {
     const L10nArgs& args = aArgs.Value();
     FluentBundle::ConvertArgs(args, l10nArgs);
   }
 
-  bool rv = ffi::localization_format_value_sync(mRaw.get(), &aId, &l10nArgs,
+  FormatValueSyncInternal(aId, l10nArgs, aRetVal, aRv);
+}
+
+void Localization::FormatValueSync(const nsACString& aId,
+                                   const nsTArray<FluentArg>& aArgs,
+                                   nsACString& aRetVal, ErrorResult& aRv) {
+  FormatValueSyncInternal(aId, ConvertFluentArgs(aArgs), aRetVal, aRv);
+}
+
+void Localization::FormatValueSyncInternal(const nsACString& aId,
+                                           const nsTArray<ffi::L10nArg>& aArgs,
+                                           nsACString& aRetVal,
+                                           ErrorResult& aRv) {
+  nsTArray<nsCString> errors;
+  bool rv = ffi::localization_format_value_sync(mRaw.get(), &aId, &aArgs,
                                                 &aRetVal, &errors);
 
   if (rv) {
@@ -398,6 +445,11 @@ void Localization::FormatValueSync(const nsACString& aId,
     aRv.ThrowInvalidStateError(
         "Can't use formatValueSync when state is async.");
   }
+}
+
+void Localization::FormatValueSync(const nsACString& aId, nsACString& aRetVal,
+                                   ErrorResult& aRv) {
+  FormatValueSync(aId, Optional<L10nArgs>(), aRetVal, aRv);
 }
 
 void Localization::FormatValuesSync(
@@ -531,7 +583,6 @@ PromiseResolver::~PromiseResolver() { mPromise = nullptr; }
  */
 already_AddRefed<Promise> Localization::MaybeWrapPromise(
     Promise* aInnerPromise) {
-  MOZ_ASSERT(aInnerPromise->State() == Promise::PromiseState::Pending);
   // For system principal we don't need to wrap the
   // result promise at all.
   nsIPrincipal* principal = mGlobal->PrincipalOrNull();

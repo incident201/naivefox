@@ -28,10 +28,15 @@ add_setup(async function () {
     originalDefaults[name] = unifiedSearchButtonDefaults.getBoolPref(name);
     unifiedSearchButtonDefaults.setBoolPref(name, false);
   }
+  // These tests expect email addresses to be visited by default.
+  let urlbarDefaults = Services.prefs.getDefaultBranch("browser.urlbar.");
+  let searchEmailAddresses = urlbarDefaults.getBoolPref("searchEmailAddresses");
+  urlbarDefaults.setBoolPref("searchEmailAddresses", false);
   registerCleanupFunction(async () => {
     for (let [name, value] of Object.entries(originalDefaults)) {
       unifiedSearchButtonDefaults.setBoolPref(name, value);
     }
+    urlbarDefaults.setBoolPref("searchEmailAddresses", searchEmailAddresses);
     Services.prefs.clearUserPref(QUICKACTIONS_PREF);
     Services.prefs.clearUserPref(SUGGEST_ENABLED_PREF);
     Services.prefs.clearUserPref(PRIVATE_SEARCH_PREF);
@@ -402,7 +407,7 @@ add_task(async function () {
     ],
   });
 
-  for (let sapName of ["searchbar", "newtab_searchbar"]) {
+  for (let sapName of UrlbarShared.SEARCHBAR_SAPS) {
     info(`Forced search through ${sapName}, keyword.enabled = false`);
     query = "bacon";
     context = createContext(query, { isPrivate: false, sapName });
@@ -882,6 +887,95 @@ add_task(async function dont_fixup_urls_with_at_symbol() {
   });
 });
 
+add_task(async function search_email_addresses() {
+  Services.prefs.setBoolPref("browser.urlbar.searchEmailAddresses", true);
+
+  info("search for an e-mail address without a protocol");
+  let query = "a@b.com";
+  let context = createContext(query, { isPrivate: false });
+  await check_results({
+    context,
+    matches: [
+      makeSearchResult(context, {
+        engineName: SUGGESTIONS_ENGINE_NAME,
+        heuristic: true,
+      }),
+    ],
+  });
+
+  info("visit an e-mail address like URL with a protocol");
+  query = "http://a@b.com";
+  context = createContext(query, { isPrivate: false });
+  await check_results({
+    context,
+    matches: [
+      makeVisitResult(context, {
+        source: UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
+        uri: `${query}/`,
+        title: `${query}/`,
+        heuristic: true,
+      }),
+    ],
+  });
+
+  info("visit user:pass@host on a public host as it is not an e-mail address");
+  query = "user:pass@example.com";
+  context = createContext(query, { isPrivate: false });
+  await check_results({
+    context,
+    matches: [
+      makeVisitResult(context, {
+        source: UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
+        uri: `http://${query}/`,
+        title: `${query}/`,
+        heuristic: true,
+      }),
+    ],
+  });
+
+  // Hosts without a known public suffix are local, so they are visited rather
+  // than sending the user and host names to the search engine.
+  Services.prefs.setBoolPref("browser.fixup.domainwhitelist.intranet", true);
+  for (query of ["admin@192.168.1.1", "user@localhost", "me@intranet"]) {
+    info(`visit ${query} as its host has no known public suffix`);
+    context = createContext(query, { isPrivate: false });
+    await check_results({
+      context,
+      matches: [
+        makeVisitResult(context, {
+          source: UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
+          uri: `http://${query}/`,
+          title: `${query}/`,
+          heuristic: true,
+        }),
+        makeSearchResult(context, {
+          engineName: SUGGESTIONS_ENGINE_NAME,
+        }),
+      ],
+    });
+  }
+  Services.prefs.clearUserPref("browser.fixup.domainwhitelist.intranet");
+
+  info("visit an e-mail address when keyword.enabled = false");
+  Services.prefs.setBoolPref("keyword.enabled", false);
+  query = "a@b.com";
+  context = createContext(query, { isPrivate: false });
+  await check_results({
+    context,
+    matches: [
+      makeVisitResult(context, {
+        source: UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
+        uri: `http://${query}/`,
+        title: `${query}/`,
+        heuristic: true,
+      }),
+    ],
+  });
+
+  Services.prefs.clearUserPref("keyword.enabled");
+  Services.prefs.clearUserPref("browser.urlbar.searchEmailAddresses");
+});
+
 add_task(async function url_in_search_mode() {
   Services.prefs.clearUserPref("keyword.enabled");
   let query = "mozilla.org";
@@ -906,7 +1000,7 @@ add_task(async function url_in_search_mode() {
     ],
   });
 
-  let checkVisit = async sapName => {
+  let checkSearchThenVisit = async sapName => {
     context = createContext(query, {
       isPrivate: false,
       sapName,
@@ -916,34 +1010,47 @@ add_task(async function url_in_search_mode() {
     await check_results({
       context,
       matches: [
+        makeSearchResult(context, {
+          engineName: SUGGESTIONS_ENGINE_NAME,
+          heuristic: true,
+        }),
         makeVisitResult(context, {
           source: UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
           uri: `http://${query}/`,
           title: `${query}/`,
-          heuristic: true,
-        }),
-        makeSearchResult(context, {
-          engineName: SUGGESTIONS_ENGINE_NAME,
+          tags: null,
+          suggestedIndex: 1,
+          providerName: "UrlbarProviderSearchModeUrl",
         }),
       ],
     });
   };
 
-  info("A URL is visited in the newtab search bar's engine search mode");
-  await checkVisit("newtab_searchbar");
+  info("A URL is offered in the newtab search bar's engine search mode");
+  await checkSearchThenVisit("newtab_searchbar");
 
   Services.prefs.setBoolPref("browser.urlbar.unifiedSearchButton.always", true);
 
-  info("A URL is visited in an engine search mode with navigation enabled");
-  await checkVisit("urlbar");
+  info("A URL is offered in an engine search mode with navigation enabled");
+  await checkSearchThenVisit("urlbar");
 
-  info("A URL is not visited in a local search mode");
+  info("A URL is visited in a local search mode");
   context = createContext(query, {
     isPrivate: false,
     searchMode: { source: UrlbarShared.RESULT_SOURCE.BOOKMARKS },
     sources: [UrlbarShared.RESULT_SOURCE.BOOKMARKS],
   });
-  await check_results({ context, matches: [] });
+  await check_results({
+    context,
+    matches: [
+      makeVisitResult(context, {
+        source: UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
+        uri: `http://${query}/`,
+        title: `${query}/`,
+        heuristic: true,
+      }),
+    ],
+  });
 
   info("A URL is searched for in the search bar's engine search mode");
   context = createContext(query, {
@@ -982,29 +1089,31 @@ add_task(async function url_search_in_search_mode() {
     await check_results({
       context,
       matches: [
+        makeSearchResult(context, {
+          engineName: SUGGESTIONS_ENGINE_NAME,
+          heuristic: true,
+        }),
         makeVisitResult(context, {
           source: UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
           uri,
           title,
           iconUri,
-          heuristic: true,
-        }),
-        makeSearchResult(context, {
-          engineName: SUGGESTIONS_ENGINE_NAME,
+          tags: null,
           suggestedIndex: 1,
+          providerName: "UrlbarProviderSearchModeUrl",
         }),
       ],
     });
   };
 
-  info("A search is offered for an origin");
+  info("A visit is offered for an origin");
   await checkUrl("mozilla.org", {
     uri: "http://mozilla.org/",
     title: "mozilla.org/",
     sources: [UrlbarShared.RESULT_SOURCE.SEARCH],
   });
 
-  info("A search is offered for a URL with a path");
+  info("A visit is offered for a URL with a path");
   await checkUrl("mozilla.org/foo", {
     uri: "http://mozilla.org/foo",
     title: "mozilla.org/foo",
@@ -1012,7 +1121,7 @@ add_task(async function url_search_in_search_mode() {
     sources: [UrlbarShared.RESULT_SOURCE.SEARCH],
   });
 
-  info("A search is offered for a URL with a scheme");
+  info("A visit is offered for a URL with a scheme");
   await checkUrl("https://mozilla.org/foo", {
     uri: "https://mozilla.org/foo",
     title: "https://mozilla.org/foo",
@@ -1020,7 +1129,7 @@ add_task(async function url_search_in_search_mode() {
     sources: [UrlbarShared.RESULT_SOURCE.SEARCH],
   });
 
-  info("A search is offered with historyInSearchMode enabled");
+  info("A visit is offered with historyInSearchMode enabled");
   Services.prefs.setBoolPref(
     "browser.urlbar.unifiedSearchButton.historyInSearchMode",
     true
@@ -1094,16 +1203,18 @@ add_task(async function url_search_in_search_mode_dedupes_form_history() {
   await check_results({
     context,
     matches: [
+      makeSearchResult(context, {
+        engineName: SUGGESTIONS_ENGINE_NAME,
+        heuristic: true,
+      }),
       makeVisitResult(context, {
         source: UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
         uri: `http://${query}`,
         title: query,
         iconUri: "page-icon:http://mozilla.org/",
-        heuristic: true,
-      }),
-      makeSearchResult(context, {
-        engineName: SUGGESTIONS_ENGINE_NAME,
+        tags: null,
         suggestedIndex: 1,
+        providerName: "UrlbarProviderSearchModeUrl",
       }),
       makeFormHistoryResult(context, {
         suggestion: `${query}bar`,

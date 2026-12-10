@@ -140,6 +140,10 @@ class NativeLayerRootRemoteWaylandParent;
 class NativeLayerRootWayland;
 }  // namespace layers
 
+namespace gfx {
+class DataSourceSurface;
+}  // namespace gfx
+
 namespace widget {
 class DBusMenuBar;
 class Screen;
@@ -151,8 +155,6 @@ class nsWindowWaylandToplevel;
 class nsWindowWaylandPopup;
 }  // namespace widget
 }  // namespace mozilla
-
-class gfxImageSurface;
 
 class nsWindow : public nsIWidget {
  public:
@@ -216,6 +218,7 @@ class nsWindow : public nsIWidget {
   LayoutDeviceIntSize GetClientSize() override;
   LayoutDeviceIntPoint GetClientOffset() override;
   LayoutDeviceIntPoint GetScreenEdgeSlop() override;
+  DesktopIntMargin GetClientMarginUnscaled() const;
   nsresult GetRestoredBounds(LayoutDeviceIntRect&) override;
   bool PersistClientBounds() const override { return true; }
   LayoutDeviceIntMargin NormalSizeModeClientToWindowMargin() override;
@@ -249,16 +252,11 @@ class nsWindow : public nsIWidget {
     // CSD decorations and system titlebar size on X11.
     DesktopIntMargin mClientMargin;
 
-    static Bounds Compute(const nsWindow*);
-#ifdef MOZ_X11
-    static Bounds ComputeX11(const nsWindow*);
-#endif
-#ifdef MOZ_WAYLAND
-    static Bounds ComputeWayland(const nsWindow*);
-#endif
     static DesktopIntMargin ComputeCSDMargin(GtkWidget* aShell,
                                              GtkWidget* aChild);
   };
+  virtual Bounds ComputeBounds() = 0;
+
   void SchedulePendingBounds();
   void MaybeRecomputeBounds();
 
@@ -269,6 +267,7 @@ class nsWindow : public nsIWidget {
   void SetIcon(const nsAString& aIconSpec) override;
   void SetWindowClass(const nsAString& xulWinType, const nsAString& xulWinClass,
                       const nsAString& xulWinName) override;
+  void UpdateWindowClass(const nsAString& aXulWinClass) override;
   LayoutDeviceIntPoint WidgetToScreenOffset() override;
   DesktopIntPoint WidgetToScreenOffsetUnscaled();
   void CaptureRollupEvents(bool aDoCapture) override;
@@ -294,6 +293,9 @@ class nsWindow : public nsIWidget {
   gint ConvertBorderStyles(BorderStyle aStyle);
 
   mozilla::widget::IMContextWrapper* GetIMContext() const { return mIMContext; }
+  already_AddRefed<nsIGtkIMETester> AttachGtkIMEEmulator(
+      nsIGtkIMContextEmulator* aEmulator) final;
+  void DetachGtkIMEEmulator(nsIGtkIMContextEmulator* aEmulator) final;
 
   bool DispatchCommandEvent(nsAtom* aCommand);
 
@@ -390,6 +392,8 @@ class nsWindow : public nsIWidget {
   bool IsPopup() const;
   bool IsWaylandPopup() const;
   bool IsDragPopup() { return mIsDragPopup; };
+  bool ToplevelUsesCSD() const;
+  bool HasReceivedSizeAllocate() const { return mHasReceivedSizeAllocate; }
 
   nsAutoCString GetDebugTag() const;
 
@@ -397,7 +401,8 @@ class nsWindow : public nsIWidget {
                          const LayoutDeviceIntPoint& aRefPoint, guint aTime);
   static void UpdateDragStatus(GdkDragContext* aDragContext,
                                nsIDragService* aDragService);
-  void SetDragSource(GdkDragContext* aSourceDragContext);
+  // Keep a popup open while a GTK drag we started from it runs (Wayland).
+  void SetIsDragSource(bool aIsDragSource);
 
   WidgetEventTime GetWidgetEventTime(guint32 aEventTime);
   mozilla::TimeStamp GetEventTimeStamp(guint32 aEventTime);
@@ -443,7 +448,7 @@ class nsWindow : public nsIWidget {
       uint32_t aPointerOrientation,
       nsISynthesizedEventCallback* aCallback) override;
 
-  nsresult SynthesizeNativeTouchPadPinch(TouchpadGesturePhase aEventPhase,
+  nsresult SynthesizeNativeTouchpadPinch(TouchpadGesturePhase aEventPhase,
                                          float aScale,
                                          LayoutDeviceIntPoint aPoint,
                                          int32_t aModifierFlags) override;
@@ -525,8 +530,9 @@ class nsWindow : public nsIWidget {
 
   void GtkWidgetDestroyHandler(GtkWidget* aWidget);
 
-  void SetDragPopupSurface(RefPtr<gfxImageSurface> aDragPopupSurface,
-                           const LayoutDeviceIntRegion& aInvalidRegion);
+  void SetDragPopupSurface(
+      RefPtr<mozilla::gfx::DataSourceSurface> aDragPopupSurface,
+      const LayoutDeviceIntRegion& aInvalidRegion);
 
   static nsWindow* FromGtkWidget(GtkWidget* widget);
   static nsWindow* FromGdkWindow(GdkWindow* window);
@@ -565,6 +571,11 @@ class nsWindow : public nsIWidget {
   virtual void EnableVSyncSource() {}
   virtual void DisableVSyncSource() {}
   virtual void WatchHiddenVSyncSource() {}
+
+  virtual bool IsFullscreenSupported() { return true; };
+
+  virtual void StartWindowDrag(int aX, int aY, int aTime);
+  virtual void ResizeWindowDrag(GdkWindowEdge aEdge, GdkEventButton* aEvent);
 
   // event handling code
   void DispatchActivateEvent(void);
@@ -622,12 +633,9 @@ class nsWindow : public nsIWidget {
   GtkTextDirection GetTextDirection();
 
   bool DrawsToCSDTitlebar() const;
-  bool ToplevelUsesCSD() const;
 
   void CreateAndPutGdkScrollEvent(mozilla::LayoutDeviceIntPoint aPoint,
                                   double aDeltaX, double aDeltaY);
-
-  bool IsFullscreenSupported();
 
   nsCString mGtkWindowAppClass;
   nsCString mGtkWindowAppName;
@@ -648,7 +656,7 @@ class nsWindow : public nsIWidget {
   RefPtr<mozilla::layers::NativeLayerRootWayland>
       mNativeLayerRootForRemoteWaylandParent;
 #endif
-  RefPtr<gfxImageSurface> mDragPopupSurface;
+  RefPtr<mozilla::gfx::DataSourceSurface> mDragPopupSurface;
   LayoutDeviceIntRegion mDragPopupSurfaceRegion;
 
   PlatformCompositorWidgetDelegate* mCompositorWidgetDelegate = nullptr;
@@ -820,6 +828,8 @@ class nsWindow : public nsIWidget {
 
   void CreateCompositor(int aWidth, int aHeight) override;
   void DestroyCompositor() override;
+  void NotifyCompositorSessionLost(
+      mozilla::layers::CompositorSession* aSession) override;
 #ifdef MOZ_WAYLAND
   void CloseNativeLayerRootRemoteWaylandParent();
 #endif
@@ -952,8 +962,6 @@ class nsWindow : public nsIWidget {
   // XDG_ACTIVATION_TOKEN/DESKTOP_STARTUP_ID) env vars.
   nsCString mWindowActivationTokenFromEnv;
   mozilla::widget::WindowSurfaceProvider mSurfaceProvider;
-  GdkDragContext* mSourceDragContext = nullptr;
-  bool mSourceDragContextActive = false;
   mozilla::Sides mResizableEdges{mozilla::SideBits::eAll};
   // Running in kiosk mode and requested to stay on specified monitor.
   // If monitor is removed minimize the window.

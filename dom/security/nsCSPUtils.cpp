@@ -314,6 +314,7 @@ CSPDirective CSP_ContentTypeToDirective(nsContentPolicyType aType) {
     case nsIContentPolicy::TYPE_IMAGESET:
     case nsIContentPolicy::TYPE_INTERNAL_IMAGE:
     case nsIContentPolicy::TYPE_INTERNAL_IMAGE_PRELOAD:
+    case nsIContentPolicy::TYPE_INTERNAL_IMAGESET_PRELOAD:
     case nsIContentPolicy::TYPE_INTERNAL_IMAGE_FAVICON:
     case nsIContentPolicy::TYPE_INTERNAL_IMAGE_NOTIFICATION:
     case nsIContentPolicy::TYPE_INTERNAL_EXTERNAL_RESOURCE:
@@ -835,7 +836,7 @@ bool nsCSPHostSrc::permits(nsIURI* aUri, bool aWasRedirected, bool aReportOnly,
   // 4.9) Path matching: If there is a path, we have to enforce
   // path-level matching, unless the channel got redirected, see:
   // http://www.w3.org/TR/CSP11/#source-list-paths-and-redirects
-  if (!aWasRedirected && !mPath.IsEmpty()) {
+  if (!aWasRedirected && !mDecodedPath.IsEmpty()) {
     // converting aUri into nsIURL so we can strip query and ref
     // example.com/test#foo     -> example.com/test
     // example.com/test?val=foo -> example.com/test
@@ -856,20 +857,13 @@ bool nsCSPHostSrc::permits(nsIURI* aUri, bool aWasRedirected, bool aReportOnly,
     nsString decodedUriPath;
     CSP_PercentDecodeStr(NS_ConvertUTF8toUTF16(uriPath), decodedUriPath);
 
-    // check if the last character of mPath is '/'; if so
-    // we just have to check loading resource is within
-    // the allowed path.
-    if (mPath.Last() == '/') {
-      if (!StringBeginsWith(decodedUriPath, mPath)) {
+    // A trailing slash allows any resource within the source directory.
+    if (mDecodedPath.Last() == '/') {
+      if (!StringBeginsWith(decodedUriPath, mDecodedPath)) {
         return false;
       }
-    }
-    // otherwise mPath refers to a specific file, and we have to
-    // check if the loading resource matches the file.
-    else {
-      if (!mPath.Equals(decodedUriPath)) {
-        return false;
-      }
+    } else if (!mDecodedPath.Equals(decodedUriPath)) {
+      return false;
     }
   }
 
@@ -917,7 +911,13 @@ void nsCSPHostSrc::setScheme(const nsAString& aScheme) {
 
 void nsCSPHostSrc::setPort(const nsAString& aPort) { mPort = aPort; }
 
-void nsCSPHostSrc::appendPath(const nsAString& aPath) { mPath.Append(aPath); }
+void nsCSPHostSrc::appendPath(const nsAString& aPath) {
+  mPath.Append(aPath);
+
+  nsAutoString decodedPart;
+  CSP_PercentDecodeStr(aPath, decodedPart);
+  mDecodedPath.Append(decodedPart);
+}
 
 /* ===== nsCSPKeywordSrc ===================== */
 
@@ -1380,6 +1380,7 @@ bool nsCSPDirective::permits(CSPDirective aDirective, nsILoadInfo* aLoadInfo,
       nsTArray<nsCSPHashSrc*> integrityExpressions;
       bool hasUrlHash = false;
       bool hasStrictDynamicKeyword = false;
+      bool hasStrictDynamicUrlKeyword = false;
       for (nsCSPBaseSrc* src : mSrcs) {
         if (src->isHash()) {
           integrityExpressions.AppendElement(static_cast<nsCSPHashSrc*>(src));
@@ -1387,6 +1388,8 @@ bool nsCSPDirective::permits(CSPDirective aDirective, nsILoadInfo* aLoadInfo,
           hasUrlHash = true;
         } else if (src->isKeyword(CSP_STRICT_DYNAMIC)) {
           hasStrictDynamicKeyword = true;
+        } else if (src->isKeyword(CSP_STRICT_DYNAMIC_URL)) {
+          hasStrictDynamicUrlKeyword = true;
         }
       }
 
@@ -1436,6 +1439,25 @@ bool nsCSPDirective::permits(CSPDirective aDirective, nsILoadInfo* aLoadInfo,
 
         CSPUTILSLOG(
             ("  Allowed by 'strict-dynamic' because not-parser-inserted"));
+        return true;
+      }
+
+      // 'strict-dynamic-url' allows script requests triggered by
+      // non-parser-inserted <script> elements. Unlike 'strict-dynamic', it
+      // doesn't block parser-inserted scripts, nor does it make host-source,
+      // scheme-source and 'self' expressions be ignored, so those requests
+      // continue to the checks below.
+      //
+      // The pre-request check in the PR doesn't have a step for this yet, so
+      // this follows §8.2 Usage of "'strict-dynamic'" in the PR and Chromium.
+      if (hasStrictDynamicUrlKeyword &&
+          aDirective == CSPDirective::SCRIPT_SRC_ELEM_DIRECTIVE &&
+          // GetParserCreatedScript() isn't set for XSLT.
+          aLoadInfo->InternalContentPolicyType() !=
+              nsIContentPolicy::TYPE_XSLT &&
+          !aLoadInfo->GetParserCreatedScript()) {
+        CSPUTILSLOG(
+            ("  Allowed by 'strict-dynamic-url' because not-parser-inserted"));
         return true;
       }
 
@@ -1541,11 +1563,14 @@ bool nsCSPDirective::allowsAllInlineBehavior(CSPDirective aDir) const {
     }
 
     // Step 2.2. If type is "script", "script attribute" or "navigation" and
-    // expression matches the keyword-source "'strict-dynamic'", return "Does
-    // Not Allow".
+    // expression matches the keyword-source "'strict-dynamic'" or
+    // "'strict-dynamic-url'", return "Does Not Allow".
+    // 'strict-dynamic-url' is added by
+    // https://github.com/w3c/webappsec-csp/pull/784
     if ((aDir == nsIContentSecurityPolicy::SCRIPT_SRC_ELEM_DIRECTIVE ||
          aDir == nsIContentSecurityPolicy::SCRIPT_SRC_ATTR_DIRECTIVE) &&
-        src->isKeyword(CSP_STRICT_DYNAMIC)) {
+        (src->isKeyword(CSP_STRICT_DYNAMIC) ||
+         src->isKeyword(CSP_STRICT_DYNAMIC_URL))) {
       return false;
     }
 
@@ -1815,6 +1840,20 @@ bool nsCSPDirective::hasReportSampleKeyword() const {
   return false;
 }
 
+bool nsCSPDirective::isStrict() const {
+  bool hasNoneOrSelf = false;
+  for (nsCSPBaseSrc* src : mSrcs) {
+    if (src->isReportSample()) {
+      continue;
+    }
+    if (!src->isKeyword(CSP_NONE) && !src->isSelf()) {
+      return false;
+    }
+    hasNoneOrSelf = true;
+  }
+  return hasNoneOrSelf;
+}
+
 bool nsCSPDirective::ContainsTrustedTypesDirectivePolicyName(
     const nsAString& aPolicyName) const {
   MOZ_ASSERT(mDirective == nsIContentSecurityPolicy::TRUSTED_TYPES_DIRECTIVE);
@@ -1928,10 +1967,7 @@ void nsUpgradeInsecureDirective::getDirName(nsAString& outStr) const {
 
 /* ===== nsCSPPolicy ========================= */
 
-nsCSPPolicy::nsCSPPolicy()
-    : mUpgradeInsecDir(nullptr),
-      mReportOnly(false),
-      mDeliveredViaMetaTag(false) {
+nsCSPPolicy::nsCSPPolicy() : mReportOnly(false), mDeliveredViaMetaTag(false) {
   CSPUTILSLOG(("nsCSPPolicy::nsCSPPolicy"));
 }
 
@@ -1945,7 +1981,8 @@ nsCSPPolicy::~nsCSPPolicy() {
 
 bool nsCSPPolicy::permits(CSPDirective aDir, nsILoadInfo* aLoadInfo,
                           nsIURI* aUri, nsIURI* aOriginalURIIfRedirect,
-                          bool aSpecific, nsAString& outViolatedDirective,
+                          bool aSpecific, bool aUpgradeInsecure,
+                          nsAString& outViolatedDirective,
                           nsAString& outViolatedDirectiveString) const {
   if (CSPUTILSLOGENABLED()) {
     CSPUTILSLOG(("nsCSPPolicy::permits, aUri: %s, aDir: %s, aSpecific: %s",
@@ -1966,7 +2003,7 @@ bool nsCSPPolicy::permits(CSPDirective aDir, nsILoadInfo* aLoadInfo,
     if (mDirectives[i]->equals(aDir)) {
       if (!mDirectives[i]->permits(aDir, aLoadInfo, aUri,
                                    aOriginalURIIfRedirect, mReportOnly,
-                                   mUpgradeInsecDir)) {
+                                   aUpgradeInsecure)) {
         mDirectives[i]->getDirName(outViolatedDirective);
         mDirectives[i]->toString(outViolatedDirectiveString);
         return false;
@@ -1982,7 +2019,7 @@ bool nsCSPPolicy::permits(CSPDirective aDir, nsILoadInfo* aLoadInfo,
   // Avoid relooping, just store the result of default-src while looping.
   if (!aSpecific && defaultDir) {
     if (!defaultDir->permits(aDir, aLoadInfo, aUri, aOriginalURIIfRedirect,
-                             mReportOnly, mUpgradeInsecDir)) {
+                             mReportOnly, aUpgradeInsecure)) {
       defaultDir->getDirName(outViolatedDirective);
       defaultDir->toString(outViolatedDirectiveString);
       return false;
@@ -2044,9 +2081,7 @@ bool nsCSPPolicy::isStrict() const {
   }
   for (nsCSPDirective* directive : mDirectives) {
     if (directive->equals(nsIContentSecurityPolicy::BASE_URI_DIRECTIVE)) {
-      // This works because 'none' is only included by the parser when no
-      // other source except 'report-sample' is used.
-      return directive->allows(CSP_NONE);
+      return directive->isStrict();
     }
   }
   return false;

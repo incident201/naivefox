@@ -213,7 +213,8 @@ class Repository(abc.ABC):
             D - Include files that were deleted
             M - Include files that were modified
 
-        By default, all three will be included.
+        By default, all three will be included. A renamed file counts as its
+        old path deleted and its new path added.
 
         ``mode`` can be one of 'unstaged', 'staged' or 'all'. Only has an
         effect on git. Defaults to 'unstaged'.
@@ -356,12 +357,18 @@ class Repository(abc.ABC):
             dest_branch = f"{global_prefix}{dest_branch}"
 
         with self.try_commit(message, changed_files) as head:
+            rev = self._try_head_to_commit(head)
             self.push(
                 remote,
-                ref=head,
+                ref=rev,
                 dest_branch=dest_branch,
                 force=True,
             )
+        return rev
+
+    def _try_head_to_commit(self, head: str) -> str:
+        """Return the commit SHA for the `head` yielded by `try_commit`."""
+        return head
 
     @abc.abstractmethod
     def _push_to_hg_try(self, message, changed_files, remote, allow_log_capture):
@@ -386,25 +393,35 @@ class Repository(abc.ABC):
 
         If `allow_log_capture` is set to `True`, then the push-to-try will be run using
         Popen instead of check_call so that the logs can be captured elsewhere.
+
+        Returns the pushed commit SHA when pushing to a git remote, otherwise None.
         """
         if HG_TRY_URL in remote:
             self._push_to_hg_try(message, changed_files, remote, allow_log_capture)
-        else:
-            self._push_to_git_try(message, changed_files, remote)
+            return None
+        return self._push_to_git_try(message, changed_files, remote)
 
     @abc.abstractmethod
     def update(self, ref):
         """Update the working directory to the specified reference."""
 
-    def commit(self, message, author=None, date=None, paths=None):
+    def commit(
+        self, message, author=None, date=None, paths=None, include_unstaged=False
+    ):
         """Create a commit using the provided commit message. The author, date,
         and files/paths to be included may also be optionally provided. The
         message, author and date arguments must be strings, and are passed as-is
         to the commit command. Multiline commit messages are supported. The
         paths argument must be None or an array of strings that represents the
         set of files and folders to include in the commit.
+
+        include_unstaged also commits changes to tracked files that haven't been
+        staged, as Mercurial and jj always do. It can't be used with paths.
         """
         args = ["commit", "-m", message]
+        if include_unstaged and self.name == "git":
+            assert paths is None, "include_unstaged can't be used with paths"
+            args.append("--all")
         if author is not None:
             if self.name == "hg":
                 args = args + ["--user", author]

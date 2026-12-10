@@ -15,6 +15,7 @@
 #include "mozilla/SyncRunnable.h"
 #include "mozilla/TaskQueue.h"
 #include "mozilla/gfx/2D.h"
+#include "mozilla/gfx/BuildConstants.h"
 #include "mozilla/gfx/CanvasManagerParent.h"
 #include "mozilla/gfx/CanvasRenderThread.h"
 #include "mozilla/gfx/DataSourceSurfaceWrapper.h"
@@ -139,7 +140,7 @@ mozilla::ipc::IPCResult CanvasTranslator::RecvInitTranslator(
   mTextureType = aTextureType;
   mWebglTextureType = aWebglTextureType;
   mBackendType = aBackendType;
-  mOtherPid = OtherPid();
+  mOtherChildID = OtherChildID();
 
   mHeaderShmem = aReadHandle.Map();
   if (!mHeaderShmem) {
@@ -150,9 +151,17 @@ mozilla::ipc::IPCResult CanvasTranslator::RecvInitTranslator(
   mHeader = mHeaderShmem.DataAs<Header>();
 
   mWriterSemaphore.reset(CrossProcessSemaphore::Create(std::move(aWriterSem)));
+  if (!mWriterSemaphore) {
+    Deactivate();
+    return IPC_FAIL(this, "Failed to create canvas writer semaphore.");
+  }
   mWriterSemaphore->CloseHandle();
 
   mReaderSemaphore.reset(CrossProcessSemaphore::Create(std::move(aReaderSem)));
+  if (!mReaderSemaphore) {
+    Deactivate();
+    return IPC_FAIL(this, "Failed to create canvas reader semaphore.");
+  }
   mReaderSemaphore->CloseHandle();
 
   if (!CreateReferenceTexture()) {
@@ -492,47 +501,56 @@ void CanvasTranslator::GetDataSurface(uint32_t aId, uint64_t aSurfaceRef) {
                    dstStride.value(), format, dstSize);
 }
 
-already_AddRefed<gfx::SourceSurface> CanvasTranslator::WaitForSurface(
-    uintptr_t aId, Maybe<layers::SurfaceDescriptor>* aDesc) {
-  // If it's not safe to flush the event queue, then don't try to wait.
+already_AddRefed<gfx::SourceSurface>
+CanvasTranslator::TryResolveExportedSurface(
+    uintptr_t aExportId,
+    Maybe<layers::SurfaceDescriptor>* aOutSharedSurfaceDesc) {
   if (!gfx::gfxVars::UseAcceleratedCanvas2D() ||
       !UsePendingCanvasTranslatorEvents() || !IsInTaskQueue()) {
     return nullptr;
   }
-  ReferencePtr idRef(aId);
-  ExportSurface* surf = LookupExportSurface(idRef);
-  if (!surf || !surf->mData) {
+
+  const ReferencePtr exportId(aExportId);
+  ExportSurface* surface = LookupExportSurface(exportId);
+  if (!surface || !surface->mData) {
     if (!HasPendingEvent()) {
       return nullptr;
     }
 
-    // If the surface doesn't exist yet, that may be because the events
-    // that produce it still need to be processed. Flush out any events
-    // currently in the queue, that by now should have been placed in
-    // the queue but for which processing has not yet occurred..
+    // Replay pending events up to the current checkpoint, then look up the
+    // export again. Replay can stop before the checkpoint if it pauses.
     mFlushCheckpoint = mHeader->eventCount;
     HandleCanvasTranslatorEvents();
     mFlushCheckpoint = 0;
-    // If there is still no surface, then it is unlikely to be produced
-    // now, so give up.
-    surf = LookupExportSurface(idRef);
-    if (!surf || !surf->mData) {
+    surface = LookupExportSurface(exportId);
+    if (!surface || !surface->mData) {
       return nullptr;
     }
   }
-  // If we need to export a surface descriptor, then ensure we can export
-  // to an accelerated type from the WebGL context.
-  if (aDesc && mWebglTextureType != TextureType::Unknown && mSharedContext &&
-      !mSharedContext->IsContextLost()) {
-    surf->mSharedSurface =
-        mSharedContext->ExportSharedSurface(mWebglTextureType, surf->mData);
-    if (surf->mSharedSurface && surf->mSharedSurface->IsValid()) {
-      surf->mSharedSurface->BeginRead();
-      *aDesc = surf->mSharedSurface->ToSurfaceDescriptor();
-      surf->mSharedSurface->EndRead();
-    }
+
+  if (aOutSharedSurfaceDesc) {
+    TryExportSharedSurfaceDescriptor(*surface, *aOutSharedSurfaceDesc);
   }
-  return do_AddRef(surf->mData);
+  return do_AddRef(surface->mData);
+}
+
+void CanvasTranslator::TryExportSharedSurfaceDescriptor(
+    ExportSurface& aSurface,
+    Maybe<layers::SurfaceDescriptor>& aOutSharedSurfaceDesc) {
+  if (mWebglTextureType == TextureType::Unknown || !mSharedContext ||
+      mSharedContext->IsContextLost()) {
+    return;
+  }
+
+  aSurface.mSharedSurface =
+      mSharedContext->ExportSharedSurface(mWebglTextureType, aSurface.mData);
+  if (!aSurface.mSharedSurface || !aSurface.mSharedSurface->IsValid()) {
+    return;
+  }
+
+  aSurface.mSharedSurface->BeginRead();
+  aOutSharedSurfaceDesc = aSurface.mSharedSurface->ToSurfaceDescriptor();
+  aSurface.mSharedSurface->EndRead();
 }
 
 void CanvasTranslator::RemoveExportSurface(gfx::ReferencePtr aRefPtr) {
@@ -623,7 +641,16 @@ bool CanvasTranslator::TryDrawTargetWebglFallback(
                                    aWebgl->GetSize(), aWebgl->GetFormat())) {
     bool success = aWebgl->CopyToFallback(dt);
     if (info.mRefPtr) {
+      // AddDrawTarget clears the current DrawTarget if it is the one being
+      // replaced. The content process sends SetCurrentDrawTarget only when it
+      // switches canvases, so it won't send it again for this canvas, and its
+      // next drawing events would find no current DrawTarget and be skipped.
+      // Make the replacement current instead.
+      bool wasCurrent = GetCurrentDrawTarget() == aWebgl;
       AddDrawTarget(info.mRefPtr, dt);
+      if (wasCurrent) {
+        SetCurrentDrawTarget(info.mRefPtr);
+      }
     }
     return success;
   }
@@ -768,7 +795,11 @@ bool CanvasTranslator::ReadNextEvent(EventType& aEventType) {
     }
     MOZ_RELEASE_ASSERT(mHeader->readerState == State::Processing);
     // The writer has just signaled us, so consume it before returning
-    MOZ_ALWAYS_TRUE(mReaderSemaphore->Wait());
+    if (!mReaderSemaphore->Wait()) {
+      gfxCriticalNoteOnce << "Reader semaphore wait failed.";
+      mHeader->readerState = State::Failed;
+      return false;
+    }
     return ReadPendingEvent(aEventType);
   }
 
@@ -1456,7 +1487,7 @@ bool CanvasTranslator::PresentTexture(
 
 void CanvasTranslator::EnsureRemoteTextureOwner(RemoteTextureOwnerId aOwnerId) {
   if (!mRemoteTextureOwner) {
-    mRemoteTextureOwner = new RemoteTextureOwnerClient(mOtherPid);
+    mRemoteTextureOwner = new RemoteTextureOwnerClient(mOtherChildID);
   }
   if (aOwnerId.IsValid() && !mRemoteTextureOwner->IsRegistered(aOwnerId)) {
     mRemoteTextureOwner->RegisterTextureOwner(aOwnerId,
@@ -1841,50 +1872,64 @@ mozilla::ipc::IPCResult CanvasTranslator::RecvSnapshotExternalCanvas(
                     "RecvSnapshotExternalCanvas used outside of task queue.");
   }
 
-  // Verify that snapshot requests are not received out of order order.
+  // Reject snapshot requests that arrive after their sync ID was passed.
   if (NS_WARN_IF(aSyncId <= mLastSyncId)) {
     return IPC_FAIL(this, "RecvSnapShotExternalCanvas received too late.");
   }
 
-  // Attempt to snapshot an external canvas that is associated with the same
-  // content process as this canvas. On success, associate it with the sync-id.
-  ExternalSnapshot snapshot;
-  if (auto* actor = gfx::CanvasManagerParent::GetCanvasActor(
-          mContentId, aManagerId, aCanvasId)) {
-    if (dom::WebGLParent* webglActor = ActorDynCast<dom::WebGLParent>(actor)) {
-      if (auto* hostContext = webglActor->GetHostWebGLContext()) {
-        if (auto* webgl = hostContext->GetWebGLContext()) {
-          if (mWebglTextureType != TextureType::Unknown) {
-            snapshot.mSharedSurface = webgl->GetBackBufferSnapshotSharedSurface(
-                mWebglTextureType, true, true, true);
-            if (snapshot.mSharedSurface) {
-              snapshot.mWebgl = webgl;
-              snapshot.mDescriptor =
-                  snapshot.mSharedSurface->ToSurfaceDescriptor();
-            }
-          }
-          if (!snapshot.mDescriptor) {
-            snapshot.mData = webgl->GetBackBufferSnapshot(true);
-          }
-        }
-      }
-    } else {
-      MOZ_ASSERT_UNREACHABLE("Unsupported protocol");
-    }
-  }
-
+  ExternalSnapshot snapshot =
+      CaptureExternalWebGLSnapshot(aManagerId, aCanvasId);
   if (!snapshot.mDescriptor && !snapshot.mData) {
-    // No available surface, but sync translation so it may resume after
-    // attempting snapshot.
+    // Release the replay barrier before reporting the snapshot failure.
     SyncTranslation(aSyncId);
     return IPC_FAIL(this, "SnapshotExternalCanvas failed to get surface.");
   }
 
+  // Store the snapshot first. SyncTranslation can resume replay immediately
+  // and consume it through RecordedResolveExternalSnapshot.
   mExternalSnapshots.insert({aSyncId, std::move(snapshot)});
 
-  // Sync translation so it may resume with the snapshot.
   SyncTranslation(aSyncId);
   return IPC_OK();
+}
+
+CanvasTranslator::ExternalSnapshot
+CanvasTranslator::CaptureExternalWebGLSnapshot(uint32_t aManagerId,
+                                               ActorId aCanvasId) {
+  // Resolve the source actor within the destination's content process.
+  auto* actor = gfx::CanvasManagerParent::GetCanvasActor(mContentId, aManagerId,
+                                                         aCanvasId);
+  if (!actor) {
+    return {};
+  }
+
+  auto* webglActor = ActorDynCast<dom::WebGLParent>(actor);
+  if (!webglActor) {
+    MOZ_ASSERT_UNREACHABLE("Unsupported protocol");
+    return {};
+  }
+
+  auto* hostContext = webglActor->GetHostWebGLContext();
+  auto* webgl = hostContext ? hostContext->GetWebGLContext() : nullptr;
+  if (!webgl) {
+    return {};
+  }
+
+  ExternalSnapshot snapshot;
+  if (mWebglTextureType != TextureType::Unknown) {
+    snapshot.mSharedSurface = webgl->GetBackBufferSnapshotSharedSurface(
+        mWebglTextureType, /* bgra */ true, /* yFlip */ true,
+        /* requireAlphaPremult */ true);
+    if (snapshot.mSharedSurface) {
+      snapshot.mWebgl = webgl;
+      snapshot.mDescriptor = snapshot.mSharedSurface->ToSurfaceDescriptor();
+    }
+  }
+  if (!snapshot.mDescriptor) {
+    // Read back while handling the request, before replay uses the snapshot.
+    snapshot.mData = webgl->GetBackBufferSnapshot(true);
+  }
+  return snapshot;
 }
 
 bool CanvasTranslator::ResolveExternalSnapshot(uint64_t aSyncId,
@@ -1900,8 +1945,7 @@ bool CanvasTranslator::ResolveExternalSnapshot(uint64_t aSyncId,
     SyncTranslation(aSyncId);
   }
 
-  // Check if the snapshot was added. This should only ever be called once per
-  // snapshot, as it is removed from the table when resolved.
+  // Replay consumes the snapshot stored under this sync ID once.
   auto it = mExternalSnapshots.find(aSyncId);
   if (it == mExternalSnapshots.end()) {
     // There was no snapshot available, which can happen if this was called
@@ -1919,36 +1963,63 @@ bool CanvasTranslator::ResolveExternalSnapshot(uint64_t aSyncId,
   ExternalSnapshot snapshot = std::move(it->second);
   mExternalSnapshots.erase(it);
 
-  RefPtr<gfx::SourceSurface> resolved;
-  if (snapshot.mSharedSurface && snapshot.mSharedSurface->IsValid()) {
-    snapshot.mSharedSurface->BeginRead();
-    if (snapshot.mDescriptor) {
-      if (aDT) {
-        resolved =
-            aDT->ImportSurfaceDescriptor(*snapshot.mDescriptor, aSize, aFormat);
-      }
-      if (!resolved && gfx::gfxVars::UseAcceleratedCanvas2D() &&
-          EnsureSharedContextWebgl()) {
-        // If we can't import the surface using the DT, then try using the
-        // global shared context to allow for a readback.
-        resolved = mSharedContext->ImportSurfaceDescriptor(
-            nullptr, *snapshot.mDescriptor, aSize, aFormat);
-      }
-    }
-    snapshot.mSharedSurface->EndRead();
-    if (snapshot.mWebgl) {
-      snapshot.mWebgl->RecycleSnapshotSharedSurface(snapshot.mSharedSurface);
-    }
-  }
+  RefPtr<gfx::SourceSurface> resolved =
+      ImportSharedSnapshot(snapshot, aSize, aFormat, aDT);
   if (!resolved) {
-    // There was no descriptor, but check if there is at least a data surface.
+    // The request handler captures CPU data only if it has no descriptor.
     resolved = snapshot.mData;
   }
-  if (resolved) {
-    AddSourceSurface(aRefPtr, resolved);
-    return true;
+  if (!resolved) {
+    return false;
   }
-  return false;
+
+  AddSourceSurface(aRefPtr, resolved);
+  return true;
+}
+
+already_AddRefed<gfx::SourceSurface> CanvasTranslator::ImportSharedSnapshot(
+    const ExternalSnapshot& aSnapshot, const IntSize& aSize,
+    SurfaceFormat aFormat, DrawTarget* aDT) {
+  if (!aSnapshot.mSharedSurface || !aSnapshot.mSharedSurface->IsValid()) {
+    return nullptr;
+  }
+
+  // For a surface with a keyed mutex, BeginRead acquires the mutex for the
+  // producer until EndRead. The import acquires the same mutex to read the
+  // texture, so it would time out while the producer holds it. The producer
+  // released the mutex when it finished writing the snapshot, so the import
+  // can safely acquire it on its own.
+  const bool importLocks =
+      kIsWindows && aSnapshot.mDescriptor &&
+      aSnapshot.mDescriptor->type() ==
+          SurfaceDescriptor::TSurfaceDescriptorD3D10 &&
+      aSnapshot.mDescriptor->get_SurfaceDescriptorD3D10().hasKeyedMutex();
+
+  RefPtr<gfx::SourceSurface> resolved;
+  if (!importLocks) {
+    aSnapshot.mSharedSurface->BeginRead();
+  }
+  if (aSnapshot.mDescriptor) {
+    if (aDT) {
+      resolved =
+          aDT->ImportSurfaceDescriptor(*aSnapshot.mDescriptor, aSize, aFormat);
+    }
+    if (!resolved && gfx::gfxVars::UseAcceleratedCanvas2D() &&
+        EnsureSharedContextWebgl()) {
+      // Try the shared context so the imported surface can be read back.
+      resolved = mSharedContext->ImportSurfaceDescriptor(
+          nullptr, *aSnapshot.mDescriptor, aSize, aFormat);
+    }
+  }
+  if (!importLocks) {
+    aSnapshot.mSharedSurface->EndRead();
+  }
+  // Return the surface to the source context after releasing read access.
+  // This also applies when a shared surface was captured without a descriptor.
+  if (aSnapshot.mWebgl) {
+    aSnapshot.mWebgl->RecycleSnapshotSharedSurface(aSnapshot.mSharedSurface);
+  }
+  return resolved.forget();
 }
 
 already_AddRefed<gfx::GradientStops> CanvasTranslator::GetOrCreateGradientStops(

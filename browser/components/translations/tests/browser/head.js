@@ -12,6 +12,21 @@ const { LanguageDetector: PageLanguageDetector } = ChromeUtils.importESModule(
   "moz-src:///toolkit/components/translations/LanguageDetector.sys.mjs"
 );
 
+add_setup(async function () {
+  // When these browser tests run in chaos mode, such as for a --verify test run, I have found that
+  // the browser spends an inordinate amount of time handling continuous animations, such as for the
+  // loading spinner on the Translations URL-bar button. This can cause tests to time out in the worst
+  // case, and certainly makes them all run longer than they otherwise should in the best case.
+  //
+  // Reduced motion limits that cost in chaos-mode runs while leaving animations fully enabled on normal
+  // runs, including the non-chaos --verify passes.
+  if (parseInt(Services.env.get("MOZ_CHAOSMODE"), 16)) {
+    await SpecialPowers.pushPrefEnv({
+      set: [["ui.prefersReducedMotion", 1]],
+    });
+  }
+});
+
 /**
  * Converts milliseconds to seconds.
  *
@@ -1456,6 +1471,7 @@ class FullPageTranslationsTestUtils {
    */
   static #defaultViewVisibilityExpectations = {
     cancelButton: true,
+    companionButton: true,
     fromMenuList: true,
     fromLabel: true,
     header: true,
@@ -2867,6 +2883,7 @@ class FullPageTranslationsTestUtils {
       {
         cancelButton: false,
         changeSourceLanguageButton: false,
+        companionButton: false,
         dismissErrorButton: false,
         error: false,
         errorMessage: false,
@@ -2944,14 +2961,18 @@ class FullPageTranslationsTestUtils {
 
   /**
    * Asserts that panel element visibility matches the default panel view.
+   *
+   * @param {object} [options]
+   * @param {boolean} [options.companionButtonVisible=true]
    */
-  static assertPanelViewDefault() {
+  static assertPanelViewDefault({ companionButtonVisible = true } = {}) {
     info("Checking that the panel shows the default view");
     FullPageTranslationsTestUtils.#assertPanelMainViewId(
       "full-page-translations-panel-view-default"
     );
     FullPageTranslationsTestUtils.#assertPanelElementVisibility({
       ...FullPageTranslationsTestUtils.#defaultViewVisibilityExpectations,
+      companionButton: companionButtonVisible,
     });
     FullPageTranslationsTestUtils.#assertPanelHeaderL10nId(
       "translations-panel-header"
@@ -2972,6 +2993,7 @@ class FullPageTranslationsTestUtils {
     );
     FullPageTranslationsTestUtils.#assertPanelElementVisibility({
       cancelButton: true,
+      companionButton: false,
       error: true,
       errorMessage: true,
       errorMessageHint: true,
@@ -3015,7 +3037,9 @@ class FullPageTranslationsTestUtils {
    */
   static assertPanelViewLoading() {
     info("Checking that the panel shows the loading view");
-    FullPageTranslationsTestUtils.assertPanelViewDefault();
+    FullPageTranslationsTestUtils.assertPanelViewDefault({
+      companionButtonVisible: false,
+    });
     const loadingButton = getByL10nId(
       "translations-panel-translate-button-loading"
     );
@@ -3025,8 +3049,11 @@ class FullPageTranslationsTestUtils {
 
   /**
    * Asserts that panel element visibility matches the panel intro view.
+   *
+   * @param {object} [options]
+   * @param {boolean} [options.companionButtonVisible=true]
    */
-  static assertPanelViewIntro() {
+  static assertPanelViewIntro({ companionButtonVisible = true } = {}) {
     info("Checking that the panel shows the intro view");
     FullPageTranslationsTestUtils.#assertPanelMainViewId(
       "full-page-translations-panel-view-default"
@@ -3035,6 +3062,7 @@ class FullPageTranslationsTestUtils {
       intro: true,
       introLearnMoreLink: true,
       ...FullPageTranslationsTestUtils.#defaultViewVisibilityExpectations,
+      companionButton: companionButtonVisible,
     });
     FullPageTranslationsTestUtils.#assertPanelHeaderL10nId(
       "translations-panel-intro-header"
@@ -3062,13 +3090,17 @@ class FullPageTranslationsTestUtils {
 
   /**
    * Asserts that panel element visibility matches the panel revisit view.
+   *
+   * @param {object} [options]
+   * @param {boolean} [options.companionButtonVisible=true]
    */
-  static assertPanelViewRevisit() {
+  static assertPanelViewRevisit({ companionButtonVisible = true } = {}) {
     info("Checking that the panel shows the revisit view");
     FullPageTranslationsTestUtils.#assertPanelMainViewId(
       "full-page-translations-panel-view-default"
     );
     FullPageTranslationsTestUtils.#assertPanelElementVisibility({
+      companionButton: companionButtonVisible,
       header: true,
       langSelection: true,
       restoreButton: true,
@@ -3232,6 +3264,590 @@ class FullPageTranslationsTestUtils {
         click(cancelButton, "Clicking the cancel button");
       }
     );
+  }
+
+  /**
+   * Verifies companion placement and button visibility before, during, and after Split View.
+   *
+   * @param {object} options
+   * @param {boolean} options.rtl
+   *   Whether the browser uses a right-to-left locale.
+   * @param {boolean} options.openFromAppMenu
+   *   Whether to open the panel through the application menu.
+   * @returns {Promise<void>}
+   */
+  static async assertCompanionButtonOpensSplitView({ rtl, openFromAppMenu }) {
+    const prefs = [["browser.tabs.splitView.enabled", true]];
+    if (rtl) {
+      prefs.push(["intl.l10n.pseudo", "bidi"]);
+    }
+
+    const { cleanup, tab: sourceTab } = await loadTestPage({
+      page: SPANISH_PAGE_URL,
+      languagePairs: LANGUAGE_PAIRS,
+      prefs,
+    });
+    let aboutTranslationsTab = null;
+
+    try {
+      await this.openPanel({
+        openFromAppMenu,
+        onOpenPanel: this.assertPanelViewIntro,
+      });
+
+      const tabOpenPromise = BrowserTestUtils.waitForNewTab(
+        gBrowser,
+        url => url.startsWith("about:translations"),
+        true
+      );
+      const splitViewCreated = BrowserTestUtils.waitForEvent(
+        gBrowser.tabContainer,
+        "SplitViewCreated"
+      );
+      const companionSelected = BrowserTestUtils.waitForEvent(
+        gBrowser.tabContainer,
+        "TabSelect",
+        false,
+        event =>
+          event.target !== sourceTab &&
+          event.target.splitview === sourceTab.splitview
+      );
+      await this.clickCompanionButton();
+      aboutTranslationsTab = await tabOpenPromise;
+      await Promise.all([splitViewCreated, companionSelected]);
+
+      const splitView = sourceTab.splitview;
+      ok(splitView, "The source page is in a Split View");
+      is(
+        aboutTranslationsTab.splitview,
+        splitView,
+        "about:translations is in the same Split View"
+      );
+      is(
+        splitView.tabs[0],
+        aboutTranslationsTab,
+        "about:translations is at the logical start of the Split View"
+      );
+      is(
+        splitView.tabs[1],
+        sourceTab,
+        "The source page is at the logical end of the Split View"
+      );
+      is(
+        gBrowser.selectedTab,
+        aboutTranslationsTab,
+        "The translations companion is selected"
+      );
+      await AboutTranslationsTestUtils.assertSelectedLanguages(
+        aboutTranslationsTab.linkedBrowser,
+        { sourceLanguage: "es", targetLanguage: "en" }
+      );
+      await SpecialPowers.spawn(aboutTranslationsTab.linkedBrowser, [], () => {
+        Assert.ok(
+          content.document.hasFocus(),
+          "The companion document has focus"
+        );
+        Assert.equal(
+          content.document.activeElement,
+          content.document.body,
+          "Focus remains at the document level without focusing a control"
+        );
+      });
+
+      const aboutTranslationsPanel = gBrowser.getPanel(
+        aboutTranslationsTab.linkedBrowser
+      );
+      const sourcePanel = gBrowser.getPanel(sourceTab.linkedBrowser);
+      const { aboutTranslationsBounds, sourceBounds, expectedCompanionWidth } =
+        await window.promiseDocumentFlushed(() => ({
+          aboutTranslationsBounds:
+            aboutTranslationsPanel.getBoundingClientRect(),
+          sourceBounds: sourcePanel.getBoundingClientRect(),
+          expectedCompanionWidth: gBrowser.tabpanels.clientWidth * 0.33,
+        }));
+
+      Assert.lessOrEqual(
+        Math.abs(aboutTranslationsBounds.width - expectedCompanionWidth),
+        1,
+        "about:translations opens at 33% of the Split View width"
+      );
+
+      if (rtl) {
+        Assert.greaterOrEqual(
+          aboutTranslationsBounds.left,
+          sourceBounds.right,
+          "about:translations is physically right of the source page in RTL"
+        );
+      } else {
+        Assert.lessOrEqual(
+          aboutTranslationsBounds.right,
+          sourceBounds.left,
+          "about:translations is physically left of the source page in LTR"
+        );
+      }
+
+      await AboutTranslationsTestUtils.assertSplitViewCloseButton(
+        aboutTranslationsTab.linkedBrowser,
+        { visible: true }
+      );
+
+      info(
+        "The companion button is hidden while paired with about:translations"
+      );
+      await BrowserTestUtils.switchTab(gBrowser, sourceTab);
+      await this.openPanel({
+        openFromAppMenu,
+        onOpenPanel: () =>
+          this.assertCompanionButtonVisibility({ visible: false }),
+      });
+      await this.clickCancelButton();
+
+      info("Close the translations companion and keep the source page open");
+      const tabClosed = BrowserTestUtils.waitForEvent(
+        aboutTranslationsTab,
+        "TabClose"
+      );
+      const splitViewRemoved = BrowserTestUtils.waitForEvent(
+        gBrowser.tabContainer,
+        "SplitViewRemoved",
+        false,
+        () => !sourceTab.splitview
+      );
+      await AboutTranslationsTestUtils.clickSplitViewCloseButton(
+        aboutTranslationsTab.linkedBrowser
+      );
+      await Promise.all([tabClosed, splitViewRemoved]);
+
+      ok(
+        !aboutTranslationsTab.isConnected,
+        "The translations companion tab is closed"
+      );
+      ok(sourceTab.isConnected, "The source page remains open");
+      ok(!sourceTab.splitview, "The source page has left Split View");
+
+      info("The companion button returns when the source page is standalone");
+      await this.openPanel({
+        openFromAppMenu,
+        onOpenPanel: () =>
+          this.assertCompanionButtonVisibility({ visible: true }),
+      });
+      await this.clickCancelButton();
+    } finally {
+      sourceTab.splitview?.unsplitTabs();
+      if (aboutTranslationsTab?.isConnected) {
+        await BrowserTestUtils.removeTab(aboutTranslationsTab);
+      }
+      await cleanup();
+    }
+  }
+
+  /**
+   * Opens a translations companion for the selected tab through the panel.
+   *
+   * @param {object} options
+   * @param {boolean} options.openFromAppMenu
+   *   Whether to open the panel through the application menu.
+   * @returns {Promise<MozTabbrowserTab>}
+   *   The newly opened companion tab.
+   */
+  static async openTranslationsCompanion({ openFromAppMenu }) {
+    await this.openPanel({
+      openFromAppMenu,
+    });
+    this.assertCompanionButtonVisibility({ visible: true });
+
+    const companionOpened = BrowserTestUtils.waitForNewTab(
+      gBrowser,
+      url => url.startsWith("about:translations"),
+      true
+    );
+    const splitCreated = BrowserTestUtils.waitForEvent(
+      gBrowser.tabContainer,
+      "SplitViewCreated"
+    );
+    await this.clickCompanionButton();
+    const [companionTab] = await Promise.all([companionOpened, splitCreated]);
+
+    return companionTab;
+  }
+
+  /**
+   * Verifies companion activation telemetry and panel flow boundaries.
+   *
+   * @param {object} options
+   * @param {boolean} options.openFromAppMenu
+   *   Whether to open the panel through the application menu.
+   * @returns {Promise<void>}
+   */
+  static async assertCompanionButtonTelemetry({ openFromAppMenu }) {
+    const { cleanup, tab: sourceTab } = await loadTestPage({
+      page: SPANISH_PAGE_URL,
+      languagePairs: LANGUAGE_PAIRS,
+      prefs: [["browser.tabs.splitView.enabled", true]],
+    });
+    let aboutTranslationsTab = null;
+
+    try {
+      await TestTranslationsTelemetry.assertEvent(
+        Glean.translationsPanel.companionButton,
+        { expectedEventCount: 0 }
+      );
+
+      for (let opening = 1; opening <= 2; opening++) {
+        await this.openPanel({
+          openFromAppMenu,
+          expectedFromLanguage: "es",
+          expectedToLanguage: "en",
+          onOpenPanel: this.assertPanelViewIntro,
+        });
+        this.assertCompanionButtonVisibility({ visible: true });
+
+        await TestTranslationsTelemetry.assertEvent(
+          Glean.translationsPanel.open,
+          {
+            expectedEventCount: opening,
+            expectNewFlowId: true,
+            assertForAllEvents: {
+              auto_show: false,
+              view_name: "defaultView",
+              opened_from: openFromAppMenu ? "appMenu" : "translationsButton",
+              document_language: "es",
+              flow_id: value =>
+                typeof value === "string" && Boolean(value.length),
+            },
+          }
+        );
+
+        if (opening === 1) {
+          info("Cancelling the panel does not record companion activation");
+          await this.clickCancelButton();
+          await TestTranslationsTelemetry.assertEvent(
+            Glean.translationsPanel.companionButton,
+            { expectedEventCount: 0 }
+          );
+          await TestTranslationsTelemetry.assertEvent(
+            Glean.translationsPanel.close,
+            { expectedEventCount: 1, expectNewFlowId: false }
+          );
+        }
+      }
+
+      await TestTranslationsTelemetry.assertEvent(Glean.splitview.start, {
+        expectedEventCount: 0,
+      });
+
+      info(
+        "Opening a companion records one activation in the current panel flow"
+      );
+      const tabOpened = BrowserTestUtils.waitForNewTab(
+        gBrowser,
+        url => url.startsWith("about:translations"),
+        true
+      );
+      const splitViewCreated = BrowserTestUtils.waitForEvent(
+        gBrowser.tabContainer,
+        "SplitViewCreated"
+      );
+      await this.clickCompanionButton();
+      aboutTranslationsTab = await tabOpened;
+      await splitViewCreated;
+
+      await TestTranslationsTelemetry.assertEvent(Glean.splitview.start, {
+        expectedEventCount: 1,
+        assertForAllEvents: { trigger: "translations_companion" },
+      });
+
+      await TestTranslationsTelemetry.assertEvent(
+        Glean.translationsPanel.companionButton,
+        { expectedEventCount: 1, expectNewFlowId: false }
+      );
+      await TestTranslationsTelemetry.assertEvent(
+        Glean.translationsPanel.close,
+        {
+          expectedEventCount: 2,
+          expectNewFlowId: false,
+        }
+      );
+      await TestTranslationsTelemetry.assertEvent(
+        Glean.translationsPanel.cancelButton,
+        { expectedEventCount: 1 }
+      );
+
+      await AboutTranslationsTestUtils.assertSplitViewCloseButton(
+        aboutTranslationsTab.linkedBrowser,
+        { visible: true }
+      );
+      await TestTranslationsTelemetry.assertEvent(
+        Glean.translationsAboutTranslationsPage.open,
+        {
+          expectedEventCount: 1,
+          assertForAllEvents: { open_location: "split" },
+        }
+      );
+
+      info(
+        "Reopening while split starts a new flow without another activation"
+      );
+      await BrowserTestUtils.switchTab(gBrowser, sourceTab);
+      await this.openPanel({
+        openFromAppMenu,
+        onOpenPanel: () =>
+          this.assertCompanionButtonVisibility({ visible: false }),
+      });
+      await TestTranslationsTelemetry.assertEvent(
+        Glean.translationsPanel.open,
+        {
+          expectedEventCount: 3,
+          expectNewFlowId: true,
+          assertForMostRecentEvent: {
+            opened_from: openFromAppMenu ? "appMenu" : "translationsButton",
+          },
+        }
+      );
+      await this.clickCancelButton();
+      await TestTranslationsTelemetry.assertEvent(
+        Glean.translationsPanel.close,
+        {
+          expectedEventCount: 3,
+          expectNewFlowId: false,
+        }
+      );
+      await TestTranslationsTelemetry.assertEvent(
+        Glean.translationsPanel.companionButton,
+        { expectedEventCount: 1 }
+      );
+      await TestTranslationsTelemetry.assertEvent(Glean.splitview.start, {
+        expectedEventCount: 1,
+      });
+      await TestTranslationsTelemetry.assertEvent(
+        Glean.translationsPanel.translateButton,
+        { expectedEventCount: 0 }
+      );
+      await TestTranslationsTelemetry.assertEvent(
+        Glean.translations.translationRequest,
+        { expectedEventCount: 0 }
+      );
+    } finally {
+      sourceTab.splitview?.unsplitTabs();
+      if (aboutTranslationsTab?.isConnected) {
+        await BrowserTestUtils.removeTab(aboutTranslationsTab);
+      }
+      await cleanup();
+    }
+  }
+
+  /**
+   * Asserts whether the panel's companion button is visible.
+   *
+   * @param {object} options
+   * @param {boolean} options.visible
+   */
+  static assertCompanionButtonVisibility({ visible }) {
+    const { companionButton } = FullPageTranslationsPanel.elements;
+    assertVisibility(
+      visible
+        ? { visible: { companionButton } }
+        : { hidden: { companionButton } }
+    );
+  }
+
+  /**
+   * Verifies that any Split View hides the companion button until its tabs separate.
+   *
+   * @param {object} options
+   * @param {boolean} options.openFromAppMenu
+   *   Whether to open the panel through the application menu.
+   * @returns {Promise<void>}
+   */
+  static async assertCompanionButtonVisibilityWithRegularPartner({
+    openFromAppMenu,
+  }) {
+    const { cleanup, tab: sourceTab } = await loadTestPage({
+      page: SPANISH_PAGE_URL,
+      languagePairs: LANGUAGE_PAIRS,
+      prefs: [
+        ["browser.tabs.splitView.enabled", true],
+        ["browser.tabs.splitview.hasUsed", true],
+      ],
+    });
+    let siblingTab = null;
+
+    try {
+      info("The companion button is visible for a standalone source page");
+      await this.openPanel({
+        openFromAppMenu,
+        onOpenPanel: () =>
+          this.assertCompanionButtonVisibility({ visible: true }),
+      });
+      await this.clickCancelButton();
+
+      info("Pair the source page with a regular page in Split View");
+      siblingTab = await BrowserTestUtils.openNewForegroundTab(
+        gBrowser,
+        ENGLISH_PAGE_URL
+      );
+      await BrowserTestUtils.switchTab(gBrowser, sourceTab);
+      await SplitViewTranslationsTestUtils.openExistingTabsInSplitView(
+        sourceTab,
+        siblingTab
+      );
+      is(
+        sourceTab.splitview,
+        siblingTab.splitview,
+        "The source and regular page share a Split View"
+      );
+
+      await this.openPanel({
+        openFromAppMenu,
+        onOpenPanel: () =>
+          this.assertCompanionButtonVisibility({ visible: false }),
+      });
+      await this.clickCancelButton();
+
+      info("Separating the regular partner restores the companion button");
+      await SplitViewTranslationsTestUtils.separateTabs(sourceTab);
+      await this.openPanel({
+        openFromAppMenu,
+        onOpenPanel: () =>
+          this.assertCompanionButtonVisibility({ visible: true }),
+      });
+      await this.clickCancelButton();
+    } finally {
+      sourceTab.splitview?.unsplitTabs();
+      if (siblingTab?.isConnected) {
+        await BrowserTestUtils.removeTab(siblingTab);
+      }
+      await cleanup();
+    }
+  }
+
+  /**
+   * Verifies that a standalone page cannot open a companion when Split View is disabled.
+   *
+   * @param {object} options
+   * @param {boolean} options.openFromAppMenu
+   *   Whether to open the panel through the application menu.
+   * @returns {Promise<void>}
+   */
+  static async assertCompanionButtonHiddenWhenSplitViewDisabled({
+    openFromAppMenu,
+  }) {
+    const { cleanup } = await loadTestPage({
+      page: SPANISH_PAGE_URL,
+      languagePairs: LANGUAGE_PAIRS,
+      prefs: [["browser.tabs.splitView.enabled", false]],
+    });
+
+    try {
+      await this.openPanel({
+        openFromAppMenu,
+        onOpenPanel: () =>
+          this.assertCompanionButtonVisibility({ visible: false }),
+      });
+      await this.clickCancelButton();
+    } finally {
+      await cleanup();
+    }
+  }
+
+  /**
+   * Holds completion of the next panel language-list setup.
+   *
+   * @returns {HeldAsyncCall}
+   */
+  static holdNextLanguageListSetup() {
+    return holdNextAsyncResult(
+      window.TranslationsPanelShared,
+      "ensureLangListsBuilt"
+    );
+  }
+
+  /**
+   * Holds the next language-detection result for the tab's current document.
+   *
+   * @param {MozTabbrowserTab} tab
+   * @returns {HeldAsyncCall}
+   */
+  static holdNextLanguageDetectionResult(tab) {
+    const actor = TranslationsParent.getTranslationsActor(tab.linkedBrowser);
+
+    return holdNextAsyncResult(
+      TranslationsParent.prototype,
+      "getLangTags",
+      receiver => receiver === actor
+    );
+  }
+
+  /**
+   * Holds the result of the next preferred target-language lookup with the
+   * given exclusions.
+   *
+   * @param {string[]} excludeLangTags - The expected exclusions in call order.
+   * @returns {HeldAsyncCall}
+   */
+  static holdNextPreferredTargetResult(excludeLangTags) {
+    return holdNextAsyncResult(
+      TranslationsParent,
+      "getTopPreferredSupportedToLang",
+      (_, [options]) =>
+        options?.excludeLangTags?.join(",") === excludeLangTags.join(",")
+    );
+  }
+
+  /**
+   * Waits for the next engine-ready notification for the tab's current
+   * document.
+   *
+   * @param {MozTabbrowserTab} tab
+   * @returns {Promise<void>}
+   */
+  static async waitForTranslationEngineReady(tab) {
+    const { linkedBrowser } = tab;
+    const actor = TranslationsParent.getTranslationsActor(linkedBrowser);
+
+    await BrowserTestUtils.waitForEvent(
+      linkedBrowser,
+      "TranslationsParent:LanguageState",
+      false,
+      ({ detail }) =>
+        detail.actor === actor &&
+        detail.reason === "isEngineReady" &&
+        actor.languageState.isEngineReady
+    );
+  }
+
+  /**
+   * Clicks the translations companion button and waits for the panel to close.
+   *
+   * @returns {Promise<void>}
+   */
+  static async clickCompanionButton() {
+    logAction();
+    const { companionButton } = FullPageTranslationsPanel.elements;
+    assertVisibility({ visible: { companionButton } });
+    await FullPageTranslationsTestUtils.waitForPanelPopupEvent(
+      "popuphidden",
+      () => {
+        click(companionButton, "Clicking the translations companion button");
+      }
+    );
+  }
+
+  /**
+   * Retries loading the panel's language lists and waits for its error to clear.
+   *
+   * @returns {Promise<void>}
+   */
+  static async clickLanguageListRetryButton() {
+    const { error, errorHintAction } = FullPageTranslationsPanel.elements;
+    assertVisibility({ visible: { errorHintAction } });
+    const errorCleared = BrowserTestUtils.waitForMutationCondition(
+      error,
+      { attributes: true, attributeFilter: ["hidden"] },
+      () => error.hidden
+    );
+    click(errorHintAction, "Retry loading the translation languages");
+    await errorCleared;
   }
 
   /**
@@ -3465,12 +4081,16 @@ class FullPageTranslationsTestUtils {
   }) {
     logAction();
     const appMenuButton = getById("PanelUI-menu-button", win.document);
+    const appMenuShown = BrowserTestUtils.waitForEvent(
+      win.PanelUI.mainView,
+      "ViewShown"
+    );
     if (openWithKeyboard) {
       hitEnterKey(appMenuButton, "Opening the app-menu button with keyboard");
     } else {
       click(appMenuButton, "Opening the app-menu button");
     }
-    await BrowserTestUtils.waitForEvent(win.PanelUI.mainView, "ViewShown");
+    await appMenuShown;
 
     const translateSiteButton = getById(
       "appMenu-translate-button",
@@ -3596,6 +4216,180 @@ class FullPageTranslationsTestUtils {
     );
     window.PanelUI.hide();
     await panelHidden;
+  }
+
+  /**
+   * Opens the context menu on the page itself
+   *
+   * @param {Function} runInPage - A content-exposed function to run within the context of the page.
+   * @param {object} [options]
+   * @param {boolean} [options.selectH1] - Selects the page's <h1> before opening the menu.
+   * @returns {Promise<void>}
+   */
+  static async openContextMenu(runInPage, { selectH1 } = {}) {
+    logAction();
+
+    await SharedTranslationsTestUtils._waitForPopupEvent(
+      "contentAreaContextMenu",
+      "popupshown",
+      async () => {
+        await runInPage(
+          async (TranslationsTest, data) => {
+            if (data.selectH1) {
+              const { getH1 } = TranslationsTest.getSelectors();
+              TranslationsTest.selectContentElement(getH1());
+            }
+            await TranslationsTest.rightClickContentElement(
+              content.document.body
+            );
+          },
+          { selectH1 }
+        );
+      }
+    );
+  }
+
+  /**
+   * Opens the context menu on the page, waits for the translate-page menuitem's
+   * visibility and label to be decided, then asserts its state.
+   *
+   * The item is expected to be hidden when content is selected, the page is
+   * restricted, the engine is unsupported, or the page's language is
+   * unsupported. Otherwise it is expected to be visible, localized either with
+   * the expected target language or, when none is expected, with the generic
+   * label.
+   *
+   * @param {Function} runInPage - A content-exposed function to run within the context of the page.
+   * @param {object} options
+   * @param {boolean} options.expectMenuItemVisible - Whether the menuitem is expected to be visible.
+   * @param {string} [options.expectedTargetLanguage] - The BCP-47 language tag expected in the menuitem's label.
+   * @param {boolean} [options.selectH1] - Selects the page's <h1> before opening the menu.
+   * @param {string} [message] - A message to log to info.
+   * @returns {Promise<void>}
+   * @throws Throws an error if the properties of the translate-page item do not match the expected options.
+   */
+  static async assertContextMenuTranslatePageItem(
+    runInPage,
+    { expectMenuItemVisible, expectedTargetLanguage, selectH1 },
+    message
+  ) {
+    logAction();
+
+    if (message) {
+      info(message);
+    }
+
+    await closeAllOpenPanelsAndMenus();
+
+    // The menuitem is decided from the page's identified language when the
+    // menu opens, so ensure that identification has completed first.
+    await TranslationsParent.getTranslationsActor(
+      gBrowser.selectedBrowser
+    ).getLangTags();
+
+    const languageDecisionPromise = BrowserTestUtils.waitForEvent(
+      document,
+      "Translations:ContextMenuDecisionComplete"
+    );
+
+    await FullPageTranslationsTestUtils.openContextMenu(runInPage, {
+      selectH1,
+    });
+
+    await languageDecisionPromise;
+
+    const menuItem = maybeGetById(
+      "context-translate-page",
+      /* ensureIsVisible */ false
+    );
+
+    if (!expectMenuItemVisible) {
+      assertVisibility({ hidden: { menuItem } });
+      return;
+    }
+
+    assertVisibility({ visible: { menuItem } });
+
+    if (expectedTargetLanguage) {
+      ok(
+        TranslationsUtils.langTagsMatch(
+          menuItem.getAttribute("target-language"),
+          expectedTargetLanguage
+        ),
+        `The translate-page context menu item should match the expected target language ${expectedTargetLanguage}.`
+      );
+      is(
+        menuItem.getAttribute("data-l10n-id"),
+        "main-context-menu-translate-page-to-language",
+        "The translate-page context menu item should have the target-language data-l10n-id."
+      );
+
+      if (Services.locale.appLocale === "en-US") {
+        // We only want to test the localized name in CI if the current app locale is the default (en-US).
+        const expectedLanguageDisplayName = getIntlDisplayName(
+          expectedTargetLanguage
+        );
+        const l10nArgs = JSON.parse(menuItem.getAttribute("data-l10n-args"));
+        is(
+          l10nArgs.language,
+          expectedLanguageDisplayName,
+          "The translate-page context menu item should have the correct data-l10n-args."
+        );
+      }
+    } else {
+      ok(
+        !menuItem.getAttribute("target-language"),
+        "The translate-page context menu item should not have a target-language attribute."
+      );
+      is(
+        menuItem.getAttribute("data-l10n-id"),
+        "main-context-menu-translate-page",
+        "The translate-page context menu item should have the generic data-l10n-id."
+      );
+    }
+  }
+
+  /**
+   * Opens the context menu on the page, asserts that the translate-page menuitem
+   * is visible, and clicks it.
+   *
+   * Clicking the item translates the page when it displays a target language,
+   * otherwise it opens the FullPageTranslationsPanel.
+   *
+   * @param {Function} runInPage - A content-exposed function to run within the context of the page.
+   * @param {object} [options]
+   * @param {string} [options.expectedTargetLanguage] - The BCP-47 language tag expected in the menuitem's label.
+   * @param {Function} [options.onOpenPanel] - A function to run as soon as the panel opens.
+   *   If provided, the click is expected to open the FullPageTranslationsPanel.
+   * @returns {Promise<void>}
+   */
+  static async clickTranslatePageContextMenuItem(
+    runInPage,
+    { expectedTargetLanguage, onOpenPanel } = {}
+  ) {
+    logAction();
+
+    await FullPageTranslationsTestUtils.assertContextMenuTranslatePageItem(
+      runInPage,
+      { expectMenuItemVisible: true, expectedTargetLanguage }
+    );
+
+    const menuItem = getById("context-translate-page");
+
+    if (!onOpenPanel) {
+      click(menuItem);
+      await closeContextMenuIfOpen();
+      return;
+    }
+
+    await FullPageTranslationsTestUtils.waitForPanelPopupEvent(
+      "popupshown",
+      async () => {
+        click(menuItem);
+        await closeContextMenuIfOpen();
+      },
+      onOpenPanel
+    );
   }
 
   /**
@@ -4002,7 +4796,7 @@ class SelectTranslationsTestUtils {
           `Waiting for translate-selection context menu item to have the correct data-l10n-id '${expectedL10nId}`
         );
 
-        if (Services.locale.appLocaleAsBCP47 === "en-US") {
+        if (Services.locale.appLocale === "en-US") {
           // We only want to test the localized name in CI if the current app locale is the default (en-US).
           const expectedLanguageDisplayName = getIntlDisplayName(
             expectedTargetLanguage

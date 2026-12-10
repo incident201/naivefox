@@ -2,8 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-@file:Suppress("TooManyFunctions")
-
 package org.mozilla.fenix.ui.robots
 
 import android.content.Intent
@@ -44,7 +42,6 @@ import org.hamcrest.CoreMatchers
 import org.hamcrest.CoreMatchers.endsWith
 import org.hamcrest.Matchers.allOf
 import org.mozilla.fenix.R
-import org.mozilla.fenix.ext.components
 import org.mozilla.fenix.helpers.AppAndSystemHelper.forceCloseApp
 import org.mozilla.fenix.helpers.AppAndSystemHelper.isPackageInstalled
 import org.mozilla.fenix.helpers.Constants.LISTS_MAXSWIPES
@@ -57,7 +54,6 @@ import org.mozilla.fenix.helpers.MatcherHelper.itemContainingText
 import org.mozilla.fenix.helpers.MatcherHelper.itemWithText
 import org.mozilla.fenix.helpers.TestAssetHelper.waitingTime
 import org.mozilla.fenix.helpers.TestAssetHelper.waitingTimeShort
-import org.mozilla.fenix.helpers.TestHelper.appContext
 import org.mozilla.fenix.helpers.TestHelper.appName
 import org.mozilla.fenix.helpers.TestHelper.hasCousin
 import org.mozilla.fenix.helpers.TestHelper.mDevice
@@ -651,7 +647,7 @@ class SettingsRobot {
             Log.i(TAG, "openAutofillSubMenu: Waiting for $waitingTime ms for the \"Autofill\" button to exist")
             val autofillButton =
                 mDevice.wait(
-                    Until.findObject(By.textContains(getStringResource(R.string.preferences_autofill))),
+                    Until.findObject(textContains(getStringResource(R.string.preferences_autofill))),
                     waitingTime,
                 ) ?: throw AssertionError("Autofill settings button not found after $waitingTime ms")
             Log.i(TAG, "openAutofillSubMenu: Trying to click the \"Autofill\" button")
@@ -739,16 +735,9 @@ class SettingsRobot {
             composeTestRule: ComposeTestRule,
             interact: SettingsSignInToSyncRobot.() -> Unit,
         ): SettingsSignInToSyncRobot.Transition {
-            // The legacy "Sign in" branch can be removed once accountSettingsNewUi is enabled by default.
-            if (appContext.components.settings.accountSettingsNewUi) {
-                Log.i(TAG, "openTurnOnSyncMenu: Trying to click the \"Sign in\" promo card")
-                composeTestRule.onNodeWithTag(AccountSettingsTestTag.SIGN_IN_PROMO_CARD).performClick()
-                Log.i(TAG, "openTurnOnSyncMenu: Clicked the \"Sign in\" promo card")
-            } else {
-                Log.i(TAG, "openTurnOnSyncMenu: Trying to click the \"Sync and save your data\" button")
-                onView(withText("Sign in")).click()
-                Log.i(TAG, "openTurnOnSyncMenu: Clicked the \"Sync and save your data\" button")
-            }
+            Log.i(TAG, "openTurnOnSyncMenu: Trying to click the \"Sign in\" promo card")
+            composeTestRule.onNodeWithTag(AccountSettingsTestTag.SIGN_IN_PROMO_CARD).performClick()
+            Log.i(TAG, "openTurnOnSyncMenu: Clicked the \"Sign in\" promo card")
 
             SettingsSignInToSyncRobot().interact()
             return SettingsSignInToSyncRobot.Transition(composeTestRule)
@@ -870,12 +859,13 @@ class SettingsRobot {
         }
 
         fun openExperimentsMenu(
-            interact: SettingsSubMenuExperimentsRobot.() -> Unit
+            composeTestRule: ComposeTestRule,
+            interact: SettingsSubMenuExperimentsRobot.() -> Unit,
         ): SettingsSubMenuExperimentsRobot.Transition {
             scrollToElementByText("Nimbus Experiments")
             onView(withText(getStringResource(R.string.preferences_nimbus_experiments))).click()
 
-            SettingsSubMenuExperimentsRobot().interact()
+            SettingsSubMenuExperimentsRobot(composeTestRule).interact()
             return SettingsSubMenuExperimentsRobot.Transition()
         }
 

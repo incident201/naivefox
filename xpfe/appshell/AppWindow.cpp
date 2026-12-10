@@ -1419,7 +1419,7 @@ void AppWindow::SyncOneShotAttributesToWidget() {
   // "windowtype", "windowclass", "windowname" attributes
   nsAutoString windowClassAttr, windowNameAttr;
   windowElement->GetAttr(nsGkAtoms::windowtype, attr);
-  windowElement->GetAttribute(u"windowclass"_ns, windowClassAttr);
+  windowElement->GetAttr(nsGkAtoms::windowclass, windowClassAttr);
   windowElement->GetAttribute(u"windowname"_ns, windowNameAttr);
   mWindow->SetWindowClass(attr, windowClassAttr, windowNameAttr);
 
@@ -1449,6 +1449,11 @@ void AppWindow::SyncOneShotAttributesToWidget() {
   windowElement->GetAttribute(u"macpreventappswitching"_ns, attr);
   mWindow->SetPreventAppSwitching(attr.EqualsLiteral("true"));
   NS_ENSURE_TRUE_VOID(mWindow);
+
+  if (windowElement->HasAttribute(u"macfloatsoverfullscreen"_ns)) {
+    mWindow->SetFloatsOverFullscreenApplications();
+    NS_ENSURE_TRUE_VOID(mWindow);
+  }
 
   // "macanimationtype" attribute
   windowElement->GetAttribute(u"macanimationtype"_ns, attr);

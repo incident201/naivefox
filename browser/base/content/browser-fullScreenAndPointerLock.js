@@ -529,10 +529,10 @@ var FullScreen = {
     shiftSize = shiftSize.toFixed(2);
     let translate = shiftSize > 0 ? `0 ${shiftSize}px` : "";
     gNavToolbox.classList.toggle("fullscreen-floating-toolbox", shiftSize > 0);
-    gNavToolbox.style.setProperty(
-      "--fullscreen-menubar-shift",
-      shiftSize > 0 ? `${shiftSize}px` : ""
-    );
+    let menubarShift = shiftSize > 0 ? `${shiftSize}px` : "";
+    for (let element of [gNavToolbox, gBrowser.tabpanels]) {
+      element.style.setProperty("--fullscreen-menubar-shift", menubarShift);
+    }
     let elementsToTranslate = [
       gNavToolbox,
       document.getElementById("vertical-tabs"),
@@ -573,21 +573,21 @@ var FullScreen = {
     }
   },
 
-  _logWarningPermissionPromptFS(actionStringKey) {
+  async _logWarningPermissionPromptFS(l10nId) {
+    let uri = gBrowser.currentURI.spec;
+    let innerWindowID = gBrowser.selectedBrowser.innerWindowID;
+    let message = await document.l10n.formatValue(l10nId);
     let consoleMsg = Cc["@mozilla.org/scripterror;1"].createInstance(
       Ci.nsIScriptError
     );
-    let message = gBrowserBundle.GetStringFromName(
-      `permissions.fullscreen.${actionStringKey}`
-    );
     consoleMsg.initWithWindowID(
       message,
-      gBrowser.currentURI.spec,
+      uri,
       0,
       0,
       Ci.nsIScriptError.warningFlag,
       "FullScreen",
-      gBrowser.selectedBrowser.innerWindowID
+      innerWindowID
     );
     Services.console.logMessage(consoleMsg);
   },
@@ -601,7 +601,7 @@ var FullScreen = {
       ).filter(n => !n.dismissed).length
     ) {
       this.exitDomFullScreen();
-      this._logWarningPermissionPromptFS("fullScreenCanceled");
+      this._logWarningPermissionPromptFS("perm-fullscreen-exited");
     }
   },
 
@@ -679,7 +679,7 @@ var FullScreen = {
         /* withoutUserResponse = */ true
       );
       if (notifications.length) {
-        this._logWarningPermissionPromptFS("promptCanceled");
+        this._logWarningPermissionPromptFS("perm-fullscreen-prompt-canceled");
       }
     }
     document.documentElement.setAttribute("inDOMFullscreen", true);
@@ -1003,9 +1003,15 @@ var FullScreen = {
 
   // The pointer can leave the window from the toolbox without crossing the
   // content area, e.g. onto a monitor above it. On macOS that is also how it
-  // reaches the revealed menubar, which should keep the toolbox up.
+  // reaches the revealed menubar, which should keep the toolbox up. Mouseouts
+  // from in-process subdocuments such as the sidebar panel also lack a
+  // relatedTarget when the pointer moves into this document, so ignore them.
   _onWindowMouseOut(aEvent) {
-    if (!aEvent.relatedTarget && !this._menubarShift) {
+    if (
+      !aEvent.relatedTarget &&
+      aEvent.originalTarget.ownerDocument == document &&
+      !this._menubarShift
+    ) {
       this.hideNavToolbox(true);
     }
   },

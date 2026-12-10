@@ -56,7 +56,7 @@ const SERVICE_STUBS = {
     caretBlinkCount: 500,
   }),
   locale: () => ({
-    appLocaleAsBCP47: "en-US",
+    appLocale: "en-US",
     negotiateLanguages: jest.fn(),
   }),
   obs: () => ({
@@ -194,4 +194,16 @@ export class EventEmitter {
       }
     }
   }
+}
+
+/**
+ * Stands in for ExternalComponentWrapper, which imports its component module
+ * by URL and cannot load in Jest.
+ *
+ * @param {object} props
+ * @param {string} props.type The external component type.
+ * @param {string} props.className Class names for the wrapper div.
+ */
+export function MockExternalComponentWrapper({ type, className }) {
+  return <div data-type={type} className={className} />;
 }

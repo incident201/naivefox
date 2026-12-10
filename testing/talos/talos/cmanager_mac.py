@@ -22,7 +22,7 @@ def GetProcessData(pid):
         handle.wait()
         data = handle.stdout.readlines()
     except Exception:
-        print("Unexpected error executing '%s': %s", (command, sys.exc_info()))
+        print(f"Unexpected error executing '{command}': {sys.exc_info()}")
         raise
 
     # First line is header output should look like:
@@ -35,8 +35,8 @@ def GetProcessData(pid):
 
 
 def GetPrivateBytes(pid):
-    """Calculate the amount of private, writeable memory allocated to a
-    process.
+    """Return the virtual size (VSZ from ps) of a process, in bytes.
+    This is not private, writeable memory.
     """
     psData = GetProcessData(pid)
     return int(psData[1]) * 1024  # convert to bytes
@@ -54,7 +54,7 @@ class MacCounterManager(CounterManager):
 
     A counter can be any function that takes an argument of one pid and
     returns a piece of data about that process.
-    Some examples are: CalcCPUTime, GetResidentSize, and GetPrivateBytes
+    Some examples are: GetResidentSize and GetPrivateBytes
     """
 
     counterDict = {"Private Bytes": GetPrivateBytes, "RSS": GetResidentSize}
@@ -67,7 +67,7 @@ class MacCounterManager(CounterManager):
 
         CounterManager.__init__(self)
 
-        # the last process is the useful one
+        # only the main browser process is sampled
         self.pid = process.pid
 
         self._loadCounters()
@@ -77,8 +77,8 @@ class MacCounterManager(CounterManager):
         """Returns the last value of the counter 'counterName'"""
         if counterName not in self.registeredCounters:
             print(
-                "Warning: attempting to collect counter %s and it is not"
-                " registered" % counterName
+                f"Warning: attempting to collect counter {counterName} and it is not"
+                " registered"
             )
             return
 
@@ -86,6 +86,5 @@ class MacCounterManager(CounterManager):
             return self.registeredCounters[counterName][0](self.pid)
         except Exception as e:
             print(
-                "Error in collecting counter: %s, pid: %s, exception: %s"
-                % (counterName, self.pid, e)
+                f"Error in collecting counter: {counterName}, pid: {self.pid}, exception: {e}"
             )

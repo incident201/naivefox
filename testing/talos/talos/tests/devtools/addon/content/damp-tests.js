@@ -102,7 +102,7 @@ module.exports = {
       name: "inspector.layout",
       path: "inspector/layout.js",
       description:
-        "Measure the time to open/close toolbox on inspector with layout tab against big document with grid containers",
+        "Measure the time to open toolbox on inspector with layout tab against big document with grid containers",
     },
   ],
   [TEST_SUITES.WEBCONSOLE]: [
@@ -255,6 +255,6 @@ module.exports = {
     },
     // ⚠  Adding new individual tests slows down DAMP execution ⚠
     // ⚠  Consider contributing to custom.${tool} rather than adding isolated tests ⚠
-    // ⚠  See https://firefox-source-docs.mozilla.org/devtools/tests/writing-perf-tests.html ⚠
+    // ⚠  See https://source.firefox.dev/docs/devtools/tests/writing-perf-tests.html ⚠
   ],
 };

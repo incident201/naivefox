@@ -20,8 +20,8 @@ origin:
 
   # Human-readable identifier for this version/release
   # Generally "version NNN", "tag SSS", "bookmark SSS"
-  release: 81b2255fe0a0b79854c26ec6193eb5ce6681b4dc (2026-11-19T20:36:04Z).
-  revision: 81b2255fe0a0b79854c26ec6193eb5ce6681b4dc
+  release: 07b82fec091a48a97325c58e15893065f124c65d (2026-12-09T21:16:47Z).
+  revision: 07b82fec091a48a97325c58e15893065f124c65d
 
   # The package's license, where possible using the mnemonic from
   # https://spdx.org/licenses/
@@ -32,20 +32,15 @@ origin:
 vendoring:
   url: https://github.com/mozilla/pdf.js
   source-hosting: github
-  skip-vendoring-steps: ['fetch', 'update-moz-build']
+  skip-steps: ['fetch', 'update-moz-build']
 
-  keep:
-    - chrome.manifest
-    - components.conf
-    - jar.mn
-    - update.sh
-    - test
-
-  update-actions:
-    - action: run-script
-      script: 'update.sh'
-      cwd: '{yaml_dir}'
-      args: ['{revision}']
+  stages:
+    - name: import
+      actions:
+        - action: run-script
+          script: 'update.sh'
+          cwd: '{yaml_dir}'
+          args: ['{revision}']
 
 updatebot:
     maintainer-phab: "#pdfjs-reviewers"
@@ -54,6 +49,7 @@ updatebot:
     fuzzy-paths:
       - toolkit/components/pdfjs/test
       - browser/base/content/test/browser-static
+      - accessible/tests/browser/pdfOutput
     tasks:
       - type: vendoring
         enabled: true

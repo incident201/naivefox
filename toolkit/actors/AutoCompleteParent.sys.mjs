@@ -17,6 +17,40 @@ const PREF_SECURITY_DELAY = "security.notification_enable_delay";
 // How long a removal waits for the provider to reopen the dropdown.
 const REMOVAL_REOPEN_TIMEOUT_MS = 5000;
 
+const ALLOWED_IMAGE_PREFIXES = ["chrome://", "page-icon:"];
+
+function isAllowedImageURL(url) {
+  return (
+    typeof url == "string" &&
+    ALLOWED_IMAGE_PREFIXES.some(prefix => url.startsWith(prefix))
+  );
+}
+
+function sanitizeResultImages(result) {
+  let sanitized = {
+    ...result,
+    image: isAllowedImageURL(result.image) ? result.image : "",
+  };
+  delete sanitized.comment;
+
+  let comment = null;
+  try {
+    comment = result.comment ? JSON.parse(result.comment) : null;
+  } catch {}
+  if (!comment || typeof comment != "object") {
+    return sanitized;
+  }
+
+  if ("icon" in comment && !isAllowedImageURL(comment.icon)) {
+    delete comment.icon;
+  }
+  // Source pills are set on the row by
+  // SmartFormFillAutocomplete.updatePopupSources, not sent in the message.
+  delete comment.sources;
+  sanitized.comment = JSON.stringify(comment);
+  return sanitized;
+}
+
 // Stores the actor that has the active popup, used by formfill
 let currentActor = null;
 
@@ -320,6 +354,16 @@ export class AutoCompleteParent extends JSWindowActorParent {
   }
 
   handleEvent(evt) {
+    // The dropdown is anchored in screen coordinates, so it closes when the
+    // window moves or resizes. Resize events of content windows bubble up to
+    // the chrome window and are ignored.
+    if (evt.type == "resize" || evt.type == "MozUpdateWindowPos") {
+      if (evt.target == evt.currentTarget) {
+        this.openedPopup?.hidePopup();
+      }
+      return;
+    }
+
     // Popups nested inside the panel (such as a row's secondary action menu)
     // bubble their own popup events up to it, so only react to the panel's.
     if (evt.target != this.openedPopup) {
@@ -376,6 +420,9 @@ export class AutoCompleteParent extends JSWindowActorParent {
         this.#dropdownFlowId = null;
         this.#dropdownInputKey = null;
 
+        const win = this.openedPopup.documentGlobal;
+        win?.removeEventListener("resize", this);
+        win?.windowRoot.removeEventListener("MozUpdateWindowPos", this);
         this.openedPopup = null;
         currentActor = null;
         evt.target.removeEventListener("popuphidden", this);
@@ -450,6 +497,9 @@ export class AutoCompleteParent extends JSWindowActorParent {
       false,
       false
     );
+    const win = this.openedPopup.documentGlobal;
+    win.addEventListener("resize", this);
+    win.windowRoot.addEventListener("MozUpdateWindowPos", this);
     this.openedPopup.invalidate();
     this.openedPopup.selectedIndex = selectedIndex;
     this._maybeRecordTelemetryEvents(results, inputElementIdentifier);
@@ -685,7 +735,6 @@ export class AutoCompleteParent extends JSWindowActorParent {
 
       case "AutoComplete:MaybeOpenPopup": {
         let {
-          results,
           rect,
           dir,
           isDarkBackground,
@@ -693,6 +742,7 @@ export class AutoCompleteParent extends JSWindowActorParent {
           formOrigin,
           selectedIndex,
         } = message.data;
+        let results = message.data.results.map(sanitizeResultImages);
         if (AppConstants.MOZ_GECKOVIEW) {
           lazy.GeckoViewAutocomplete.delegateSelection({
             browsingContext: this.browsingContext,
@@ -719,8 +769,7 @@ export class AutoCompleteParent extends JSWindowActorParent {
       }
 
       case "AutoComplete:Invalidate": {
-        let { results } = message.data;
-        this.invalidate(results);
+        this.invalidate(message.data.results.map(sanitizeResultImages));
         break;
       }
 

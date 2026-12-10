@@ -36,7 +36,7 @@ available, and remove the downstream guard instead of preserving it by habit.
 
 `NF-UPSTREAM-016` in `UPSTREAM-PATCHES.md` owns the lean cache-encryption
 boundary in `netwerk/cache2/CacheCrypto.cpp`. Review it together with the
-`security/moz.build` Lockstore exclusion and native CacheFile fail-closed
+`toolkit/toolkit.mozbuild` Lockstore/MLS exclusion and native CacheFile fail-closed
 handling whenever upstream changes cache key initialization. Cache encryption
 is unsupported without the profile keystore; enabling its preference must not
 silently permit plaintext persistence.

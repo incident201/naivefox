@@ -11,6 +11,7 @@ use crate::clip::{ClipItemKey, ClipItemKeyKind};
 use crate::prim_store::PolygonKey;
 use crate::scene_builder_thread::SceneDlStores;
 use crate::spatial_tree::{SpatialNodeIndex, SpatialTree};
+use crate::stroke::{stroke_path_to_fill, StrokeToFillOptions};
 use crate::internal_types::{FastHashMap, LayoutPrimitiveInfo};
 use std::sync::{Arc, Mutex};
 use crate::util::{FastTransform, LayoutToWorldFastTransform};
@@ -110,6 +111,16 @@ impl HitTestClipNode {
                     None => HitTestRegion::Rectangle(clip_rect, ClipMode::Clip),
                 }
             }
+            ClipItemKeyKind::Stroke(path, ref style, _) => {
+                match stores.path.get(handle.sibling(path.slot())) {
+                    Some(path) => HitTestRegion::Path(
+                        clip_rect,
+                        stroke_path_to_fill(path, style, StrokeToFillOptions::DEFAULT_TOLERANCE),
+                        FillRule::Nonzero,
+                    ),
+                    None => HitTestRegion::Rectangle(clip_rect, ClipMode::Clip),
+                }
+            }
         };
 
         HitTestClipNode {
@@ -152,14 +163,12 @@ impl HitTestingItem {
 /// Statistics about allocation sizes of current hit tester,
 /// used to pre-allocate size of the next hit tester.
 pub struct HitTestingSceneStats {
-    pub clip_nodes_count: usize,
     pub items_count: usize,
 }
 
 impl HitTestingSceneStats {
     pub fn empty() -> Self {
         HitTestingSceneStats {
-            clip_nodes_count: 0,
             items_count: 0,
         }
     }
@@ -197,7 +206,6 @@ impl HitTestingScene {
     /// Get stats about the current scene allocation sizes.
     pub fn get_stats(&self) -> HitTestingSceneStats {
         HitTestingSceneStats {
-            clip_nodes_count: 0,
             items_count: self.items.len(),
         }
     }

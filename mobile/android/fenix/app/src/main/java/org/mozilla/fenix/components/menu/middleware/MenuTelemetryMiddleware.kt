@@ -10,6 +10,7 @@ import mozilla.components.lib.state.State
 import mozilla.components.lib.state.Store
 import mozilla.telemetry.glean.private.NoExtras
 import org.mozilla.fenix.GleanMetrics.AppMenu
+import org.mozilla.fenix.GleanMetrics.CustomizeMenu
 import org.mozilla.fenix.GleanMetrics.Events
 import org.mozilla.fenix.GleanMetrics.HomeMenu
 import org.mozilla.fenix.GleanMetrics.ReaderMode
@@ -24,6 +25,33 @@ import org.mozilla.fenix.components.menu.store.MenuAction
  */
 @Suppress("CyclomaticComplexMethod", "LongMethod", "CognitiveComplexMethod")
 class MenuTelemetryMiddleware<S : State, A : Action>(private val accessPoint: MenuAccessPoint) : Middleware<S, A> {
+    private val menuSource: String?
+        get() =
+            when (accessPoint) {
+                MenuAccessPoint.Home -> "home_menu"
+                MenuAccessPoint.Browser -> "browser_menu"
+                MenuAccessPoint.External,
+                MenuAccessPoint.Preview -> null
+            }
+
+    private val customizeMenuBannerSource: String?
+        get() =
+            when (accessPoint) {
+                MenuAccessPoint.Home -> "home_menu_banner"
+                MenuAccessPoint.Browser -> "browser_menu_banner"
+                MenuAccessPoint.External,
+                MenuAccessPoint.Preview -> null
+            }
+
+    private val customizeMenuBannerMenu: String?
+        get() =
+            when (accessPoint) {
+                MenuAccessPoint.Home -> "home_menu"
+                MenuAccessPoint.Browser -> "browser_menu"
+                MenuAccessPoint.External,
+                MenuAccessPoint.Preview -> null
+            }
+
     override fun invoke(
         store: Store<S, A>,
         next: (A) -> Unit,
@@ -157,6 +185,20 @@ class MenuTelemetryMiddleware<S : State, A : Action>(private val accessPoint: Me
 
             MenuAction.DefaultBrowserMenuBannerDismissed ->
                 Events.browserMenuAction.record(Events.BrowserMenuActionExtra(item = "dismiss_menu_banner"))
+
+            MenuAction.CustomizeMenuBannerShown ->
+                CustomizeMenu.bannerShown.record(CustomizeMenu.BannerShownExtra(source = customizeMenuBannerMenu))
+
+            MenuAction.CustomizeMenuBannerClicked ->
+                CustomizeMenu.launched.record(CustomizeMenu.LaunchedExtra(source = customizeMenuBannerSource))
+
+            MenuAction.CustomizeMenuBannerDismissed ->
+                CustomizeMenu.bannerDismissed.record(
+                    CustomizeMenu.BannerDismissedExtra(source = customizeMenuBannerMenu)
+                )
+
+            MenuAction.CustomizeMenuPopupClicked ->
+                CustomizeMenu.launched.record(CustomizeMenu.LaunchedExtra(source = menuSource))
 
             MenuAction.CustomizeReaderView -> ReaderMode.appearance.record(NoExtras())
 

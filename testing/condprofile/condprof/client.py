@@ -1,9 +1,6 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
-#
-# This module needs to stay Python 2 and 3 compatible
-#
 import datetime
 import functools
 import os
@@ -11,6 +8,7 @@ import shutil
 import tarfile
 import tempfile
 import time
+from pathlib import Path
 
 from mozprofile.prefs import Preferences
 
@@ -76,18 +74,18 @@ def _check_profile(profile_dir):
         for item in to_remove:
             if not name.startswith(item):
                 continue
-            logger.info("Removing pref %s: %s" % (name, value))
+            logger.info(f"Removing pref {name}: {value}")
             return False
         return True
 
     def _clean_pref_file(name):
-        js_file = os.path.join(profile_dir, name)
+        js_file = str(Path(profile_dir, name))
         prefs = Preferences.read_prefs(js_file)
         cleaned_prefs = dict([pref for pref in prefs if _keep_pref(*pref)])
         if name == "prefs.js":
             # When we start Firefox, forces startupScanScopes to SCOPE_PROFILE (1)
-            # otherwise, side loading will be deactivated and the
-            # Raptor web extension won't be able to run.
+            # otherwise, side loading will be deactivated (this was needed by
+            # the Raptor web extension, which has been removed).
             cleaned_prefs["extensions.startupScanScopes"] = 1
 
             # adding a marker so we know it's a conditioned profile
@@ -119,7 +117,7 @@ def _retries(callable, onerror=None, retries=RETRIES):
     if _retry_count >= RETRIES:
         logger.error("All attempt failed")
     else:
-        logger.info("Retried %s attempts and failed" % _retry_count)
+        logger.info(f"Retried {_retry_count} attempts and failed")
     raise RetriesError()
 
 
@@ -143,7 +141,7 @@ def get_profile(
 
     # XXX assert values
     if version:
-        version = "-v%s" % version
+        version = f"-v{version}"
     else:
         version = ""
 
@@ -159,7 +157,7 @@ def get_profile(
         "version": version,
         "date": str(oldday.date()).replace("-", "."),
     }
-    logger.info("Getting conditioned profile with arguments: %s" % params)
+    logger.info(f"Getting conditioned profile with arguments: {params}")
     filename = ARTIFACT_NAME % params
     if task_id is None:
         url = TC_LINK % params + filename
@@ -173,22 +171,21 @@ def get_profile(
         download_dir = tempfile.mkdtemp()
     else:
         # using a cache dir in the user home dir
-        download_dir = os.path.expanduser(CONDPROF_CACHE)
-        if not os.path.exists(download_dir):
-            os.makedirs(download_dir)
+        download_dir = str(Path(CONDPROF_CACHE).expanduser())
+        Path(download_dir).mkdir(parents=True, exist_ok=True)
 
-    downloaded_archive = os.path.join(download_dir, filename)
-    logger.info("Downloaded archive path: %s" % downloaded_archive)
+    downloaded_archive = str(Path(download_dir, filename))
+    logger.info(f"Downloaded archive path: {downloaded_archive}")
 
     def _get_profile():
-        logger.info("Getting %s" % url)
+        logger.info(f"Getting {url}")
         try:
             archive = download_file(url, target=downloaded_archive)
         except ArchiveNotFound:
             raise ProfileNotFoundError(url)
         try:
             with tarfile.open(archive, "r:gz") as tar:
-                logger.info("Extracting the tarball content in %s" % target_dir)
+                logger.info(f"Extracting the tarball content in {target_dir}")
                 size = len(list(tar))
                 with progress.Bar(expected_size=size) as bar:
 
@@ -202,7 +199,7 @@ def get_profile(
                     tar.extractall(target_dir)
         except (OSError, tarfile.ReadError) as e:
             logger.info("Failed to extract the tarball")
-            if download_cache and os.path.exists(archive):
+            if download_cache and Path(archive).exists():
                 logger.info("Removing cached file to attempt a new download")
                 os.remove(archive)
             raise ProfileNotFoundError(str(e))
@@ -216,7 +213,7 @@ def get_profile(
 
     def onerror(error):
         logger.info("Failed to get the profile.")
-        if os.path.exists(downloaded_archive):
+        if Path(downloaded_archive).exists():
             try:
                 os.remove(downloaded_archive)
             except Exception:
@@ -237,9 +234,9 @@ def get_profile(
 def read_changelog(platform, repo="mozilla-central", scenario="settled"):
     params = {"platform": platform, "repo": repo, "scenario": scenario}
     changelog_url = CHANGELOG_LINK % params
-    logger.info("Getting %s" % changelog_url)
+    logger.info(f"Getting {changelog_url}")
     download_dir = tempfile.mkdtemp()
-    downloaded_changelog = os.path.join(download_dir, "changelog.json")
+    downloaded_changelog = str(Path(download_dir, "changelog.json"))
 
     def _get_changelog():
         try:

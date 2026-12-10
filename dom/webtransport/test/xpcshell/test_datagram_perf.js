@@ -79,8 +79,21 @@ registerCleanupFunction(() => {
   Services.prefs.clearUserPref("network.dns.localDomains");
 });
 
-add_setup(function () {
-  setupWebTransportServer();
+const { HTTP3Server } = ChromeUtils.importESModule(
+  "resource://testing-common/NodeServer.sys.mjs"
+);
+
+// A server of its own, as this load would slow down or drop the packets of
+// the other tests sharing the run's single-threaded http3server.
+add_setup(async function () {
+  trustHttp3Server();
+  const server = new HTTP3Server();
+  await server.start(
+    Services.env.get("MOZ_HTTP3_SERVER_PATH"),
+    Services.env.get("MOZ_HTTP3_CERT_DB_PATH")
+  );
+  registerCleanupFunction(() => server.stop());
+  host = `foo.example.com:${server.port()}`;
 });
 
 // Collects the previous case's garbage up front, so its GC slices don't land
@@ -88,6 +101,12 @@ add_setup(function () {
 function collectGarbage() {
   Cu.forceGC();
   Cu.forceCC();
+}
+
+// The default outgoingMaxAge is short enough for a loaded test machine to
+// exceed, which would count scheduling delay as loss and leave no echo to time.
+function disableOutgoingDatagramExpiry(wt) {
+  wt.datagrams.outgoingMaxAge = Infinity;
 }
 
 function percentile(sorted, fraction) {
@@ -142,6 +161,7 @@ async function runDatagramBenchmark(label, sizeFor) {
   collectGarbage();
   const wt = newWebTransport(`https://${host}/echo_datagrams`);
   await wt.ready;
+  disableOutgoingDatagramExpiry(wt);
 
   const size = sizeFor(wt);
   Assert.greaterOrEqual(size, 4, "datagram size");
@@ -254,6 +274,7 @@ async function runPingPongBenchmark(label, sizeFor) {
   collectGarbage();
   const wt = newWebTransport(`https://${host}/echo_datagrams`);
   await wt.ready;
+  disableOutgoingDatagramExpiry(wt);
 
   const size = sizeFor(wt);
   Assert.greaterOrEqual(size, 4, "datagram size");

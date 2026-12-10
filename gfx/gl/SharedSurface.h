@@ -20,8 +20,6 @@
 #include "GLContextTypes.h"
 #include "GLDefs.h"
 #include "SurfaceTypes.h"
-#include "mozilla/Attributes.h"
-#include "mozilla/Mutex.h"
 #include "mozilla/UniquePtr.h"
 #include "mozilla/WeakPtr.h"
 #include "mozilla/gfx/Point.h"
@@ -38,7 +36,6 @@ namespace layers {
 class KnowsCompositor;
 enum class LayersBackend : int8_t;
 class LayersIPCChannel;
-class SharedSurfaceTextureClient;
 class SurfaceDescriptor;
 class TextureClient;
 class TextureHost;
@@ -147,11 +144,8 @@ class SharedSurface {
   // even when its buffer is still being used.
   virtual void WaitForBufferOwnership() {}
 
-  // Returns true if the buffer is available.
-  // You can call WaitForBufferOwnership to wait for availability.
-  virtual bool IsBufferAvailable() const { return true; }
-
-  virtual bool NeedsIndirectReads() const { return false; }
+  // Backends may use a different ownership wait when starting a new write.
+  virtual void WaitForBufferOwnershipForWrite() { WaitForBufferOwnership(); }
 
   // Returns true if the surface is still valid to use. If false, the underlying
   // resource has been released and we must allocate a new surface instead.
@@ -160,7 +154,7 @@ class SharedSurface {
   virtual Maybe<layers::SurfaceDescriptor> ToSurfaceDescriptor() = 0;
 
   void BeginWrite() {
-    WaitForBufferOwnership();
+    WaitForBufferOwnershipForWrite();
     ProducerAcquire();
     LockProd();
   }
@@ -190,9 +184,6 @@ class SurfaceFactory {
   const PartialSharedSurfaceDesc mDesc;
 
   layers::TextureType GetConsumerType() const { return mDesc.consumerType; }
-
- protected:
-  Mutex mMutex MOZ_UNANNOTATED;
 
  public:
   static UniquePtr<SurfaceFactory> Create(GLContext*, layers::TextureType);

@@ -171,8 +171,9 @@ below](#c-reflections-of-webidl-constructs). In addition to those, all [methods 
 allowed to throw](#throws-getterthrows-setterthrows) will get an `ErrorResult&` argument
 appended to their argument list. Non-static methods that use certain
 Web IDL types like `any` or `object` will get a `JSContext*`
-argument prepended to the argument list. Static methods will be passed a
-[`const GlobalObject&`](#globalobject) for the relevant global and
+argument prepended to the argument list.
+Static methods will be passed a [`const GlobalObject&`](#globalobject)
+for the method's global (i.e. the current global object) and
 can get a `JSContext*` by calling `Context()` on it.
 
 The name of the C++ method is simply the name of the Web IDL operation
@@ -250,9 +251,9 @@ whose type is the attribute's type.
 A Web IDL constructor is turned into a static class method named
 `Constructor`. The arguments of this method will be the arguments of
 the Web IDL constructor, with a
-[`const GlobalObject&`](#globalobject) for the relevant global
+[`const GlobalObject&`](#globalobject) for the constructor function's global
 prepended. For the non-worker case, the global is typically the inner
-window for the DOM Window the constructor function is attached to. If a
+window for the DOM Window to which the constructor function belongs. If a
 `JSContext*` is also needed due to some of the argument types, it will
 come after the global. The return value of the constructor for
 `MyInterface` is exactly the same as that of a method returning an
@@ -1622,33 +1623,33 @@ on. Possible values are:
 
 - `Everything`
 
-   This value can't actually be specified explicitly; this is the
-   default value you get when `[DependsOn]` is not specified. This
-   means we don't know anything about the return value's dependencies
-   and hence can't rearrange other code that might change values around
-   the method or attribute.
+  This value can't actually be specified explicitly; this is the
+  default value you get when `[DependsOn]` is not specified. This
+  means we don't know anything about the return value's dependencies
+  and hence can't rearrange other code that might change values around
+  the method or attribute.
 
 - `DOMState`
 
-   The return value depends on the state of the "DOM", by which we mean
-   all objects specified via Web IDL. The return value is guaranteed to
-   not depend on the state of the JS heap or other JS engine data
-   structures, and is guaranteed to not change unless some function with
-   [`[Affects=Everything]`](#affects) is executed.
+  The return value depends on the state of the "DOM", by which we mean
+  all objects specified via Web IDL. The return value is guaranteed to
+  not depend on the state of the JS heap or other JS engine data
+  structures, and is guaranteed to not change unless some function with
+  [`[Affects=Everything]`](#affects) is executed.
 
 - `DeviceState`
 
-   The return value depends on the state of the device we're running on
-   (e.g., the system clock). The return value is guaranteed to not be
-   affected by any code running inside Gecko itself, but we might get a
-   new value every time the method or getter is called even if no Gecko
-   code ran between the calls.
+  The return value depends on the state of the device we're running on
+  (e.g., the system clock). The return value is guaranteed to not be
+  affected by any code running inside Gecko itself, but we might get a
+  new value every time the method or getter is called even if no Gecko
+  code ran between the calls.
 
 - `Nothing`
 
-   The return value is a constant that never changes. This value cannot
-   be used on non-readonly attributes, since having a non-readonly
-   attribute whose value never changes doesn't make sense.
+  The return value is a constant that never changes. This value cannot
+  be used on non-readonly attributes, since having a non-readonly
+  attribute whose value never changes doesn't make sense.
 
 Values other than `Everything`, when used in combination with
 [`[Affects=Nothing]`](#affects), can used by the JIT to
@@ -1663,15 +1664,15 @@ now, assumed to affect everything. Possible values are:
 
 - `Everything`
 
-   This value can't actually be specified explicitly; this is the
-   default value you get when `[Affects]` is not specified. This means
-   that calling the method or getter might change any mutable state in
-   the DOM or JS heap.
+  This value can't actually be specified explicitly; this is the
+  default value you get when `[Affects]` is not specified. This means
+  that calling the method or getter might change any mutable state in
+  the DOM or JS heap.
 
 - `Nothing`
 
-   Calling the method or getter will have no side-effects on either the
-   DOM or the JS heap.
+  Calling the method or getter will have no side-effects on either the
+  DOM or the JS heap.
 
 Methods and attribute getters with `[Affects=Nothing]` are allowed to
 throw exceptions, as long as they do so deterministically. In the case
@@ -1860,8 +1861,9 @@ object is invoked.
 
 The complete list of valid deprecation tags is maintained in
 [nsDeprecatedOperationList.inc](https://searchfox.org/firefox-main/source/dom/base/nsDeprecatedOperationList.inc).
-Each new tag requires that a localized string be defined, containing the
-deprecation message to display.
+Each new tag requires that a Fluent message be defined in
+[deprecations.ftl](https://searchfox.org/firefox-main/source/dom/locales/en-US/dom/deprecations.ftl),
+containing the deprecation message to display.
 
 ### `[CrossOriginReadable]`
 

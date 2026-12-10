@@ -6,22 +6,22 @@
 
 import json
 import logging
-import os
 import socket
 import sys
+from pathlib import Path
 
 from mach.decorators import Command
 from mach.util import get_state_dir
 from mozbuild.base import BinaryNotFoundException, MozbuildObject
 
-HERE = os.path.dirname(os.path.realpath(__file__))
+HERE = str(Path(__file__).resolve().parent)
 
 
 class TalosRunner(MozbuildObject):
     def run_test(self, talos_args):
         """
         We want to do couple of things before running Talos
-        1. Clone mozharness
+        1. Locate the in-tree mozharness
         2. Make config for Talos Mozharness
         3. Run mozharness
         """
@@ -35,7 +35,7 @@ class TalosRunner(MozbuildObject):
                     f"versions greater than {max_py_major}.{max_py_minor}."
                     f"\n\tYou seem to currently be using Python {sys_maj}.{sys_min}."
                     f"\n\tSee here for a possible solution in debugging your python environment: "
-                    f"https://firefox-source-docs.mozilla.org/testing/perfdocs/"
+                    f"https://source.firefox.dev/docs/testing/perfdocs/"
                     f"debugging.html#debugging-local-python-environment"
                 )
             )
@@ -52,17 +52,17 @@ class TalosRunner(MozbuildObject):
         return self.run_mozharness()
 
     def init_variables(self, talos_args):
-        self.talos_dir = os.path.join(self.topsrcdir, "testing", "talos")
-        self.mozharness_dir = os.path.join(self.topsrcdir, "testing", "mozharness")
-        self.talos_json = os.path.join(self.talos_dir, "talos.json")
-        self.config_file_path = os.path.join(
-            self._topobjdir, "testing", "talos-in_tree_conf.json"
+        self.talos_dir = str(Path(self.topsrcdir, "testing", "talos"))
+        self.mozharness_dir = str(Path(self.topsrcdir, "testing", "mozharness"))
+        self.talos_json = str(Path(self.talos_dir, "talos.json"))
+        self.config_file_path = str(
+            Path(self._topobjdir, "testing", "talos-in_tree_conf.json")
         )
         self.binary_path = self.get_binary_path()
-        self.virtualenv_script = os.path.join(
-            self.topsrcdir, "third_party", "python", "virtualenv", "virtualenv.py"
+        self.virtualenv_script = str(
+            Path(self.topsrcdir, "third_party", "python", "virtualenv", "virtualenv.py")
         )
-        self.virtualenv_path = os.path.join(self._topobjdir, "testing", "talos-venv")
+        self.virtualenv_path = str(Path(self._topobjdir, "testing", "talos-venv"))
         self.python_interp = sys.executable
         self.talos_args = talos_args
 
@@ -157,12 +157,11 @@ def setup_toolchain_artifacts(args, command_context):
 
     local_task_id = None
     state_dir = get_state_dir()
-    pdfs_dir = os.path.join(state_dir, "talos-pdfs")
-    if os.path.isdir(pdfs_dir):
-        task_id_path = os.path.join(pdfs_dir, "task-id.txt")
-        if os.path.isfile(task_id_path):
-            with open(task_id_path) as f:
-                local_task_id = f.read().strip()
+    pdfs_dir = Path(state_dir, "talos-pdfs")
+    if pdfs_dir.is_dir():
+        task_id_path = pdfs_dir / "task-id.txt"
+        if task_id_path.is_file():
+            local_task_id = task_id_path.read_text().strip()
 
     if task_id and local_task_id == task_id:
         return

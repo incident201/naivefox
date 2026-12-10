@@ -5,6 +5,8 @@
 "use strict";
 
 ChromeUtils.defineESModuleGetters(this, {
+  GeneratedWidgetExtension:
+    "moz-src:///toolkit/components/widgets/GeneratedWidgetExtension.sys.mjs",
   WidgetManager: "moz-src:///toolkit/components/widgets/WidgetManager.sys.mjs",
 });
 
@@ -30,6 +32,12 @@ this.builtinWidget = class extends ExtensionAPI {
     if (entryName == "generated_widget" && extension.manifest.builtin_widget) {
       return;
     }
+    if (
+      entryName == "generated_widget" &&
+      !(extension instanceof GeneratedWidgetExtension)
+    ) {
+      throw new Error("Only generated widgets can use 'generated_widget'");
+    }
     const options = extension.manifest[entryName];
     this.readyListener = () => this.onReady(entryName, options);
     // "ready" is emitted only after the extension has started successfully.
@@ -53,6 +61,7 @@ this.builtinWidget = class extends ExtensionAPI {
     WidgetManager.register({
       id: extension.id,
       name: extension.name,
+      description: extension.manifest.description,
       src: options.page,
       sizes: options.sizes,
       defaultSize: options.default_size,
@@ -72,6 +81,18 @@ this.builtinWidget = class extends ExtensionAPI {
     }
     if (!isAppShutdown) {
       WidgetManager.unregister(extension.id);
+    }
+  }
+
+  /**
+   * Clears the widget prefs of an uninstalled extension.
+   *
+   * @param {string} id - the id of the uninstalled extension
+   */
+  static onUninstall(id) {
+    // Called for every uninstalled extension, not only widget extensions.
+    if (WidgetManager.hasWidgetPreferences(id)) {
+      WidgetManager.cleanupPrefs(id);
     }
   }
 };

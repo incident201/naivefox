@@ -15,6 +15,7 @@
 #include "js/Value.h"
 #include "mozilla/CycleCollectedJSContext.h"
 #include "mozilla/ErrorResult.h"
+#include "mozilla/GlobalTeardownObserver.h"
 #include "mozilla/StaticPrefs_dom.h"
 #include "mozilla/dom/BindingDeclarations.h"
 #include "mozilla/dom/BodyConsumer.h"
@@ -41,11 +42,12 @@
 #include "mozilla/ipc/BackgroundChild.h"
 #include "mozilla/ipc/IPCStreamUtils.h"
 #include "mozilla/ipc/PBackgroundChild.h"
-#include "mozilla/ipc/PBackgroundSharedTypes.h"
 #include "mozilla/net/CookieJarSettings.h"
 #include "nsDOMString.h"
 #include "nsIClassifiedChannel.h"
 #include "nsIGlobalObject.h"
+#include "nsINamed.h"
+#include "nsITimer.h"
 #include "nsJSUtils.h"
 #include "nsNetUtil.h"
 #include "nsPIDOMWindowInlines.h"
@@ -513,12 +515,11 @@ already_AddRefed<Promise> FetchRequest(nsIGlobalObject* aGlobal,
   if (aInput.IsRequest()) {
     RefPtr<Request> inputReq = &aInput.GetAsRequest();
     SafeRefPtr<InternalRequest> inputInReq = inputReq->GetInternalRequest();
-    if (inputInReq->GetInterceptionTriggeringPrincipalInfo()) {
+    if (inputInReq->GetInterceptionTriggeringPrincipal()) {
       internalRequest->SetInterceptionContentPolicyType(
           inputInReq->InterceptionContentPolicyType());
-      internalRequest->SetInterceptionTriggeringPrincipalInfo(
-          std::make_unique<mozilla::ipc::PrincipalInfo>(
-              *(inputInReq->GetInterceptionTriggeringPrincipalInfo().get())));
+      internalRequest->SetInterceptionTriggeringPrincipal(
+          inputInReq->GetInterceptionTriggeringPrincipal());
       if (!inputInReq->InterceptionRedirectChain().IsEmpty()) {
         internalRequest->SetInterceptionRedirectChain(
             inputInReq->InterceptionRedirectChain());
@@ -862,6 +863,77 @@ class ResolveFetchPromise : public Runnable {
   RefPtr<Response> mResponse;
 };
 
+// Keeps the promise of a fetch cancelled by its document navigating away
+// pending until the global is torn down or a timeout expires, so that it
+// doesn't settle while the navigation is pending (bug 2087124).
+// XXX sfarre: when navigation load groups are default, remove this.
+class NavigationAbortedFetch final : public GlobalTeardownObserver,
+                                     public nsITimerCallback,
+                                     public nsINamed {
+ public:
+  NS_DECL_ISUPPORTS
+
+  static bool Hold(Promise* aPromise, nsresult aErrorCode, bool aMozErrors) {
+    nsIGlobalObject* global = aPromise->GetParentObject();
+    if (!global || global->IsDying()) {
+      return false;
+    }
+    RefPtr<NavigationAbortedFetch> holder =
+        new NavigationAbortedFetch(global, aPromise, aErrorCode, aMozErrors);
+    nsresult rv = NS_NewTimerWithCallback(
+        getter_AddRefs(holder->mTimer), holder,
+        StaticPrefs::dom_fetch_navigation_abort_settle_timeout_ms(),
+        nsITimer::TYPE_ONE_SHOT, global->SerialEventTarget());
+    return NS_SUCCEEDED(rv);
+  }
+
+  void DisconnectFromOwner() override { Settle(); }
+
+  NS_IMETHOD Notify(nsITimer* aTimer) override {
+    Settle();
+    return NS_OK;
+  }
+
+  NS_IMETHOD GetName(nsACString& aName) override {
+    aName.AssignLiteral("NavigationAbortedFetch");
+    return NS_OK;
+  }
+
+ private:
+  NavigationAbortedFetch(nsIGlobalObject* aGlobal, Promise* aPromise,
+                         nsresult aErrorCode, bool aMozErrors)
+      : GlobalTeardownObserver(aGlobal),
+        mPromise(aPromise),
+        mErrorCode(aErrorCode),
+        mMozErrors(aMozErrors) {}
+  ~NavigationAbortedFetch() = default;
+
+  void Settle() {
+    RefPtr<NavigationAbortedFetch> kungFuDeathGrip = this;
+    if (mTimer) {
+      mTimer->Cancel();
+      mTimer = nullptr;
+    }
+    GlobalTeardownObserver::DisconnectFromOwner();
+    RefPtr<Promise> promise = std::move(mPromise);
+    if (!promise) {
+      return;
+    }
+    if (mMozErrors) {
+      promise->MaybeReject(mErrorCode);
+    } else {
+      promise->MaybeRejectWithTypeError<MSG_FETCH_FAILED>();
+    }
+  }
+
+  nsCOMPtr<nsITimer> mTimer;
+  RefPtr<Promise> mPromise;
+  const nsresult mErrorCode;
+  const bool mMozErrors;
+};
+
+NS_IMPL_ISUPPORTS(NavigationAbortedFetch, nsITimerCallback, nsINamed)
+
 void MainThreadFetchResolver::OnResponseAvailableInternal(
     SafeRefPtr<InternalResponse> aResponse) {
   NS_ASSERT_OWNINGTHREAD(MainThreadFetchResolver);
@@ -903,6 +975,13 @@ void MainThreadFetchResolver::OnResponseAvailableInternal(
   } else {
     if (mFetchObserver) {
       mFetchObserver->SetState(FetchState::Errored);
+    }
+
+    // Spot fix for bug 2087124.
+    if (mAbortedByNavigation &&
+        NavigationAbortedFetch::Hold(mPromise, aResponse->GetErrorCode(),
+                                     mMozErrors)) {
+      return;
     }
 
     if (mMozErrors) {
@@ -1475,10 +1554,9 @@ already_AddRefed<Promise> FetchBody<Derived>::ConsumeBody(
   nsCOMPtr<nsIInputStream> bodyStream;
   DerivedClass()->GetBody(getter_AddRefs(bodyStream));
   if (!bodyStream) {
-    RefPtr<EmptyBody> emptyBody =
-        EmptyBody::Create(DerivedClass()->GetParentObject(),
-                          DerivedClass()->GetPrincipalInfo().get(), signalImpl,
-                          mimeType, mixedCaseMimeType, aRv);
+    RefPtr<EmptyBody> emptyBody = EmptyBody::Create(
+        DerivedClass()->GetParentObject(), DerivedClass()->GetPrincipal(),
+        signalImpl, mimeType, mixedCaseMimeType, aRv);
     if (NS_WARN_IF(aRv.Failed())) {
       return nullptr;
     }
@@ -1495,18 +1573,12 @@ already_AddRefed<Promise> FetchBody<Derived>::ConsumeBody(
 
   MutableBlobStorage::MutableBlobStorageType blobStorageType =
       MutableBlobStorage::eOnlyInMemory;
-  const mozilla::UniquePtr<mozilla::ipc::PrincipalInfo>& principalInfo =
-      DerivedClass()->GetPrincipalInfo();
   // We support temporary file for blobs only if the principal is known and
   // it's system or content not in private Browsing.
-  if (principalInfo &&
-      (principalInfo->type() ==
-           mozilla::ipc::PrincipalInfo::TSystemPrincipalInfo ||
-       (principalInfo->type() ==
-            mozilla::ipc::PrincipalInfo::TContentPrincipalInfo &&
-        !principalInfo->get_ContentPrincipalInfo()
-             .attrs()
-             .IsPrivateBrowsing()))) {
+  nsIPrincipal* principal = DerivedClass()->GetPrincipal();
+  if (principal && (principal->IsSystemPrincipal() ||
+                    (principal->GetIsContentPrincipal() &&
+                     !principal->GetIsInPrivateBrowsing()))) {
     blobStorageType = MutableBlobStorage::eCouldBeInTemporaryFile;
   }
 
@@ -1719,6 +1791,12 @@ void FetchBody<Derived>::LockStream(JSContext* aCx, ReadableStream* aStream,
   if (aRv.Failed()) {
     return;
   }
+
+  // The consumer of the body now owns the native input stream and may read
+  // and close it off this thread, so the locked stream must not close it.
+  if (aStream->State() == ReadableStream::ReaderState::Readable) {
+    aStream->SetInputStreamIfUnread(nullptr);
+  }
 }
 
 template void FetchBody<Request>::LockStream(JSContext* aCx,
@@ -1844,28 +1922,23 @@ NS_IMPL_CYCLE_COLLECTION_TRACE_END
 NS_INTERFACE_MAP_BEGIN_CYCLE_COLLECTION(EmptyBody)
 NS_INTERFACE_MAP_END_INHERITING(FetchBody<EmptyBody>)
 
-EmptyBody::EmptyBody(nsIGlobalObject* aGlobal,
-                     mozilla::ipc::PrincipalInfo* aPrincipalInfo,
+EmptyBody::EmptyBody(nsIGlobalObject* aGlobal, nsIPrincipal* aPrincipal,
                      AbortSignalImpl* aAbortSignalImpl,
                      const nsACString& aMimeType,
                      const nsACString& aMixedCaseMimeType,
                      already_AddRefed<nsIInputStream> aBodyStream)
     : FetchBody<EmptyBody>(aGlobal),
+      mPrincipal(aPrincipal),
       mAbortSignalImpl(aAbortSignalImpl),
       mMimeType(aMimeType),
       mMixedCaseMimeType(aMixedCaseMimeType),
-      mBodyStream(std::move(aBodyStream)) {
-  if (aPrincipalInfo) {
-    mPrincipalInfo =
-        std::make_unique<mozilla::ipc::PrincipalInfo>(*aPrincipalInfo);
-  }
-}
+      mBodyStream(std::move(aBodyStream)) {}
 
 EmptyBody::~EmptyBody() = default;
 
 /* static */
 already_AddRefed<EmptyBody> EmptyBody::Create(
-    nsIGlobalObject* aGlobal, mozilla::ipc::PrincipalInfo* aPrincipalInfo,
+    nsIGlobalObject* aGlobal, nsIPrincipal* aPrincipal,
     AbortSignalImpl* aAbortSignalImpl, const nsACString& aMimeType,
     const nsACString& aMixedCaseMimeType, ErrorResult& aRv) {
   nsCOMPtr<nsIInputStream> bodyStream;
@@ -1875,7 +1948,7 @@ already_AddRefed<EmptyBody> EmptyBody::Create(
   }
 
   RefPtr<EmptyBody> emptyBody =
-      new EmptyBody(aGlobal, aPrincipalInfo, aAbortSignalImpl, aMimeType,
+      new EmptyBody(aGlobal, aPrincipal, aAbortSignalImpl, aMimeType,
                     aMixedCaseMimeType, bodyStream.forget());
   return emptyBody.forget();
 }

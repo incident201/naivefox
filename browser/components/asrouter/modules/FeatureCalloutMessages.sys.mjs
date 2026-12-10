@@ -306,9 +306,7 @@ const MESSAGES = () => {
               padding: 16,
               logo: {
                 imageURL:
-                  "chrome://browser/content/ipprotection/assets/cfr-vpn-bandwith-reset-light.svg",
-                darkModeImageURL:
-                  "chrome://browser/content/ipprotection/assets/cfr-vpn-bandwith-reset-dark.svg",
+                  "chrome://browser/content/ipprotection/assets/cfr-vpn-bandwith-reset.svg",
                 height: "175px",
                 width: "320px",
               },
@@ -358,8 +356,10 @@ const MESSAGES = () => {
       skip_in_tests: "it's not tested in automation",
     },
     // Appears the first time a user creates a tab group, after clicking the "Done"
-    // button if the alternateMenu pref is enabled. Anchored to the app menu button.
-    // Will not show if the SESSION_RESTORE_TAB_GROUP callout has already shown.
+    // button if the alternateMenu pref is enabled. Anchored to the Tab Groups
+    // button, or to the app menu button if the Tab Groups button isn't on the
+    // toolbar. Will not show if the SESSION_RESTORE_TAB_GROUP callout has
+    // already shown.
     {
       id: "CREATE_TAB_GROUP_ONBOARDING_CALLOUT",
       template: "feature_callout",
@@ -373,6 +373,13 @@ const MESSAGES = () => {
           {
             id: "CREATE_TAB_GROUP_ONBOARDING_CALLOUT_APP_MENU",
             anchors: [
+              {
+                selector: "#tab-groups-button",
+                panel_position: {
+                  anchor_attachment: "bottomcenter",
+                  callout_attachment: "topright",
+                },
+              },
               {
                 selector: "#PanelUI-menu-button",
                 panel_position: {
@@ -482,7 +489,8 @@ const MESSAGES = () => {
     },
     // Appears after a browser restart if Session Restore is disabled, to direct
     // users to tab groups that were saved automatically, if the alternateMenu pref
-    // is enabled. Anchored to the app menu button. Will not show if the
+    // is enabled. Anchored to the Tab Groups button, or to the app menu button if
+    // the Tab Groups button isn't on the toolbar. Will not show if the
     // CREATE_TAB_GROUP callout has already shown.
     {
       id: "SESSION_RESTORE_TAB_GROUP_CALLOUT",
@@ -497,6 +505,13 @@ const MESSAGES = () => {
           {
             id: "SESSION_RESTORE_TAB_GROUP_CALLOUT_APP_MENU",
             anchors: [
+              {
+                selector: "#tab-groups-button",
+                panel_position: {
+                  anchor_attachment: "bottomcenter",
+                  callout_attachment: "topright",
+                },
+              },
               {
                 selector: "#PanelUI-menu-button",
                 panel_position: {

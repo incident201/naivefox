@@ -31,6 +31,7 @@
 #include "nsString.h"
 
 class gfxContext;
+class nsIFrame;
 
 #undef None
 
@@ -174,9 +175,6 @@ class TransactionBuilder final {
                     uint16_t aTileSize, wr::Vec<uint8_t>& aBytes,
                     const wr::DeviceIntRect& aVisibleRect);
 
-  void AddExternalImageBuffer(ImageKey key, const ImageDescriptor& aDescriptor,
-                              ExternalImageId aHandle);
-
   void AddExternalImage(ImageKey key, const ImageDescriptor& aDescriptor,
                         ExternalImageId aExtID,
                         wr::ExternalImageType aImageType,
@@ -306,7 +304,6 @@ class WebRenderAPI final {
                 const gfx::SurfaceFormat& aFormat,
                 const mozilla::Range<uint8_t>& aBuffer, bool* aNeedsYFlip);
 
-  void ClearAllCaches();
   void SetBatchingLookback(uint32_t aCount);
   void SetBool(wr::BoolParameter, bool value);
   void SetInt(wr::IntParameter, int32_t value);
@@ -354,6 +351,9 @@ class WebRenderAPI final {
   layers::RemoteTextureInfoList* GetPendingRemoteTextureInfoList();
   layers::AsyncImagePipelineOps* GetPendingAsyncImagePipelineOps(
       TransactionBuilder& aTxn);
+  // Whether pending async image ops or remote textures are waiting for the
+  // next SendTransaction.
+  bool HasPendingAsyncImageWork() const;
 
   void FlushPendingWrTransactionEventsWithoutWait();
   void FlushPendingWrTransactionEventsWithWait();
@@ -599,6 +599,12 @@ struct MOZ_STACK_CLASS StackingContextParams : public WrStackingContextParams {
   // coordinates are transformed/snapped to invalidate less when transforms
   // change frequently.
   bool mAnimated = false;
+  // Whether the stacking context is the transform of its container frame,
+  // like an nsDisplayTransform container item's.
+  bool mIsFrameTransform = false;
+  // Whether the stacking context is the async zoom container of its container
+  // frame's pres shell, like an nsDisplayAsyncZoom container item's.
+  bool mIsAsyncZoom = false;
 };
 
 /// This is a simple C++ wrapper around WrState defined in the rust bindings.
@@ -673,7 +679,25 @@ class DisplayListBuilder final {
                               const wr::LayoutRect& aAabb,
                               const wr::LayoutRect& aRect,
                               wr::FillRule aFillRule);
+  // Clips to the stroke of a path in the current space. The arguments are as
+  // for DefinePathClip, and aRect must also contain the stroke.
+  wr::WrClipId DefineStrokeClip(Span<const wr::PathCommand> aCommands,
+                                Span<const wr::LayoutPoint> aPoints,
+                                const wr::LayoutRect& aAabb,
+                                const wr::LayoutRect& aRect,
+                                const wr::StrokeStyle& aStyle);
 
+  // Like the ASR version below, without registering the node for an ASR.
+  wr::WrSpatialId DefineStickyFrame(wr::WrSpatialId aParentSpatialId,
+                                    const wr::LayoutRect& aContentRect,
+                                    const float* aTopMargin,
+                                    const float* aRightMargin,
+                                    const float* aBottomMargin,
+                                    const float* aLeftMargin,
+                                    const StickyOffsetBounds& aVerticalBounds,
+                                    const StickyOffsetBounds& aHorizontalBounds,
+                                    const wr::LayoutVector2D& aAppliedOffset,
+                                    const WrAnimationProperty* aAnimation);
   wr::WrSpatialId DefineStickyFrame(const ActiveScrolledRoot* aStickyAsr,
                                     Maybe<wr::WrSpatialId> aParentSpatialId,
                                     const wr::LayoutRect& aContentRect,
@@ -899,7 +923,6 @@ class DisplayListBuilder final {
     return mCurrentSpaceAndClipChain;
   }
 
-  const wr::PipelineId& CurrentPipelineId() const { return mPipelineId; }
   layers::WebRenderBackend GetBackendType() const { return mBackend; }
 
   // Checks to see if the innermost enclosing fixed pos item has the same
@@ -913,8 +936,8 @@ class DisplayListBuilder final {
   gfxContext* GetTextContext(wr::IpcResourceUpdateQueue& aResources,
                              const layers::StackingContextHelper& aSc,
                              layers::RenderRootStateManager* aManager,
-                             nsDisplayItem* aItem, nsRect& aBounds,
-                             const gfx::Point& aDeviceOffset);
+                             nsIFrame* aFrame, bool aBackfaceHidden,
+                             nsRect& aBounds, const gfx::Point& aDeviceOffset);
 
   // Try to avoid using this when possible.
   wr::WrState* Raw() { return mWrState; }

@@ -5,8 +5,10 @@
 package org.mozilla.fenix.ui.efficiency.helpers
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
@@ -21,6 +23,7 @@ import org.mozilla.fenix.helpers.AppAndSystemHelper.allowOrPreventSystemUIFromRe
 import org.mozilla.fenix.helpers.AppAndSystemHelper.clearDownloadsFolder
 import org.mozilla.fenix.helpers.AppAndSystemHelper.disableDebugDrawer
 import org.mozilla.fenix.helpers.AppAndSystemHelper.enableDataSaverSystemSetting
+import org.mozilla.fenix.helpers.AppAndSystemHelper.ensureNetworkConnected
 import org.mozilla.fenix.helpers.AppAndSystemHelper.runWithCondition
 import org.mozilla.fenix.helpers.NetworkConnectionStatusHelper.getNetworkDetails
 import org.mozilla.fenix.helpers.TestHelper.appContext
@@ -75,6 +78,10 @@ private class EfficiencyTestEnvironment(private val context: EfficiencyExecution
         val before = snapshot()
         initialSnapshot = before
         applyRequirements()
+        // Recover connectivity a prior network-toggling test may have left disabled, before this one
+        // launches the app. Best-effort and logged; the subsequent getNetworkDetails() in
+        // clearExternalState() then reports the recovered state.
+        ensureNetworkConnected()
         clearExternalState()
         val after = snapshot()
         record("environmentPreflight", before, after)
@@ -84,6 +91,10 @@ private class EfficiencyTestEnvironment(private val context: EfficiencyExecution
     fun restore() {
         val before = snapshot()
         restoreSnapshot(checkNotNull(initialSnapshot) { "Environment was not sampled before restore" })
+        // Symmetry with prepare(): recover connectivity a network-toggling test may have left disabled
+        // (e.g. if it died before its own cleanup) so the test ends connected and the end-of-test
+        // getNetworkDetails() below reports the restored state.
+        ensureNetworkConnected()
         clearExternalState()
         val after = snapshot()
         record("environmentRestore", before, after)
@@ -103,6 +114,8 @@ private class EfficiencyTestEnvironment(private val context: EfficiencyExecution
         requirements.uiAutomatorIdleTimeoutMillis?.let { Configurator.getInstance().waitForIdleTimeout = it }
     }
 
+    // No public API to change this device setting from a test.
+    @SuppressLint("DiscouragedApi")
     private fun clearExternalState() {
         val requirements = context.requirements
         runBlocking {
@@ -131,6 +144,7 @@ private class EfficiencyTestEnvironment(private val context: EfficiencyExecution
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun grantPostNotificationPermission() {
         instrumentation.uiAutomation.grantRuntimePermission(
             appContext.packageName,
@@ -190,17 +204,23 @@ private class EfficiencyTestEnvironment(private val context: EfficiencyExecution
 
     private fun orientation(): Int = appContext.resources.configuration.orientation
 
+    // No public API to read this device state from a test.
+    @SuppressLint("DiscouragedApi")
     private fun secureSetting(key: String): String? =
         device.executeShellCommand("settings get secure $key").trim().takeUnless { it == "null" || it.isEmpty() }
 
     private fun String?.asBoolean(): Boolean? = this?.toFloatOrNull()?.let { it > 0f }
 
+    // No public API to change this device setting from a test.
+    @SuppressLint("DiscouragedApi")
     private fun setBackGestureNavigation(enabled: Boolean) {
         val value = if (enabled) 1 else 0
         device.executeShellCommand("settings put secure back_gesture_inset_scale_left $value")
         device.executeShellCommand("settings put secure back_gesture_inset_scale_right $value")
     }
 
+    // No public API to read this device state from a test.
+    @SuppressLint("DiscouragedApi")
     private fun dataSaverEnabled(): Boolean? {
         val output = device.executeShellCommand("cmd netpolicy get restrict-background").lowercase()
         return when {
@@ -210,6 +230,8 @@ private class EfficiencyTestEnvironment(private val context: EfficiencyExecution
         }
     }
 
+    // No public API to read this device state from a test.
+    @SuppressLint("DiscouragedApi")
     private fun systemUiClipboardAccess(): Boolean? {
         if (Build.VERSION.SDK_INT != Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
         val output = device.executeShellCommand("appops get com.android.systemui READ_CLIPBOARD").lowercase()
@@ -256,9 +278,12 @@ private class EfficiencyTestEnvironment(private val context: EfficiencyExecution
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun hasPostNotificationPermission(): Boolean =
         appContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    // No public API to read this device state from a test.
+    @SuppressLint("DiscouragedApi")
     private fun focusedWindow(): String =
         device
             .executeShellCommand("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'")
@@ -267,6 +292,8 @@ private class EfficiencyTestEnvironment(private val context: EfficiencyExecution
             .firstOrNull { it.isNotEmpty() }
             .orEmpty()
 
+    // No public API to change this device setting from a test.
+    @SuppressLint("DiscouragedApi")
     private fun restoreSecureSetting(key: String, value: String?) {
         val command = if (value == null) "settings delete secure $key" else "settings put secure $key $value"
         device.executeShellCommand(command)

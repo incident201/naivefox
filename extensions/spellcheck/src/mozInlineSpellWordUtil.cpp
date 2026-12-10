@@ -109,8 +109,7 @@ bool NodeOffset::operator==(
     return false;
   }
 
-  const Maybe<uint32_t> rangeBoundaryOffset =
-      aRangeBoundary.Offset(RangeBoundary::OffsetFilter::kValidOffsets);
+  const Maybe<uint32_t> rangeBoundaryOffset = aRangeBoundary.ValidOffset();
 
   MOZ_ASSERT(mOffset >= 0);
   return rangeBoundaryOffset &&
@@ -769,7 +768,7 @@ static bool WillConstructFrame(const dom::Element& aElement) {
       // Leaf frames do not create frames for their children.
       return needsFrame && !frame->IsLeaf();
     }
-    needsFrame |= content->HasFlag(NODE_NEEDS_FRAME);
+    needsFrame |= content->HasStyleFlag(NodeStyleFlags::NeedsFrame);
   }
   return needsFrame;
 }

@@ -31,7 +31,8 @@ void nsStyleChangeList::AppendChange(nsIFrame* aFrame, nsIContent* aContent,
           (aFrame && aContent->GetFlattenedTreeParentElementForStyle() &&
            Servo_Element_IsDisplayContents(
                aContent->GetFlattenedTreeParentElementForStyle())) ||
-          (aContent->IsText() && aContent->HasFlag(NODE_NEEDS_FRAME) &&
+          (aContent->IsText() &&
+           aContent->HasStyleFlag(NodeStyleFlags::NeedsFrame) &&
            aHint & nsChangeHint_ReconstructFrame),
       "Shouldn't be trying to restyle non-elements directly, "
       "except if it's a display:contents child or a text node "
@@ -39,6 +40,11 @@ void nsStyleChangeList::AppendChange(nsIFrame* aFrame, nsIContent* aContent,
   MOZ_ASSERT(!(aHint & nsChangeHint_AllReflowHints) ||
                  (aHint & nsChangeHint_NeedReflow),
              "Reflow hint bits set without actually asking for a reflow");
+
+  if (!IsEmpty() && aFrame && aFrame == LastElement().mFrame) {
+    LastElement().mHint |= aHint;
+    return;
+  }
 
   if (aHint & nsChangeHint_ReconstructFrame) {
     // If Servo fires reconstruct at a node, it is the only change hint fired at
@@ -58,11 +64,6 @@ void nsStyleChangeList::AppendChange(nsIFrame* aFrame, nsIContent* aContent,
                  content.");
     }
 #endif
-  }
-
-  if (!IsEmpty() && aFrame && aFrame == LastElement().mFrame) {
-    LastElement().mHint |= aHint;
-    return;
   }
 
   AppendElement(nsStyleChangeData{aFrame, aContent, aHint});

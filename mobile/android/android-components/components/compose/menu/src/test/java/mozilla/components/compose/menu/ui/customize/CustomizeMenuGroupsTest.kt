@@ -5,8 +5,10 @@
 package mozilla.components.compose.menu.ui.customize
 
 import mozilla.components.compose.menu.data.MenuItemsGroup
-import mozilla.components.compose.menu.ui.customize.CustomizeMenuItemKey.HIDDEN_SECTIONS
+import mozilla.components.compose.menu.ui.customize.CustomizeMenuItemKey.HIDDEN_TITLE
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CustomizeMenuGroupsTest {
@@ -32,7 +34,7 @@ class CustomizeMenuGroupsTest {
     fun `WHEN a shown group is moved before the hidden sections THEN it is placed as the last visible group`() {
         assertEquals(
             CustomizeMenuGroups(shown = groups("b", "c", "a"), hidden = groups("d", "e")),
-            groups.moveGroup(sourceId = "a", targetKey = HIDDEN_SECTIONS, placeAfter = false),
+            groups.moveGroup(sourceId = "a", targetKey = HIDDEN_TITLE, placeAfter = false),
         )
     }
 
@@ -40,7 +42,7 @@ class CustomizeMenuGroupsTest {
     fun `WHEN a shown group is moved after the hidden sections THEN it is placed as the first hidden item`() {
         assertEquals(
             CustomizeMenuGroups(shown = groups("a", "c"), hidden = groups("b", "d", "e")),
-            groups.moveGroup(sourceId = "b", targetKey = HIDDEN_SECTIONS, placeAfter = true),
+            groups.moveGroup(sourceId = "b", targetKey = HIDDEN_TITLE, placeAfter = true),
         )
     }
 
@@ -58,7 +60,7 @@ class CustomizeMenuGroupsTest {
 
         assertEquals(
             CustomizeMenuGroups(shown = emptyList(), hidden = groups("a")),
-            groups.moveGroup(sourceId = "a", targetKey = HIDDEN_SECTIONS, placeAfter = true),
+            groups.moveGroup(sourceId = "a", targetKey = HIDDEN_TITLE, placeAfter = true),
         )
     }
 
@@ -66,7 +68,7 @@ class CustomizeMenuGroupsTest {
     fun `WHEN a hidden group is moved before the hidden sections THEN it is placed as the last visible group`() {
         assertEquals(
             CustomizeMenuGroups(shown = groups("a", "b", "c", "e"), hidden = groups("d")),
-            groups.moveGroup(sourceId = "e", targetKey = HIDDEN_SECTIONS, placeAfter = false),
+            groups.moveGroup(sourceId = "e", targetKey = HIDDEN_TITLE, placeAfter = false),
         )
     }
 
@@ -115,7 +117,7 @@ class CustomizeMenuGroupsTest {
     fun `WHEN a mandatory group is moved after the hidden sections THEN nothing changes`() {
         val groups = CustomizeMenuGroups(shown = groups("a", "m"), hidden = groups("d"), mandatoryIds = setOf("m"))
 
-        assertEquals(groups, groups.moveGroup(sourceId = "m", targetKey = HIDDEN_SECTIONS, placeAfter = true))
+        assertEquals(groups, groups.moveGroup(sourceId = "m", targetKey = HIDDEN_TITLE, placeAfter = true))
     }
 
     @Test
@@ -133,6 +135,21 @@ class CustomizeMenuGroupsTest {
     @Test
     fun `WHEN a group is moved next to an item which is not a group THEN nothing changes`() {
         assertEquals(groups, groups.moveGroup(sourceId = "a", targetKey = "unknown", placeAfter = false))
+    }
+
+    @Test
+    fun `GIVEN no shown nor hidden groups THEN it has no entries`() {
+        assertTrue(CustomizeMenuGroups(shown = emptyList(), hidden = emptyList()).isEmpty)
+    }
+
+    @Test
+    fun `GIVEN only shown groups THEN it has entries`() {
+        assertFalse(CustomizeMenuGroups(shown = groups("a"), hidden = emptyList()).isEmpty)
+    }
+
+    @Test
+    fun `GIVEN only hidden groups THEN it has entries`() {
+        assertFalse(CustomizeMenuGroups(shown = emptyList(), hidden = groups("a")).isEmpty)
     }
 
     private fun groups(vararg ids: String) = ids.map { MenuItemsGroup.Row(id = it, items = emptyList()) }

@@ -66,11 +66,17 @@ XPCOMUtils.defineLazyServiceGetter(
 );
 
 ChromeUtils.defineLazyGetter(lazy, "log", () => {
-  let logger = lazy.LoginHelper.createLogger("LoginManagerParent");
+  let logger = console.createInstance({
+    logModule: "LoginManagerParent",
+    maxLogLevelPref: "signon.loglevel",
+  });
   return logger.log.bind(logger);
 });
 ChromeUtils.defineLazyGetter(lazy, "debug", () => {
-  let logger = lazy.LoginHelper.createLogger("LoginManagerParent");
+  let logger = console.createInstance({
+    logModule: "LoginManagerParent",
+    maxLogLevelPref: "signon.loglevel",
+  });
   return logger.debug.bind(logger);
 });
 
@@ -416,9 +422,8 @@ export class LoginManagerParent extends JSWindowActorParent {
 
   #onFormSubmit() {
     Services.obs.notifyObservers(
-      null,
-      "passwordmgr-form-submission-detected",
-      this.origin
+      this.manager.documentPrincipal,
+      "passwordmgr-form-submission-detected"
     );
   }
 
@@ -1648,6 +1653,7 @@ export class LoginManagerParent extends JSWindowActorParent {
     // Read before awaiting: the prompts below take focus and the actor may be
     // destroyed by the time they resolve.
     const origin = this.origin;
+    const innerWindowID = browser?.innerWindowID;
     const osAuth = await lazy.AutocompleteRemoveRecord.passwordOSAuthStrings();
     const { isAuthorized } = await lazy.LoginHelper.requestReauth(
       browser,
@@ -1660,7 +1666,11 @@ export class LoginManagerParent extends JSWindowActorParent {
     if (!isAuthorized) {
       return;
     }
-    lazy.AutocompleteRemoveRecord.noteAuthorized("password", browser);
+    lazy.AutocompleteRemoveRecord.noteAuthorized(
+      "password",
+      browser,
+      innerWindowID
+    );
     if (!chromeWindow) {
       return;
     }

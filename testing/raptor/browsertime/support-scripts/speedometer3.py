@@ -171,7 +171,7 @@ class Speedometer3Support(BasePythonSupport):
         suite["value"] = score
         suite["replicates"] = replicates
 
-        if self.profiling:
+        if self.profiling or test.get("name") == "speedometer3-a11y":
             suite["shouldAlert"] = False
             for subtest in suite.get("subtests", []):
                 subtest["shouldAlert"] = False
@@ -179,7 +179,7 @@ class Speedometer3Support(BasePythonSupport):
     def modify_command(self, cmd, test):
         """Modify the browsertime command for speedometer 3.
 
-        Presently we need to modify the commend to accommodate profiling
+        Presently we need to modify the command to accommodate profiling
         on android devices by modifying the test url to lower the iteration
         counts.
 

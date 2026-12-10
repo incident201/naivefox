@@ -934,7 +934,10 @@ bool MarkingTracerT<opts>::onEdge(T** thingp, const char* name) {
 template <uint32_t opts>
 JSTracer::TraceBufferResult MarkingTracerT<opts>::onBufferEdge(
     void** bufferp, const char* name) {
-  return BufferAllocator::MarkBuffer(this, bufferp, name);
+  auto result = BufferAllocator::MarkBuffer(this, bufferp, name);
+  // Initialization fence for subsequent marking of buffer contents.
+  MemoryAcquireFence<opts>(this->runtime());
+  return result;
 }
 
 #define INSTANTIATE_ONEDGE_METHOD(name, type, _1, _2)                 \
@@ -1212,13 +1215,6 @@ template void MarkingTracerT<
 template void MarkingTracerT<
     MarkingOptions::MarkRootCompartments>::markAndTraverse(JSObject* thing);
 
-#ifdef DEBUG
-void GCMarker::setCheckAtomMarking(bool check) {
-  MOZ_ASSERT(check != checkAtomMarking);
-  checkAtomMarking = check;
-}
-#endif
-
 template <typename S, typename T>
 inline void GCMarker::checkTraversedEdge(S source, T* target) {
 #ifdef DEBUG
@@ -1248,8 +1244,7 @@ inline void GCMarker::checkTraversedEdge(S source, T* target) {
 
   // If we are marking an atom, that atom must be marked in the source zone's
   // atom bitmap.
-  if (checkAtomMarking && !sourceZone->isAtomsZone() &&
-      targetZone->isAtomsZone()) {
+  if (!sourceZone->isAtomsZone() && targetZone->isAtomsZone()) {
     GCRuntime* gc = &target->runtimeFromAnyThread()->gc;
     TenuredCell* atom = &target->asTenured();
     MOZ_ASSERT(gc->atomReferences.hasRef(sourceZone, atom));
@@ -1753,6 +1748,8 @@ inline bool MarkingTracerT<opts>::processMarkStackTop(SliceBudget& budget) {
         MemoryAcquireFence<opts>(this->runtime());  // for shape initialization
         Shape* shape = nobj->headerPtrForTracing();
         Shape::ImmutableFlags shapeFlags = shape->immutableFlagsForTracing();
+        // Shape/slots pointer ordering fence.
+        MemoryAcquireFence<opts>(this->runtime());
         ObjectSlots* slotsHeader =
             ObjectSlots::fromSlots(nobj->slots_.getForTracing());
 
@@ -1774,13 +1771,21 @@ inline bool MarkingTracerT<opts>::processMarkStackTop(SliceBudget& budget) {
       }
 
       case SlotsOrElementsKind::DynamicSlots: {
-        base = nobj->slots_.getForTracing();
         if constexpr (hasOption(MarkingOptions::ConcurrentMarking)) {
-          // Initialization fence.
-          MemoryAcquireFence<opts>(gcMarker()->runtime());
+          // Read the shape before the slots pointer. If we see the new shape
+          // after slots have grown we must also see the new slots pointer.
           Shape* shape = nobj->headerPtrForTracing();
+          // Shape/slots pointer ordering fence.
+          MemoryAcquireFence<opts>(this->runtime());
+          MaybeSleepForConcurrentMarkingMarkerDelays(this->runtime());
+          base = nobj->slots_.getForTracing();
+          // Slots header and slot data initialization fence.
+          MemoryAcquireFence<opts>(this->runtime());
           end = NumNativeObjectUsedDynamicSlotsForTracing(shape, base);
+          MOZ_ASSERT(end <=
+                     ObjectSlots::fromSlots(base)->capacity_.getForTracing());
         } else {
+          base = nobj->slots_.getForTracing();
           end = NumUsedDynamicSlots(nobj);
         }
         break;
@@ -1788,6 +1793,8 @@ inline bool MarkingTracerT<opts>::processMarkStackTop(SliceBudget& budget) {
 
       case SlotsOrElementsKind::Elements: {
         base = nobj->elements_.getForTracing();
+        // Elements header initialization fence.
+        MemoryAcquireFence<opts>(this->runtime());
         end = ObjectElements::fromElements(base)
                   ->initializedLength.getForTracing();
         break;
@@ -1881,7 +1888,9 @@ scan_value_range:
         obj->dump();
       }
 #endif
-      CheckForCompartmentMismatch(obj, obj2);
+      if constexpr (!hasOption(MarkingOptions::ConcurrentMarking)) {
+        CheckForCompartmentMismatch(obj, obj2);
+      }
       if (mark(obj2)) {
         // Save the rest of this value range for later and start scanning obj2's
         // children.
@@ -1933,6 +1942,12 @@ scan_obj: {
   // For concurrent marking, we need to read all object fields at most once to
   // prevent the possibility of seeing different values each time.
   NativeObject* nobj = &obj->as<NativeObject>();
+
+  // Shape/slots pointer ordering fence. If we see a new shape we must also see
+  // the slots pointer written before it, since the dictionary mode slot span
+  // is stored in the slots header.
+  MemoryAcquireFence<opts>(this->runtime());
+
   HeapSlot* slotsPtr = nobj->slots_.getForTracing();
   HeapSlot* elementsPtr = nobj->elements_.getForTracing();
 
@@ -2577,7 +2592,6 @@ GCMarker::GCMarker(JSRuntime* rt)
       random(js::GenerateRandomSeed(), js::GenerateRandomSeed())
 #ifdef DEBUG
       ,
-      checkAtomMarking(true),
       strictCompartmentChecking(false)
 #endif
 {
@@ -3327,7 +3341,7 @@ JS_FOR_EACH_PUBLIC_TAGGED_GC_POINTER_TYPE(
  * Handling these implicit edges has two parts:
  * - A special pass enumerating all of the containers that know about the
  *   implicit edges to fix any black-gray edges that have been created. This
- *   is implemented in nsXPConnect::FixWeakMappingGrayBits.
+ *   is implemented in js::FixWeakMappingGrayBits.
  * - To prevent any incorrectly gray objects from escaping to live JS outside
  *   of the containers, we must add unmark-graying read barriers to these
  *   containers.

@@ -8,6 +8,7 @@ var { XPCOMUtils } = ChromeUtils.importESModule(
 const lazy = XPCOMUtils.declareLazy({
   ContextualIdentityService:
     "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
+  NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
   PageThumbs: "resource://gre/modules/PageThumbs.sys.mjs",
   PageWireframes:
     "moz-src:///browser/components/sessionstore/PageWireframes.sys.mjs",
@@ -16,7 +17,6 @@ const lazy = XPCOMUtils.declareLazy({
   Tabbrowser: "moz-src:///browser/components/tabbrowser/Tabbrowser.sys.mjs",
   TabNotes: "moz-src:///browser/components/tabnotes/TabNotes.sys.mjs",
   prefDisableAutohide: { pref: "ui.popup.disable_autohide", default: false },
-  novaEnabled: { pref: "browser.nova.enabled", default: false },
   prefDisplayThumbnail: {
     pref: "browser.tabs.hoverPreview.showThumbnails",
     default: false,
@@ -637,6 +637,16 @@ class TabPanel extends HoverPanel {
     indicator.hidden = false;
   }
 
+  #updateSharingIndicator() {
+    const indicator = /** @type {HTMLElement} */ (
+      this.panelElement.querySelector(".tab-preview-sharing-indicator")
+    );
+    indicator.hidden = !(
+      this.#tab?.hasAttribute("is-being-shared") &&
+      lazy.NimbusFeatures.screenSharing.getVariable("enabled")
+    );
+  }
+
   /**
    * Opens the tab note menu in the context of the current tab. Since only
    * one panel should be open at a time, this also closes the tab hover preview
@@ -661,6 +671,7 @@ class TabPanel extends HoverPanel {
       this.#displayURI;
 
     this.#updateContainerIndicator();
+    this.#updateSharingIndicator();
 
     if (lazy.Tabbrowser.prefs.showPidAndActiveness) {
       this.panelElement.querySelector(".tab-preview-pid").textContent =
@@ -744,7 +755,7 @@ class TabPanel extends HoverPanel {
       };
     }
 
-    let sidebarAtStart = this.win.SidebarController._positionStart;
+    let sidebarAtStart = this.win.SidebarController.positionStart;
 
     // Popup anchors to the end edge of the tab in vertical mode
     let positionFromAnchor = sidebarAtStart ? "topright" : "topleft";
@@ -925,22 +936,15 @@ class TabGroupPanel extends HoverPanel {
   }
 
   get popupOptions() {
-    // With Nova enabled, offset the panel by the border-radius (16px).
-
-    const nova = lazy.novaEnabled;
-
+    // Offset the panel by its border-radius (16px).
     if (this.win.gBrowser.tabContainer.verticalMode) {
       return {
-        position: this.win.SidebarController._positionStart
+        position: this.win.SidebarController.positionStart
           ? "topright topleft"
           : "topleft topright",
         x: 0,
-        y: nova ? -16 : -5,
+        y: -16,
       };
-    }
-
-    if (!nova) {
-      return { position: "bottomleft topleft", x: 0, y: 0 };
     }
 
     const rtl = this.win.RTL_UI;

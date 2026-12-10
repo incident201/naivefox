@@ -6,6 +6,7 @@
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import etlparser
 import xtalos
@@ -22,10 +23,13 @@ def run_session_restore_analysis(debug=False, **kwargs):
     required = ("csv_filename", "outputFile")
     for r in required:
         if r not in kwargs:
-            raise xtalos.XTalosError("%s required" % r)
+            raise xtalos.XTalosError(f"{r} required")
 
-    final_output_file = "%s_session_restore_stats%s" % os.path.splitext(
-        kwargs["outputFile"]
+    output_path = Path(kwargs["outputFile"])
+    final_output_file = str(
+        output_path.with_name(
+            f"{output_path.stem}_session_restore_stats{output_path.suffix}"
+        )
     )
 
     output = "time_to_session_store_window_restored_ms\n"
@@ -41,7 +45,7 @@ def run_session_restore_analysis(debug=False, **kwargs):
 
         results = interval.get_results()
         if results != {}:
-            output += "%.3f\n" % (results[XPerfAttribute.RESULT])
+            output += f"{results[XPerfAttribute.RESULT]:.3f}\n"
 
     with open(final_output_file, "w") as out:
         out.write(output)
@@ -53,12 +57,12 @@ def run_session_restore_analysis(debug=False, **kwargs):
 def stop(xperf_path, debug=False):
     xperf_cmd = [xperf_path, "-stop", "-stop", "talos_ses"]
     if debug:
-        print("executing '%s'" % subprocess.list2cmdline(xperf_cmd))
+        print(f"executing '{subprocess.list2cmdline(xperf_cmd)}'")
     subprocess.call(xperf_cmd)
 
 
 def stop_from_config(config_file=None, debug=False, **kwargs):
-    """start from a YAML config file"""
+    """stop xperf and parse its output, using a JSON config file"""
 
     # required options and associated error messages
     required = {
@@ -70,7 +74,7 @@ def stop_from_config(config_file=None, debug=False, **kwargs):
             kwargs[key] = None
 
     if config_file:
-        # override options from YAML config file
+        # override options from JSON config file
         kwargs = xtalos.options_from_config(kwargs, config_file)
 
     # ensure the required options are given
@@ -79,9 +83,9 @@ def stop_from_config(config_file=None, debug=False, **kwargs):
             raise xtalos.XTalosError(msg)
 
     # ensure path to xperf actually exists
-    if not os.path.exists(kwargs["xperf_path"]):
+    if not Path(kwargs["xperf_path"]).exists():
         raise xtalos.XTalosError(
-            "ERROR: xperf_path '%s' does not exist" % kwargs["xperf_path"]
+            f"ERROR: xperf_path '{kwargs['xperf_path']}' does not exist"
         )
 
     # make calling arguments
@@ -89,7 +93,7 @@ def stop_from_config(config_file=None, debug=False, **kwargs):
     stopargs["xperf_path"] = kwargs["xperf_path"]
     stopargs["debug"] = debug
 
-    # call start
+    # call stop
     stop(**stopargs)
 
     etlparser.etlparser_from_config(
@@ -99,7 +103,7 @@ def stop_from_config(config_file=None, debug=False, **kwargs):
         processID=kwargs["processID"],
     )
 
-    csv_base = "%s.csv" % kwargs["etl_filename"]
+    csv_base = f"{kwargs['etl_filename']}.csv"
     run_session_restore_analysis(csv_filename=csv_base, debug=debug, **kwargs)
 
     if not debug:

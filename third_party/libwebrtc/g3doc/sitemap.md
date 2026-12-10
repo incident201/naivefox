@@ -5,6 +5,7 @@
       - [`.h` and `.cc` files come in pairs](/g3doc/style-guide/h-cc-pairs.md)
     - [How to write code in the `api/` directory](/api/README.md)
     - [Using Abseil in WebRTC](/g3doc/abseil-in-webrtc.md)
+    - [Rust in WebRTC](/g3doc/rust-in-webrtc.md)
   - [Code of conduct](/CODE_OF_CONDUCT.md)
   - [Documentation](/g3doc/how_to_write_documentation.md)
   - [Become a committer](/g3doc/become_a_committer.md)
@@ -43,7 +44,9 @@
   - [PeerConnection](/pc/g3doc/peer_connection.md)
   - Desktop capture
   - [Stats](/stats/g3doc/stats.md)
-  - [Logging](/logging/g3doc/rtc_event_log.md)
+  - Logging
+    - [Initialization](/g3doc/logging/initialization.md)
+    - [RTC event log](/logging/g3doc/rtc_event_log.md)
 - Testing
   - [Testing guidelines](/g3doc/testing.md)
   - Media Quality and performance

@@ -17,7 +17,7 @@
 // to be defined in the scope, causing false positives when checking for no
 // undefined variables.
 
-// See https://firefox-source-docs.mozilla.org/code-quality/lint/linters/eslint.html#i-m-adding-tests-how-do-i-set-up-the-right-configuration
+// See https://source.firefox.dev/docs/code-quality/lint/linters/eslint.html#i-m-adding-tests-how-do-i-set-up-the-right-configuration
 // for more information.
 
 const browserTestPaths = ["**/test*/**/browser*/"];
@@ -166,7 +166,6 @@ const extraBrowserTestPaths = [
   "toolkit/components/reader/tests/",
   "toolkit/components/thumbnails/test/",
   "toolkit/components/tooltiptext/tests/",
-  "toolkit/components/windowcreator/test/",
   "toolkit/components/windowwatcher/test/",
   "toolkit/mozapps/extensions/test/xpinstall/",
   "uriloader/exthandler/tests/mochitest/",
@@ -212,7 +211,6 @@ const extraChromeTestPaths = [
   "toolkit/components/printing/tests/",
   "toolkit/components/url-classifier/tests/mochitest/",
   "toolkit/components/viewsource/test/",
-  "toolkit/components/windowcreator/test/",
   "toolkit/components/windowwatcher/test/",
   "toolkit/components/workerloader/tests/",
   "toolkit/content/tests/widgets/",
@@ -386,7 +384,6 @@ let expectedDupePaths = new Set([
   "toolkit/components/printing/tests/",
   "toolkit/components/thumbnails/test/",
   "toolkit/components/url-classifier/tests/mochitest/",
-  "toolkit/components/windowcreator/test/",
   "toolkit/components/windowwatcher/test/",
   "toolkit/content/tests/widgets/",
   "toolkit/xre/test/",

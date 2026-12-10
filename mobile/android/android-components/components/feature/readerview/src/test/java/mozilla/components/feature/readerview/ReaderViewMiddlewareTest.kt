@@ -4,6 +4,7 @@
 
 package mozilla.components.feature.readerview
 
+import android.annotation.SuppressLint
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import mozilla.components.browser.state.action.ContentAction
 import mozilla.components.browser.state.action.EngineAction
@@ -196,6 +197,36 @@ class ReaderViewMiddlewareTest {
         )
 
         assertEquals("https://mozilla.org/article1", store.state.findTab(tab.id)!!.content.url)
+    }
+
+    @Test
+    // Fixture URL, never read from disk.
+    @SuppressLint("SdCardPath")
+    fun `GIVEN a reader page for an article WHEN a non-http active URL is reported THEN the article URL is kept`() {
+        val articleUrl = "https://www.mozilla.org/article1"
+        val tab =
+            createTab(
+                articleUrl,
+                id = "test-tab1",
+                readerState =
+                    ReaderState(
+                        active = true,
+                        baseUrl = "moz-extension://123",
+                        activeUrl = articleUrl,
+                    ),
+            )
+        val store =
+            BrowserStore(
+                initialState = BrowserState(tabs = listOf(tab)),
+                middleware = listOf(ReaderViewMiddleware()),
+            )
+
+        listOf("javascript:alert(1)", "jav\tascript:alert(1)", "file:///sdcard/a.html", "data:text/html,a").forEach {
+            store.dispatch(ReaderAction.UpdateReaderActiveUrlAction(tab.id, activeUrl = it))
+        }
+
+        assertEquals(articleUrl, store.state.findTab(tab.id)!!.readerState.activeUrl)
+        assertEquals(articleUrl, store.state.findTab(tab.id)!!.content.url)
     }
 
     @Test

@@ -13,7 +13,6 @@ import socket
 import sys
 import time
 import traceback
-from contextlib import contextmanager
 from pathlib import Path
 
 try:
@@ -31,6 +30,7 @@ from mozharness.base.script import (
     PreScriptAction,
     PreScriptRun,
     ScriptMixin,
+    resource_marker,
 )
 
 PERFHERDER_SCHEMA_RELPATH = os.path.join(
@@ -95,23 +95,9 @@ def pip_command(*, python_executable, subcommand=None, args=None, non_uv_args=No
     return full_command
 
 
-@contextmanager
-def resource_marker(script, name, text):
-    """Record the time the block takes as a marker, if the script's resource
-    monitor is running."""
-    start = time.monotonic()
-    try:
-        yield
-    finally:
-        if monitor := getattr(script, "_resource_monitor", None):
-            monitor.record_marker(
-                name, start, time.monotonic(), {"type": "Text", "text": text}
-            )
-
-
-def pip_install_marker(script, args):
+def pip_install_marker(args):
     name = "uv pip install" if get_uv_executable() else "pip install"
-    return resource_marker(script, name, " ".join(args))
+    return resource_marker(name, " ".join(args))
 
 
 def get_tlsv1_post():
@@ -339,7 +325,6 @@ class VirtualenvMixin:
         pip install -r requirements1.txt -r requirements2.txt module_url
         """
         import http.client
-        import time
         import urllib.error
         import urllib.request
 
@@ -471,7 +456,7 @@ class VirtualenvMixin:
 
         # Allow for errors while building modules, but require a
         # return status of 0.
-        with pip_install_marker(self, pip_command_args):
+        with pip_install_marker(pip_command_args):
             self.retry(
                 self.run_command,
                 # None will cause default value to be used
@@ -604,7 +589,7 @@ class VirtualenvMixin:
                 "skipping virtualenv creation." % self.query_python_path()
             )
         else:
-            with resource_marker(self, "virtualenv", f"create {venv_path}"):
+            with resource_marker("virtualenv", f"create {venv_path}"):
                 self.run_command(
                     [sys.executable, "--version"],
                 )
@@ -658,21 +643,19 @@ class VirtualenvMixin:
 
                 self._ensure_python_exe(venv_python_bin.parent)
 
-                wheel_args = [
-                    "--only-binary",
-                    ":all:",
-                    "--disable-pip-version-check",
-                    str(wheels["pip"]),
-                    str(wheels["setuptools"]),
-                    str(wheels["wheel"]),
-                ]
+                wheel_args = ["--only-binary", ":all:", "--disable-pip-version-check"]
+                # Under uv nothing in the virtualenv runs pip, and the vendored
+                # pip wheel needs Python 3.10, which some CI workers lack.
+                if not uv_executable:
+                    wheel_args.append(str(wheels["pip"]))
+                wheel_args += [str(wheels["setuptools"]), str(wheels["wheel"])]
                 pip_install_command = pip_command(
                     python_executable=str(venv_python_bin),
                     subcommand="install",
                     args=wheel_args,
                 )
 
-                with pip_install_marker(self, wheel_args):
+                with pip_install_marker(wheel_args):
                     self.run_command(
                         pip_install_command,
                         cwd=dirs["abs_work_dir"],

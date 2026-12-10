@@ -186,8 +186,6 @@ class MockVideoReceiveStream : public webrtc::VideoReceiveStreamInterface {
   void SetFlexFecProtection(
       webrtc::RtpPacketSinkInterface* flexfec_sink) override {}
 
-  void SetLossNotificationEnabled(bool enabled) override {}
-
   void SetNackHistory(webrtc::TimeDelta history) override {}
 
   void SetProtectionPayloadTypes(int red_payload_type,
@@ -203,6 +201,9 @@ class MockVideoReceiveStream : public webrtc::VideoReceiveStreamInterface {
   virtual void SetRawPayloadTypes(std::set<int> raw_payload_types) override {}
 
   virtual void UpdateRtxSsrc(uint32_t ssrc) override {};
+
+  void UpdateSframeOptions(
+      const webrtc::SframeReceiveOptions& options) override {}
 
   virtual ~MockVideoReceiveStream() {}
 
@@ -333,10 +334,6 @@ class MockCall : public webrtc::Call {
   }
 
   virtual void DisconnectFromNetworkThread() override { }
-
-  virtual webrtc::TaskQueueBase* worker_thread() const override {
-    return nullptr;
-  }
 
   virtual ~MockCall() {};
 

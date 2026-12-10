@@ -5,15 +5,17 @@
 #include "ImageConversion.h"
 
 #include "ImageContainer.h"
+#include "ImagePixelFormat.h"
 #include "YCbCrUtils.h"
 #include "libyuv/convert.h"
 #include "libyuv/convert_from_argb.h"
+#include "libyuv/planar_functions.h"
 #include "libyuv/scale_argb.h"
 #include "mozilla/PodOperations.h"
 #include "mozilla/RefPtr.h"
+#include "mozilla/Result.h"
 #include "mozilla/ToString.h"
-#include "mozilla/dom/ImageBitmapBinding.h"
-#include "mozilla/dom/ImageUtils.h"
+#include "mozilla/UniquePtrExtensions.h"
 #include "mozilla/gfx/Point.h"
 #include "mozilla/gfx/Swizzle.h"
 #include "nsPrintfCString.h"
@@ -28,10 +30,10 @@ using mozilla::ImageFormat;
 using mozilla::Maybe;
 using mozilla::Nothing;
 using mozilla::Some;
-using mozilla::dom::ImageBitmapFormat;
-using mozilla::dom::ImageUtils;
 using mozilla::gfx::ColorRange;
 using mozilla::gfx::DataSourceSurface;
+using mozilla::gfx::IntPoint;
+using mozilla::gfx::IntRect;
 using mozilla::gfx::IntSize;
 using mozilla::gfx::SourceSurface;
 using mozilla::gfx::SurfaceFormat;
@@ -390,12 +392,11 @@ static nsresult ConvertToYUV420(Image* aImage, const YUV420Planes& aDest,
   uint8_t* srcCb = nullptr;
   uint8_t* srcCr = nullptr;
 
-  Maybe<dom::ImageBitmapFormat> format;
+  Maybe<ImagePixelFormat> format;
   if (data) {
-    const ImageUtils imageUtils(aImage);
-    format = imageUtils.GetFormat();
+    format = ImageToPixelFormat(aImage);
     if (format.isNothing()) {
-      MOZ_ASSERT_UNREACHABLE("YUV format conversion not implemented");
+      NS_WARNING("ConvertToYUV420: unnamed YUV layout");
       return NS_ERROR_NOT_IMPLEMENTED;
     }
 
@@ -409,7 +410,8 @@ static nsresult ConvertToYUV420(Image* aImage, const YUV420Planes& aDest,
     srcCr = picture->mCr;
 
     switch (format.value()) {
-      case ImageBitmapFormat::YUV420P:
+      case ImagePixelFormat::I420:
+      case ImagePixelFormat::I420A:
         if (!needsScale) {
           return I420ToPlanes(srcY, data->mYStride, srcCb, data->mCbCrStride,
                               srcCr, data->mCbCrStride, aDest, aDestSize);
@@ -422,25 +424,27 @@ static nsresult ConvertToYUV420(Image* aImage, const YUV420Planes& aDest,
           return ScalePlanes(source, imageSize, aDest, aDestSize);
         }
         break;
-      case ImageBitmapFormat::YUV422P:
+      case ImagePixelFormat::I422:
+      case ImagePixelFormat::I422A:
         if (!needsScale) {
           return I422ToPlanes(srcY, data->mYStride, srcCb, data->mCbCrStride,
                               srcCr, data->mCbCrStride, aDest, aDestSize);
         }
         break;
-      case ImageBitmapFormat::YUV444P:
+      case ImagePixelFormat::I444:
+      case ImagePixelFormat::I444A:
         if (!needsScale) {
           return I444ToPlanes(srcY, data->mYStride, srcCb, data->mCbCrStride,
                               srcCr, data->mCbCrStride, aDest, aDestSize);
         }
         break;
-      case ImageBitmapFormat::YUV420SP_NV12:
+      case ImagePixelFormat::NV12:
         if (!needsScale) {
           return NV12ToPlanes(srcY, data->mYStride, srcCb, data->mCbCrStride,
                               aDest, aDestSize);
         }
         break;
-      case ImageBitmapFormat::YUV420SP_NV21:
+      case ImagePixelFormat::NV21:
         if (!needsScale) {
           return NV21ToPlanes(srcY, data->mYStride, srcCr, data->mCbCrStride,
                               aDest, aDestSize);
@@ -448,7 +452,7 @@ static nsresult ConvertToYUV420(Image* aImage, const YUV420Planes& aDest,
         earlyScale = false;
         break;
       default:
-        MOZ_ASSERT_UNREACHABLE("YUV format conversion not implemented");
+        NS_WARNING("ConvertToYUV420: only 8-bit YUV sources are supported");
         return NS_ERROR_NOT_IMPLEMENTED;
     }
   } else {
@@ -541,8 +545,8 @@ static nsresult ConvertToYUV420(Image* aImage, const YUV420Planes& aDest,
     tempBufSize = aDestSize;
     if (data) {
       tempBufCbCrSize = gfx::ChromaSize(tempBufSize, data->mChromaSubsampling);
-      if (format.value() == ImageBitmapFormat::YUV420SP_NV12 ||
-          format.value() == ImageBitmapFormat::YUV420SP_NV21) {
+      if (format.value() == ImagePixelFormat::NV12 ||
+          format.value() == ImagePixelFormat::NV21) {
         tempFormat = YUV420Planes::PixelFormat::NV12;
       }
     }
@@ -612,23 +616,26 @@ static nsresult ConvertToYUV420(Image* aImage, const YUV420Planes& aDest,
     // First convert whatever the input format is into the temp buffer.
     if (data) {
       switch (format.value()) {
-        case ImageBitmapFormat::YUV420P:
+        case ImagePixelFormat::I420:
+        case ImagePixelFormat::I420A:
           rv = I420ToPlanes(srcY, data->mYStride, srcCb, data->mCbCrStride,
                             srcCr, data->mCbCrStride, tempPlanes, tempBufSize);
           break;
-        case ImageBitmapFormat::YUV422P:
+        case ImagePixelFormat::I422:
+        case ImagePixelFormat::I422A:
           rv = I422ToPlanes(srcY, data->mYStride, srcCb, data->mCbCrStride,
                             srcCr, data->mCbCrStride, tempPlanes, tempBufSize);
           break;
-        case ImageBitmapFormat::YUV444P:
+        case ImagePixelFormat::I444:
+        case ImagePixelFormat::I444A:
           rv = I444ToPlanes(srcY, data->mYStride, srcCb, data->mCbCrStride,
                             srcCr, data->mCbCrStride, tempPlanes, tempBufSize);
           break;
-        case ImageBitmapFormat::YUV420SP_NV12:
+        case ImagePixelFormat::NV12:
           rv = NV12ToPlanes(srcY, data->mYStride, srcCb, data->mCbCrStride,
                             tempPlanes, tempBufSize);
           break;
-        case ImageBitmapFormat::YUV420SP_NV21:
+        case ImagePixelFormat::NV21:
           rv = NV21ToPlanes(srcY, data->mYStride, srcCr, data->mCbCrStride,
                             tempPlanes, tempBufSize);
           break;
@@ -670,7 +677,8 @@ static nsresult ConvertToYUV420(Image* aImage, const YUV420Planes& aDest,
     // First scale in the input format to the desired size into temp buffer, and
     // then convert that into the final result.
     switch (format.value()) {
-      case ImageBitmapFormat::YUV420P:
+      case ImagePixelFormat::I420:
+      case ImagePixelFormat::I420A:
         rv = MapRv(libyuv::I420Scale(
             srcY, data->mYStride, srcCb, data->mCbCrStride, srcCr,
             data->mCbCrStride, imageSize.width, imageSize.height, tempPlanes.mY,
@@ -683,7 +691,8 @@ static nsresult ConvertToYUV420(Image* aImage, const YUV420Planes& aDest,
         return I420ToPlanes(tempPlanes.mY, tempPlanes.mYStride, tempPlanes.mU,
                             tempPlanes.mUStride, tempPlanes.mV,
                             tempPlanes.mVStride, aDest, aDestSize);
-      case ImageBitmapFormat::YUV422P:
+      case ImagePixelFormat::I422:
+      case ImagePixelFormat::I422A:
         rv = MapRv(libyuv::I422Scale(
             srcY, data->mYStride, srcCb, data->mCbCrStride, srcCr,
             data->mCbCrStride, imageSize.width, imageSize.height, tempPlanes.mY,
@@ -696,7 +705,8 @@ static nsresult ConvertToYUV420(Image* aImage, const YUV420Planes& aDest,
         return I422ToPlanes(tempPlanes.mY, tempPlanes.mYStride, tempPlanes.mU,
                             tempPlanes.mUStride, tempPlanes.mV,
                             tempPlanes.mVStride, aDest, aDestSize);
-      case ImageBitmapFormat::YUV444P:
+      case ImagePixelFormat::I444:
+      case ImagePixelFormat::I444A:
         rv = MapRv(libyuv::I444Scale(
             srcY, data->mYStride, srcCb, data->mCbCrStride, srcCr,
             data->mCbCrStride, imageSize.width, imageSize.height, tempPlanes.mY,
@@ -709,7 +719,7 @@ static nsresult ConvertToYUV420(Image* aImage, const YUV420Planes& aDest,
         return I444ToPlanes(tempPlanes.mY, tempPlanes.mYStride, tempPlanes.mU,
                             tempPlanes.mUStride, tempPlanes.mV,
                             tempPlanes.mVStride, aDest, aDestSize);
-      case ImageBitmapFormat::YUV420SP_NV12:
+      case ImagePixelFormat::NV12:
         rv = MapRv(libyuv::NV12Scale(
             srcY, data->mYStride, srcCb, data->mCbCrStride, imageSize.width,
             imageSize.height, tempPlanes.mY, tempPlanes.mYStride, tempPlanes.mU,
@@ -809,15 +819,81 @@ static nsresult SwapRGBA(DataSourceSurface* aSurface,
   return NS_OK;
 }
 
+// A copy of the data of an NV12 or NV21 image whose Cb and Cr point at planar
+// copies of its interleaved chroma, owned by mChroma. Its luma still points
+// into the image, so it must not outlive the image.
+struct SplitChromaData {
+  PlanarYCbCrData mData;
+  UniquePtr<uint8_t[]> mChroma;
+};
+
+static Result<SplitChromaData, nsresult> SplitInterleavedChroma(
+    const PlanarYCbCrData& aData, ImagePixelFormat aFormat) {
+  MOZ_ASSERT(aFormat == ImagePixelFormat::NV12 ||
+             aFormat == ImagePixelFormat::NV21);
+  const Maybe<PlanarYCbCrData::PlaneSizes> sizes = aData.GetPlaneSizes();
+  if (!sizes) {
+    return Err(NS_ERROR_INVALID_ARG);
+  }
+  const IntSize chromaSize = sizes->mCbCr;
+  const CheckedInt<size_t> planeLength =
+      CheckedInt<size_t>(chromaSize.width) * chromaSize.height;
+  const CheckedInt<size_t> length = planeLength * 2;
+  if (!length.isValid()) {
+    return Err(NS_ERROR_INVALID_ARG);
+  }
+  SplitChromaData split{aData, MakeUniqueFallible<uint8_t[]>(length.value())};
+  if (!split.mChroma) {
+    return Err(NS_ERROR_OUT_OF_MEMORY);
+  }
+  const bool crFirst = aFormat == ImagePixelFormat::NV21;
+  uint8_t* first = split.mChroma.get();
+  uint8_t* second = first + planeLength.value();
+  libyuv::SplitUVPlane(crFirst ? aData.mCrChannel : aData.mCbChannel,
+                       aData.mCbCrStride, first, chromaSize.width, second,
+                       chromaSize.width, chromaSize.width, chromaSize.height);
+  split.mData.mCbChannel = crFirst ? second : first;
+  split.mData.mCrChannel = crFirst ? first : second;
+  split.mData.mCbCrStride = chromaSize.width;
+  split.mData.mCbSkip = 0;
+  split.mData.mCrSkip = 0;
+  return split;
+}
+
 nsresult ConvertToRGBA(Image* aImage, const SurfaceFormat& aDestFormat,
                        uint8_t* aDestBuffer, int aDestStride) {
-  if (!aImage || !aImage->IsValid() || aImage->GetSize().IsEmpty() ||
-      !aDestBuffer || !IsRGBX(aDestFormat) || aDestStride <= 0) {
+  if (!aImage) {
+    return NS_ERROR_INVALID_ARG;
+  }
+  const PlanarYCbCrData* data = GetPlanarYCbCrData(aImage);
+  const IntRect picture =
+      data ? data->mPictureRect : IntRect(IntPoint(), aImage->GetSize());
+  return ConvertToRGBA(aImage, picture, aDestFormat, aDestBuffer, aDestStride);
+}
+
+nsresult ConvertToRGBA(Image* aImage, const IntRect& aSourceRect,
+                       const SurfaceFormat& aDestFormat, uint8_t* aDestBuffer,
+                       int aDestStride) {
+  if (!aImage || !aImage->IsValid() || aSourceRect.IsEmpty() ||
+      aSourceRect.Overflows() || !aDestBuffer || !IsRGBX(aDestFormat) ||
+      aDestStride <= 0) {
+    return NS_ERROR_INVALID_ARG;
+  }
+  const PlanarYCbCrData* data = GetPlanarYCbCrData(aImage);
+  // GetAddressableSize() bounds the planes of a YUV image and the surface of
+  // any other image.
+  const Maybe<IntSize> bounds = aImage->GetAddressableSize();
+  if (!bounds || !IntRect(IntPoint(), *bounds).Contains(aSourceRect)) {
+    return NS_ERROR_INVALID_ARG;
+  }
+  const CheckedInt<int32_t> rowBytes =
+      CheckedInt<int32_t>(aSourceRect.width) * gfx::BytesPerPixel(aDestFormat);
+  if (!rowBytes.isValid() || aDestStride < rowBytes.value()) {
     return NS_ERROR_INVALID_ARG;
   }
 
   // Read YUV image to the given buffer in required RGBA format.
-  if (const PlanarYCbCrData* data = GetPlanarYCbCrData(aImage)) {
+  if (data) {
     SurfaceFormat convertedFormat = aDestFormat;
     gfx::PremultFunc premultOp = nullptr;
     if (data->mAlpha && HasAlpha(aDestFormat)) {
@@ -834,9 +910,29 @@ nsresult ConvertToRGBA(Image* aImage, const SurfaceFormat& aDestFormat,
       }
     }
 
-    nsresult result =
-        ConvertYCbCrToRGB32(*data, convertedFormat, aDestBuffer,
-                            AssertedCast<int32_t>(aDestStride), premultOp);
+    // ConvertYCbCrToRGB32 converts the picture rectangle, so give it a copy of
+    // the data whose picture is the region.
+    PlanarYCbCrData region = *data;
+    region.mPictureRect = aSourceRect;
+    // ConvertYCbCrToRGB32 reads Cb and Cr from two planes of consecutive
+    // samples, so interleaved chroma has to be split into such planes first.
+    Maybe<SplitChromaData> split;
+    if (data->mYSkip || data->mCbSkip || data->mCrSkip) {
+      const Maybe<ImagePixelFormat> format = ImageToPixelFormat(aImage);
+      if (format != Some(ImagePixelFormat::NV12) &&
+          format != Some(ImagePixelFormat::NV21)) {
+        return NS_ERROR_NOT_IMPLEMENTED;
+      }
+      Result<SplitChromaData, nsresult> res =
+          SplitInterleavedChroma(region, *format);
+      if (res.isErr()) {
+        return res.unwrapErr();
+      }
+      split.emplace(res.unwrap());
+    }
+    nsresult result = ConvertYCbCrToRGB32(
+        split ? split->mData : region, convertedFormat, aDestBuffer,
+        AssertedCast<int32_t>(aDestStride), premultOp);
     if (NS_FAILED(result)) {
       return result;
     }
@@ -851,7 +947,7 @@ nsresult ConvertToRGBA(Image* aImage, const SurfaceFormat& aDestFormat,
 
     RefPtr<DataSourceSurface> surf =
         gfx::Factory::CreateWrappingDataSourceSurface(
-            aDestBuffer, aDestStride, aImage->GetSize(), convertedFormat);
+            aDestBuffer, aDestStride, aSourceRect.Size(), convertedFormat);
 
     if (!surf) {
       return NS_ERROR_FAILURE;
@@ -883,7 +979,7 @@ nsresult ConvertToRGBA(Image* aImage, const SurfaceFormat& aDestFormat,
 
   RefPtr<DataSourceSurface> dest =
       gfx::Factory::CreateWrappingDataSourceSurface(
-          aDestBuffer, aDestStride, aImage->GetSize(), aDestFormat);
+          aDestBuffer, aDestStride, aSourceRect.Size(), aDestFormat);
 
   if (!dest) {
     return NS_ERROR_FAILURE;
@@ -894,16 +990,20 @@ nsresult ConvertToRGBA(Image* aImage, const SurfaceFormat& aDestFormat,
     return NS_ERROR_FAILURE;
   }
 
-  // SwizzleData reads the source over the destination's extent, so the source
-  // surface must be at least as large as the destination.
-  if (src->GetSize().width < dest->GetSize().width ||
-      src->GetSize().height < dest->GetSize().height) {
+  // SwizzleData reads the source over the destination's extent from the rect's
+  // origin, so the source surface must contain the rect.
+  if (!IntRect(IntPoint(), src->GetSize()).Contains(aSourceRect)) {
     return NS_ERROR_FAILURE;
   }
 
-  gfx::SwizzleData(srcMap.GetData(), srcMap.GetStride(), src->GetFormat(),
-                   destMap.GetData(), destMap.GetStride(), dest->GetFormat(),
-                   dest->GetSize());
+  const uint8_t* srcData = srcMap.GetData() +
+                           aSourceRect.y * srcMap.GetStride() +
+                           aSourceRect.x * gfx::BytesPerPixel(src->GetFormat());
+  if (!gfx::SwizzleData(srcData, srcMap.GetStride(), src->GetFormat(),
+                        destMap.GetData(), destMap.GetStride(),
+                        dest->GetFormat(), dest->GetSize())) {
+    return NS_ERROR_FAILURE;
+  }
 
   return NS_OK;
 }

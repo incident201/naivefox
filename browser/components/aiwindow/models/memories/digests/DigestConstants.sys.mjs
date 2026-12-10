@@ -21,3 +21,22 @@ export const DIGEST_SCHEDULE_TYPE = Object.freeze({
   WEEKLY: SCHEDULE_TYPES.WEEKLY,
   ON_DEMAND: "on-demand",
 });
+
+/**
+ * Digest lengths
+ */
+export const DIGEST_LENGTH = Object.freeze({
+  STANDARD: "standard",
+  SHORT: "short",
+});
+
+/**
+ * Memory intents that can back a digest suggestion
+ */
+export const DIGEST_MEMORY_INTENTS = Object.freeze([
+  "Research / Learn",
+  "Plan / Organize",
+  "Communicate / Share",
+  "Monitor / Track",
+  "Resume / Revisit",
+]);

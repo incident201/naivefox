@@ -263,7 +263,7 @@ class ICFallbackStub final : public ICStub {
   void trackNotAttached();
 
   void unlinkStub(Zone* zone, ICEntry* icEntry, ICCacheIRStub* prev,
-                  ICCacheIRStub* stub);
+                  ICCacheIRStub* stub, const gc::AutoMarkingLock& lock);
   void unlinkStubUnbarriered(ICEntry* icEntry, ICCacheIRStub* prev,
                              ICCacheIRStub* stub);
 };
@@ -428,6 +428,10 @@ extern bool DoTypeOfEqFallback(JSContext* cx, BaselineFrame* frame,
 extern bool DoToPropertyKeyFallback(JSContext* cx, BaselineFrame* frame,
                                     ICFallbackStub* stub, HandleValue val,
                                     MutableHandleValue res);
+
+extern bool DoCloneObjectFallback(JSContext* cx, BaselineFrame* frame,
+                                  ICFallbackStub* stub, HandleValue val,
+                                  MutableHandleValue res);
 
 extern bool DoRestFallback(JSContext* cx, BaselineFrame* frame,
                            ICFallbackStub* stub, MutableHandleValue res);

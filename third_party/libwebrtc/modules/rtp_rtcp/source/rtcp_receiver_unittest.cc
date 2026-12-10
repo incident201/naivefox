@@ -94,18 +94,6 @@ class MockRtcpIntraFrameObserver : public RtcpIntraFrameObserver {
   MOCK_METHOD(void, OnReceivedIntraFrameRequest, (uint32_t), (override));
 };
 
-class MockRtcpLossNotificationObserver : public RtcpLossNotificationObserver {
- public:
-  ~MockRtcpLossNotificationObserver() override = default;
-  MOCK_METHOD(void,
-              OnReceivedLossNotification,
-              (uint32_t ssrc,
-               uint16_t seq_num_of_last_decodable,
-               uint16_t seq_num_of_last_received,
-               bool decodability_flag),
-              (override));
-};
-
 class MockCnameCallbackImpl : public RtcpCnameCallback {
  public:
   MOCK_METHOD(void, OnCname, (uint32_t, absl::string_view), (override));
@@ -148,7 +136,6 @@ struct ReceiverMocks {
   // are not interesting.
   NiceMock<MockRtcpPacketTypeCounterObserver> packet_type_counter_observer;
   StrictMock<MockRtcpIntraFrameObserver> intra_frame_observer;
-  StrictMock<MockRtcpLossNotificationObserver> rtcp_loss_notification_observer;
   StrictMock<MockModuleRtpRtcp> rtp_rtcp_impl;
   NiceMock<MockNetworkLinkRtcpObserver> network_link_rtcp_observer;
   NiceMock<MockNetworkStateEstimateObserver> network_state_estimate_observer;
@@ -156,7 +143,6 @@ struct ReceiverMocks {
   RtpRtcpInterface::Configuration config = {
       .receiver_only = false,
       .intra_frame_callback = &intra_frame_observer,
-      .rtcp_loss_notification_observer = &rtcp_loss_notification_observer,
       .network_link_rtcp_observer = &network_link_rtcp_observer,
       .network_state_estimate_observer = &network_state_estimate_observer,
       .rtcp_packet_type_counter_observer = &packet_type_counter_observer,
@@ -1658,6 +1644,64 @@ TEST(RtcpReceiverTest, NotifiesNetworkLinkObserverOnCongestionControlFeedback) {
           mocks.clock.CurrentTime(),
           Property(&rtcp::CongestionControlFeedback::packets, SizeIs(1))));
   receiver.IncomingPacket(packet.Build());
+}
+
+TEST(RtcpReceiverTest, NotifiesNetworkLinkObserverOnEachTransportFeedback) {
+  ReceiverMocks mocks;
+  RTCPReceiver receiver = Create(mocks);
+  receiver.SetRemoteSSRC(kSenderSsrc);
+
+  rtcp::CompoundPacket compound;
+  for (uint16_t base_sequence_number : {123, 456}) {
+    auto feedback = std::make_unique<rtcp::TransportFeedback>();
+    feedback->SetMediaSsrc(mocks.config.local_media_ssrc);
+    feedback->SetSenderSsrc(kSenderSsrc);
+    feedback->SetBase(base_sequence_number, Timestamp::Millis(1));
+    feedback->AddReceivedPacket(base_sequence_number, Timestamp::Millis(1));
+    compound.Append(std::move(feedback));
+  }
+
+  InSequence s;
+  EXPECT_CALL(mocks.network_link_rtcp_observer,
+              OnTransportFeedback(
+                  mocks.clock.CurrentTime(),
+                  Property(&rtcp::TransportFeedback::GetBaseSequence, 123)));
+  EXPECT_CALL(mocks.network_link_rtcp_observer,
+              OnTransportFeedback(
+                  mocks.clock.CurrentTime(),
+                  Property(&rtcp::TransportFeedback::GetBaseSequence, 456)));
+  receiver.IncomingPacket(compound.Build());
+}
+
+TEST(RtcpReceiverTest,
+     NotifiesNetworkLinkObserverOnEachCongestionControlFeedback) {
+  ReceiverMocks mocks;
+  mocks.field_trials = "WebRTC-RFC8888CongestionControlFeedback/Enabled/";
+  RTCPReceiver receiver = Create(mocks);
+
+  rtcp::CompoundPacket compound;
+  for (uint16_t sequence_number : {1, 2}) {
+    auto feedback = std::make_unique<rtcp::CongestionControlFeedback>(
+        std::vector<rtcp::CongestionControlFeedback::PacketInfo>{
+            {.ssrc = mocks.config.local_media_ssrc,
+             .sequence_number = sequence_number}},
+        /*report_timestamp_compact_ntp=*/324);
+    feedback->SetSenderSsrc(kSenderSsrc);
+    compound.Append(std::move(feedback));
+  }
+
+  InSequence s;
+  for (uint16_t sequence_number : {1, 2}) {
+    EXPECT_CALL(
+        mocks.network_link_rtcp_observer,
+        OnCongestionControlFeedback(
+            mocks.clock.CurrentTime(),
+            Property(&rtcp::CongestionControlFeedback::packets,
+                     ElementsAre(Field(&rtcp::CongestionControlFeedback::
+                                           PacketInfo::sequence_number,
+                                       sequence_number)))));
+  }
+  receiver.IncomingPacket(compound.Build());
 }
 
 TEST(RtcpReceiverTest, FiltersCongestionControlFeedbackOnFirstSsrc) {

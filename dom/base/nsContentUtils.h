@@ -43,6 +43,7 @@
 #include "mozilla/dom/FromParser.h"
 #include "mozilla/fallible.h"
 #include "mozilla/gfx/Point.h"
+#include "mozilla/intl/FluentArg.h"
 #include "nsCOMPtr.h"
 #include "nsIContent.h"
 #include "nsIContentPolicy.h"
@@ -281,6 +282,19 @@ enum class PropertiesFile : uint8_t {
 
 namespace mozilla::dom {
 enum JSONBehavior { UndefinedIsNullStringLiteral, UndefinedIsVoidString };
+
+// Fluent resources that can be used to report localized messages from C++.
+enum class FluentResourceFile : uint8_t {
+  DOM,
+  DOM_DEPRECATIONS,
+  DOM_DIALOGS,
+  DOM_FORM_VALIDATION,
+  DOM_ACCESSIBLE,
+  TOOLKIT_KEYS,
+  _COUNT
+};
+
+enum class AltText : bool { Exclude, Include };
 }  // namespace mozilla::dom
 
 /**
@@ -1415,11 +1429,30 @@ class nsContentUtils {
           mozilla::JSCallingLocation::Get());
 
   /**
+   * Report a message localized with Fluent to the error console.
+   *   @param aErrorFlags See nsIScriptError.
+   *   @param aCategory Name of module reporting error.
+   *   @param aDocument Reference to the document which triggered the message.
+   *   @param aFile Fluent resource containing the localized message.
+   *   @param aL10nId Fluent message identifier.
+   *   @param [aArgs=empty-array] (Optional) Named arguments for the message.
+   *   @param aLocation message location. Pass the empty location to omit it.
+   */
+  static nsresult ReportToConsole(
+      uint32_t aErrorFlags, const nsACString& aCategory,
+      const Document* aDocument, mozilla::dom::FluentResourceFile aFile,
+      const nsACString& aL10nId,
+      const nsTArray<mozilla::intl::FluentArg>& aArgs =
+          nsTArray<mozilla::intl::FluentArg>(),
+      const mozilla::SourceLocation& aLocation =
+          mozilla::JSCallingLocation::Get());
+
+  /**
    * Queue a deprecation report for a deprecated operation, to be delivered
-   * through the Reporting API. The localized warning message for the operation
-   * is looked up in the DOM properties file.
-   *   @param aGlobal The global object the report is associated with.
-   *   @param aDoc Document used to localize the warning message. May be null.
+   * through the Reporting API, with the localized warning message for the
+   * operation. Nothing is reported if the operation has no warning message.
+   *   @param aGlobal The global object the report is associated with. It is
+   *          also used to decide whether to localize the message in en-US.
    *   @param aURI URI to attribute the report to. If it uses the data scheme,
    *          only the scheme is reported to avoid copying a potentially long
    *          spec.
@@ -1430,7 +1463,7 @@ class nsContentUtils {
    *          Document::WarnOnceAbout.
    */
   static void ReportDeprecation(
-      nsIGlobalObject* aGlobal, const Document* aDoc, nsIURI* aURI,
+      nsIGlobalObject* aGlobal, nsIURI* aURI,
       mozilla::dom::DeprecatedOperations aOperation,
       const mozilla::JSCallingLocation& aLocation,
       const nsTArray<nsString>& aParams = nsTArray<nsString>());
@@ -1566,6 +1599,45 @@ class nsContentUtils {
       const nsTArray<nsString>& aParamArray, nsAString& aResult);
 
   /**
+   * Format the Fluent message |aL10nId| from resource |aFile| synchronously,
+   * using the application locales. Returns an error if the message is missing
+   * or can't be formatted.
+   */
+  static nsresult FormatFluentString(
+      mozilla::dom::FluentResourceFile aFile, const nsACString& aL10nId,
+      const nsTArray<mozilla::intl::FluentArg>& aArgs, nsAString& aResult);
+
+  /**
+   * Same as FormatFluentString, except that it uses the en-US locale if
+   * aGlobal (a window or a worker global) should spoof English. Use this for
+   * strings that are exposed to web content.
+   */
+  static nsresult FormatMaybeLocalizedFluentString(
+      mozilla::dom::FluentResourceFile aFile, const nsACString& aL10nId,
+      const nsTArray<mozilla::intl::FluentArg>& aArgs, nsIGlobalObject* aGlobal,
+      nsAString& aResult);
+
+  /**
+   * Same as above, but uses aDocument to decide whether to spoof English (see
+   * GetMaybeLocalizedString).
+   */
+  static nsresult FormatMaybeLocalizedFluentString(
+      mozilla::dom::FluentResourceFile aFile, const nsACString& aL10nId,
+      const nsTArray<mozilla::intl::FluentArg>& aArgs,
+      const Document* aDocument, nsAString& aResult);
+
+  /**
+   * If aOperation has a warning message, sets its identifier (in
+   * FluentResourceFile::DOM_DEPRECATIONS) and arguments, as defined in
+   * nsDeprecatedOperationList.inc, and returns true. aParams are the positional
+   * parameters passed to Document::WarnOnceAbout.
+   */
+  static bool GetDeprecationFluentMessage(
+      mozilla::dom::DeprecatedOperations aOperation,
+      const nsTArray<nsString>& aParams, nsACString& aL10nId,
+      nsTArray<mozilla::intl::FluentArg>& aArgs);
+
+  /**
    * Returns true if aDocument is a chrome document
    */
   static bool IsChromeDoc(const Document* aDocument);
@@ -1619,6 +1691,7 @@ class nsContentUtils {
    * Returns true if the content policy type is any of:
    *   * TYPE_INTERNAL_SCRIPT_PRELOAD
    *   * TYPE_INTERNAL_IMAGE_PRELOAD
+   *   * TYPE_INTERNAL_IMAGESET_PRELOAD
    *   * TYPE_INTERNAL_STYLESHEET_PRELOAD
    */
   static bool IsPreloadType(nsContentPolicyType aType);
@@ -2210,6 +2283,14 @@ class nsContentUtils {
   static bool AppendNodeTextContent(const nsINode* aNode, bool aDeep,
                                     nsACString& aResult,
                                     const mozilla::fallible_t&);
+
+  /**
+   * Collect HTML-aware text content, optionally including image alternative
+   * text. https://html.spec.whatwg.org/#get-html-aware-text-content
+   */
+  static void GetHTMLAwareTextContent(const mozilla::dom::Element& aElement,
+                                      mozilla::dom::AltText aAltText,
+                                      nsAString& aResult);
 
   /**
    * Utility method that checks if a given node has any non-empty children. This
@@ -3794,8 +3875,6 @@ class nsContentUtils {
       bool* aDefaultAction = nullptr,
       ChromeOnlyDispatch = ChromeOnlyDispatch::eNo);
 
-  static void InitializeModifierStrings();
-
   static void DropFragmentParsers();
 
   static void DestroyClassNameArray(void* aData);
@@ -3954,12 +4033,6 @@ class nsContentUtils {
    */
   static bool sFragmentParsingActive;
 
-  static nsString* sShiftText;
-  static nsString* sControlText;
-  static nsString* sCommandOrWinText;
-  static nsString* sAltText;
-  static nsString* sModifierSeparator;
-
   // Alternate data mime types, used by the ScriptLoader to register and read
   // the bytecode out of the nsCacheInfoChannel.
   static nsCString* sJSScriptBytecodeMimeType;
@@ -4039,6 +4112,9 @@ nsContentUtils::InternalContentPolicyTypeToExternal(nsContentPolicyType aType) {
 
     case nsIContentPolicy::TYPE_INTERNAL_TEXT_PRELOAD:
       return ExtContentPolicy::TYPE_TEXT;
+
+    case nsIContentPolicy::TYPE_INTERNAL_IMAGESET_PRELOAD:
+      return ExtContentPolicy::TYPE_IMAGESET;
 
     case nsIContentPolicy::TYPE_INVALID:
     case nsIContentPolicy::TYPE_OTHER:

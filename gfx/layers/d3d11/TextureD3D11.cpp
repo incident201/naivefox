@@ -207,9 +207,9 @@ DataTextureSourceD3D11::DataTextureSourceD3D11(ID3D11Device* aDevice,
     : mDevice(aDevice),
       mFormat(aFormat),
       mFlags(aFlags),
-      mCurrentTile(0),
+
       mIsTiled(false),
-      mIterating(false),
+
       mAllowTextureUploads(true) {}
 
 DataTextureSourceD3D11::DataTextureSourceD3D11(ID3D11Device* aDevice,
@@ -218,9 +218,9 @@ DataTextureSourceD3D11::DataTextureSourceD3D11(ID3D11Device* aDevice,
     : mDevice(aDevice),
       mFormat(aFormat),
       mFlags(TextureFlags::NO_FLAGS),
-      mCurrentTile(0),
+
       mIsTiled(false),
-      mIterating(false),
+
       mAllowTextureUploads(false) {
   mTexture = aTexture;
   D3D11_TEXTURE2D_DESC desc;
@@ -673,12 +673,6 @@ D3D11TextureData* D3D11TextureData::Create(IntSize aSize, SurfaceFormat aFormat,
 
 void D3D11TextureData::Deallocate(LayersIPCChannel* aAllocator) {
   mTexture = nullptr;
-}
-
-TextureData* D3D11TextureData::CreateSimilar(
-    LayersIPCChannel* aAllocator, LayersBackend aLayersBackend,
-    TextureFlags aFlags, TextureAllocationFlags aAllocFlags) const {
-  return D3D11TextureData::Create(mSize, mFormat, aAllocFlags);
 }
 
 TextureFlags D3D11TextureData::GetTextureFlags() const {
@@ -1570,8 +1564,7 @@ bool DataTextureSourceD3D11::Update(DataSourceSurface* aSurface,
   CD3D11_TEXTURE2D_DESC desc(dxgiFormat, mSize.width, mSize.height, 1, 1);
 
   int32_t maxSize = GetMaxTextureSizeFromDevice(mDevice);
-  if ((mSize.width <= maxSize && mSize.height <= maxSize) ||
-      (mFlags & TextureFlags::DISALLOW_BIGIMAGE)) {
+  if (mSize.width <= maxSize && mSize.height <= maxSize) {
     if (mTexture) {
       D3D11_TEXTURE2D_DESC currentDesc;
       mTexture->GetDesc(&currentDesc);
@@ -1593,10 +1586,6 @@ bool DataTextureSourceD3D11::Update(DataSourceSurface* aSurface,
       if (FAILED(hr) || !mTexture) {
         Reset();
         return false;
-      }
-
-      if (mFlags & TextureFlags::COMPONENT_ALPHA) {
-        regionToUpdate = nullptr;
       }
     }
 
@@ -1673,38 +1662,10 @@ bool DataTextureSourceD3D11::Update(DataSourceSurface* aSurface,
 }
 
 ID3D11Texture2D* DataTextureSourceD3D11::GetD3D11Texture() const {
-  return mIterating ? mTileTextures[mCurrentTile] : mTexture;
-}
-
-RefPtr<TextureSource> DataTextureSourceD3D11::ExtractCurrentTile() {
-  MOZ_ASSERT(mIterating);
-  return new DataTextureSourceD3D11(mDevice, mFormat,
-                                    mTileTextures[mCurrentTile]);
+  return mTexture;
 }
 
 ID3D11ShaderResourceView* DataTextureSourceD3D11::GetShaderResourceView() {
-  if (mIterating) {
-    if (!mTileSRVs[mCurrentTile]) {
-      if (!mTileTextures[mCurrentTile]) {
-        return nullptr;
-      }
-
-      RefPtr<ID3D11Device> device;
-      mTileTextures[mCurrentTile]->GetDevice(getter_AddRefs(device));
-      HRESULT hr = device->CreateShaderResourceView(
-          mTileTextures[mCurrentTile], nullptr,
-          getter_AddRefs(mTileSRVs[mCurrentTile]));
-      if (FAILED(hr)) {
-        gfxCriticalNote
-            << "[D3D11] DataTextureSourceD3D11:GetShaderResourceView CreateSRV "
-               "failure "
-            << gfx::hexa(hr);
-        return nullptr;
-      }
-    }
-    return mTileSRVs[mCurrentTile];
-  }
-
   return TextureSourceD3D11::GetShaderResourceView();
 }
 
@@ -1719,11 +1680,6 @@ void DataTextureSourceD3D11::Reset() {
 
 IntRect DataTextureSourceD3D11::GetTileRect(uint32_t aIndex) const {
   return GetTileRectD3D11(aIndex, mSize, GetMaxTextureSizeFromDevice(mDevice));
-}
-
-IntRect DataTextureSourceD3D11::GetTileRect() {
-  IntRect rect = GetTileRect(mCurrentTile);
-  return IntRect(rect.X(), rect.Y(), rect.Width(), rect.Height());
 }
 
 CompositingRenderTargetD3D11::CompositingRenderTargetD3D11(
@@ -1916,6 +1872,11 @@ bool SyncObjectD3D11Client::Init(ID3D11Device* aDevice, bool aFallible) {
 }
 
 void SyncObjectD3D11Client::RegisterTexture(ID3D11Texture2D* aTexture) {
+  // ensure that SyncObjectD3D11Client::Synchronize isn't running at the same
+  // time
+  MutexAutoLock syncLock(mSyncLock);
+
+  // plan texture for synchronization
   mSyncedTextures.push_back(aTexture);
 }
 
@@ -1936,7 +1897,7 @@ bool SyncObjectD3D11Client::Synchronize(bool aFallible) {
   // too.
   MutexAutoLock syncLock(mSyncLock);
 
-  if (!mSyncedTextures.size()) {
+  if (mSyncedTextures.empty()) {
     return true;
   }
   if (!Init(mDevice, aFallible)) {
@@ -1954,6 +1915,10 @@ bool SyncObjectD3D11Client::SynchronizeInternal(ID3D11Device* aDevice,
   AutoTextureLock lock(mKeyedMutex, hr, 20000);
 
   if (hr == WAIT_TIMEOUT) {
+    // forget any textures that have been planned for synchronization,
+    // they are going to be destroyed anyway
+    mSyncedTextures.clear();
+
     if (DeviceManagerDx::Get()->HasDeviceReset()) {
       gfxWarning() << "AcquireSync timed out because of device reset.";
       return false;
@@ -1974,11 +1939,12 @@ bool SyncObjectD3D11Client::SynchronizeInternal(ID3D11Device* aDevice,
   RefPtr<ID3D11DeviceContext> ctx;
   aDevice->GetImmediateContext(getter_AddRefs(ctx));
 
-  for (auto iter = mSyncedTextures.begin(); iter != mSyncedTextures.end();
-       iter++) {
-    ctx->CopySubresourceRegion(mSyncTexture, 0, 0, 0, 0, *iter, 0, &box);
+  for (auto sourceTexture : mSyncedTextures) {
+    ctx->CopySubresourceRegion(mSyncTexture, 0, 0, 0, 0, sourceTexture, 0,
+                               &box);
   }
 
+  // all textures have been processed, forget about them
   mSyncedTextures.clear();
 
   return true;
@@ -2025,7 +1991,7 @@ bool SyncObjectD3D11ClientContentDevice::Synchronize(bool aFallible) {
 
   MOZ_ASSERT(mContentDevice);
 
-  if (!mSyncedTextures.size()) {
+  if (mSyncedTextures.empty()) {
     return true;
   }
 

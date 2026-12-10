@@ -78,6 +78,7 @@
 #include "api/video_codecs/sdp_video_format.h"
 #include "api/video_codecs/video_codec.h"
 #include "api/video_codecs/video_encoder.h"
+#include "api/video_codecs/video_encoder_software_fallback_wrapper.h"
 #include "api/video_codecs/vp8_frame_buffer_controller.h"
 #include "api/video_codecs/vp8_temporal_layers_factory.h"
 #include "api/video_track_source_constraints.h"
@@ -807,7 +808,7 @@ class SimpleVideoStreamEncoderFactory {
   std::unique_ptr<VideoBitrateAllocatorFactory> bitrate_allocator_factory_ =
       CreateBuiltinVideoBitrateAllocatorFactory();
   VideoStreamEncoderSettings encoder_settings_{
-      VideoEncoder::Capabilities(/*loss_notification=*/false)};
+      VideoEncoder::Capabilities(false)};
   MockFakeEncoder mock_fake_encoder_{env_};
   test::VideoEncoderProxyFactory encoder_factory_{&mock_fake_encoder_};
   NullEncoderSink sink_;
@@ -1227,10 +1228,12 @@ class VideoStreamEncoderTest : public ::testing::Test {
       FakeEncoder::Encode(input_image, &frame_type);
     }
 
-    void InjectEncodedImage(const EncodedImage& image,
-                            const CodecSpecificInfo* codec_specific_info) {
+    EncodedImageCallback::Result InjectEncodedImage(
+        const EncodedImage& image,
+        const CodecSpecificInfo* codec_specific_info) {
       MutexLock lock(&local_mutex_);
-      encoded_image_callback_->OnEncodedImage(image, codec_specific_info);
+      return encoded_image_callback_->OnEncodedImage(image,
+                                                     codec_specific_info);
     }
 
     void SetEncodedImageData(
@@ -1298,9 +1301,25 @@ class VideoStreamEncoderTest : public ::testing::Test {
       has_trusted_rate_controller_ = trusted;
     }
 
-    VideoCodecComplexity LastEncoderComplexity() {
+    VideoCodecComplexity LastEncoderComplexity() const {
       MutexLock lock(&local_mutex_);
       return last_encoder_complexity_;
+    }
+
+    int GetNumSetComplexityCalls() const {
+      MutexLock lock(&local_mutex_);
+      return num_set_complexity_calls_;
+    }
+
+    std::optional<std::vector<VideoCodecComplexity>>
+    LastComplexityBySpatialLayer() const {
+      MutexLock lock(&local_mutex_);
+      return last_complexity_by_spatial_layer_;
+    }
+
+    std::optional<ComplexityControlMode> LastComplexityControlMode() const {
+      MutexLock lock(&local_mutex_);
+      return last_complexity_control_mode_;
     }
 
    private:
@@ -1372,6 +1391,8 @@ class VideoStreamEncoderTest : public ::testing::Test {
       }
 
       last_encoder_complexity_ = config->GetVideoEncoderComplexity();
+      last_complexity_by_spatial_layer_.reset();
+      last_complexity_control_mode_.reset();
 
       if (force_init_encode_failed_) {
         initialized_ = EncoderState::kInitializationFailed;
@@ -1408,6 +1429,17 @@ class VideoStreamEncoderTest : public ::testing::Test {
       RateControlParameters adjusted_paramters = parameters;
       adjusted_paramters.bitrate = adjusted_rate_allocation;
       FakeEncoder::SetRates(adjusted_paramters);
+    }
+
+    void SetComplexity(
+        std::span<const VideoCodecComplexity> complexity_by_spatial_layer,
+        ComplexityControlMode complexity_control_mode) override {
+      MutexLock lock(&local_mutex_);
+      ++num_set_complexity_calls_;
+      last_complexity_by_spatial_layer_.emplace(
+          complexity_by_spatial_layer.begin(),
+          complexity_by_spatial_layer.end());
+      last_complexity_control_mode_ = complexity_control_mode;
     }
 
     mutable Mutex local_mutex_;
@@ -1461,6 +1493,11 @@ class VideoStreamEncoderTest : public ::testing::Test {
         RTC_GUARDED_BY(local_mutex_);
     VideoCodecComplexity last_encoder_complexity_ RTC_GUARDED_BY(local_mutex_){
         VideoCodecComplexity::kComplexityNormal};
+    int num_set_complexity_calls_ RTC_GUARDED_BY(local_mutex_) = 0;
+    std::optional<std::vector<VideoCodecComplexity>>
+        last_complexity_by_spatial_layer_ RTC_GUARDED_BY(local_mutex_);
+    std::optional<ComplexityControlMode> last_complexity_control_mode_
+        RTC_GUARDED_BY(local_mutex_);
   };
 
   class TestSink : public VideoStreamEncoder::EncoderSink {
@@ -1588,10 +1625,21 @@ class VideoStreamEncoderTest : public ::testing::Test {
       return number_of_dropped_frames_;
     }
 
+    void SetRtpTimestampOffsets(std::vector<uint32_t> offsets) {
+      MutexLock lock(&mutex_);
+      rtp_timestamp_offsets_ = std::move(offsets);
+    }
+
    private:
+    std::vector<uint32_t> GetRtpTimestampOffsets() const override {
+      MutexLock lock(&mutex_);
+      return rtp_timestamp_offsets_;
+    }
+
     void OnFrameDropped(uint32_t /*rtp_timestamp*/,
                         int /*spatial_id*/,
                         bool /*is_end_of_temporal_unit*/) override {
+      EXPECT_TRUE(time_controller_->GetMainThread()->IsCurrent());
       MutexLock lock(&mutex_);
       ++number_of_dropped_frames_;
     }
@@ -1599,6 +1647,7 @@ class VideoStreamEncoderTest : public ::testing::Test {
     Result OnEncodedImage(
         const EncodedImage& encoded_image,
         const CodecSpecificInfo* codec_specific_info) override {
+      EXPECT_TRUE(time_controller_->GetMainThread()->IsCurrent());
       MutexLock lock(&mutex_);
       EXPECT_TRUE(expect_frames_);
       last_encoded_image_ = EncodedImage(encoded_image);
@@ -1634,6 +1683,7 @@ class VideoStreamEncoderTest : public ::testing::Test {
         bool is_svc,
         VideoEncoderConfig::ContentType content_type,
         int min_transmit_bitrate_bps) override {
+      EXPECT_TRUE(time_controller_->GetMainThread()->IsCurrent());
       MutexLock lock(&mutex_);
       ++number_of_reconfigurations_;
       min_transmit_bitrate_bps_ = min_transmit_bitrate_bps;
@@ -1641,6 +1691,7 @@ class VideoStreamEncoderTest : public ::testing::Test {
 
     void OnVideoLayersAllocationUpdated(
         VideoLayersAllocation allocation) override {
+      EXPECT_TRUE(time_controller_->GetMainThread()->IsCurrent());
       MutexLock lock(&mutex_);
       ++number_of_layers_allocations_;
       last_layers_allocation_ = allocation;
@@ -1678,6 +1729,7 @@ class VideoStreamEncoderTest : public ::testing::Test {
     int number_of_dropped_frames_ RTC_GUARDED_BY(mutex_) = 0;
     std::optional<FrameInstrumentationData> last_frame_instrumentation_data_
         RTC_GUARDED_BY(mutex_);
+    std::vector<uint32_t> rtp_timestamp_offsets_ RTC_GUARDED_BY(mutex_);
   };
 
   class VideoBitrateAllocatorProxyFactory
@@ -3232,6 +3284,142 @@ TEST_F(VideoStreamEncoderTest, RequestInWrongAspectRatioWithAdapter) {
   video_stream_encoder_->Stop();
 }
 
+TEST_F(VideoStreamEncoderTest, SimulcastScaleResolutionDownToWithCpuOveruse) {
+  video_source_.set_adaptation_enabled(true);
+  video_stream_encoder_->SetSource(&video_source_,
+                                   DegradationPreference::MAINTAIN_FRAMERATE);
+
+  VideoEncoderConfig config;
+  test::FillEncoderConfiguration(kVideoCodecVP8, /*num_streams=*/3, &config);
+  config.video_stream_factory = nullptr;
+  config.simulcast_layers[0].scale_resolution_down_to = {.width = 320,
+                                                         .height = 180};
+  config.simulcast_layers[1].scale_resolution_down_to = {.width = 640,
+                                                         .height = 360};
+  config.simulcast_layers[2].scale_resolution_down_to = {.width = 1280,
+                                                         .height = 720};
+  video_stream_encoder_->ConfigureEncoder(config.Copy(), kMaxPayloadLength);
+  video_stream_encoder_->OnBitrateUpdatedAndWaitForManagedResources(
+      kSimulcastTargetBitrate, kSimulcastTargetBitrate, 0, 0, 0);
+
+  int64_t timestamp_ms = 1;
+  auto encode_frame = [&]() {
+    video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, 1280, 720));
+    WaitForEncodedFrame(timestamp_ms);
+    timestamp_ms += kFrameIntervalMs;
+  };
+
+  // Initial: all streams (320, 640, 1280) configured.
+  encode_frame();
+  EXPECT_EQ(fake_encoder_.config().numberOfSimulcastStreams, 3);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[0].width, 320);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[1].width, 640);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[2].width, 1280);
+
+  // Down step 1: 1280 dropped -> 320, 640.
+  video_stream_encoder_->TriggerCpuOveruse();
+  encode_frame();
+  EXPECT_EQ(fake_encoder_.config().numberOfSimulcastStreams, 2);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[0].width, 320);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[1].width, 640);
+
+  // Down step 2: 640 dropped -> 320 only.
+  video_stream_encoder_->TriggerCpuOveruse();
+  encode_frame();
+  EXPECT_EQ(fake_encoder_.config().numberOfSimulcastStreams, 1);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[0].width, 320);
+  EXPECT_EQ(stats_proxy_->GetStats().number_of_cpu_adapt_changes, 2);
+
+  // Additional overuse should have no effect (min pixel limit reached).
+  video_stream_encoder_->TriggerCpuOveruse();
+  encode_frame();
+  EXPECT_EQ(stats_proxy_->GetStats().number_of_cpu_adapt_changes, 2);
+  EXPECT_EQ(fake_encoder_.config().numberOfSimulcastStreams, 1);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[0].width, 320);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[0].height, 180);
+
+  // Up step 1: 640 restored -> 320, 640.
+  video_stream_encoder_->TriggerCpuUnderuse();
+  encode_frame();
+  EXPECT_EQ(fake_encoder_.config().numberOfSimulcastStreams, 2);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[1].width, 640);
+
+  // Up step 2: 1280 restored -> 320, 640, 1280.
+  video_stream_encoder_->TriggerCpuUnderuse();
+  encode_frame();
+  EXPECT_EQ(fake_encoder_.config().numberOfSimulcastStreams, 3);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[2].width, 1280);
+  EXPECT_FALSE(stats_proxy_->GetStats().cpu_limited_resolution);
+
+  video_stream_encoder_->Stop();
+}
+
+TEST_F(VideoStreamEncoderTest,
+       SimulcastScaleResolutionDownToWithCpuOveruseAndTopLayerInactive) {
+  video_source_.set_adaptation_enabled(true);
+  video_stream_encoder_->SetSource(&video_source_,
+                                   DegradationPreference::MAINTAIN_FRAMERATE);
+
+  VideoEncoderConfig config;
+  test::FillEncoderConfiguration(kVideoCodecVP8, /*num_streams=*/3, &config);
+  config.video_stream_factory = nullptr;
+  config.simulcast_layers[0].scale_resolution_down_to = {.width = 320,
+                                                         .height = 180};
+  config.simulcast_layers[1].scale_resolution_down_to = {.width = 640,
+                                                         .height = 360};
+  config.simulcast_layers[2].scale_resolution_down_to = {.width = 1280,
+                                                         .height = 720};
+  config.simulcast_layers[2].active = false;
+  video_stream_encoder_->ConfigureEncoder(config.Copy(), kMaxPayloadLength);
+  video_stream_encoder_->OnBitrateUpdatedAndWaitForManagedResources(
+      kSimulcastTargetBitrate, kSimulcastTargetBitrate, 0, 0, 0);
+
+  int64_t timestamp_ms = 1;
+  auto encode_frame = [&]() {
+    video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, 1280, 720));
+    WaitForEncodedFrame(timestamp_ms);
+    timestamp_ms += kFrameIntervalMs;
+  };
+
+  // Initial: 320 and 640 active, 1280 inactive.
+  encode_frame();
+  EXPECT_EQ(fake_encoder_.config().numberOfSimulcastStreams, 3);
+  EXPECT_TRUE(fake_encoder_.config().simulcastStream[0].active);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[0].width, 320);
+  EXPECT_TRUE(fake_encoder_.config().simulcastStream[1].active);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[1].width, 640);
+  EXPECT_FALSE(fake_encoder_.config().simulcastStream[2].active);
+
+  // Down step 1: scales down from 640 (max active) -> 320 only.
+  video_stream_encoder_->TriggerCpuOveruse();
+  encode_frame();
+  EXPECT_EQ(fake_encoder_.config().numberOfSimulcastStreams, 1);
+  EXPECT_TRUE(fake_encoder_.config().simulcastStream[0].active);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[0].width, 320);
+  EXPECT_EQ(stats_proxy_->GetStats().number_of_cpu_adapt_changes, 1);
+
+  // Additional overuse should have no effect (min pixel limit reached).
+  video_stream_encoder_->TriggerCpuOveruse();
+  encode_frame();
+  EXPECT_EQ(stats_proxy_->GetStats().number_of_cpu_adapt_changes, 1);
+  EXPECT_EQ(fake_encoder_.config().numberOfSimulcastStreams, 1);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[0].width, 320);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[0].height, 180);
+
+  // Up step 1: 640 restored, 1280 still inactive.
+  video_stream_encoder_->TriggerCpuUnderuse();
+  encode_frame();
+  EXPECT_EQ(fake_encoder_.config().numberOfSimulcastStreams, 3);
+  EXPECT_TRUE(fake_encoder_.config().simulcastStream[0].active);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[0].width, 320);
+  EXPECT_TRUE(fake_encoder_.config().simulcastStream[1].active);
+  EXPECT_EQ(fake_encoder_.config().simulcastStream[1].width, 640);
+  EXPECT_FALSE(fake_encoder_.config().simulcastStream[2].active);
+  EXPECT_FALSE(stats_proxy_->GetStats().cpu_limited_resolution);
+
+  video_stream_encoder_->Stop();
+}
+
 TEST_F(VideoStreamEncoderTest,
        EncodingActiveFlagPropagatedToSinkWantsBeforeFirstFrame) {
   ASSERT_THAT(video_encoder_config_.simulcast_layers, SizeIs(1));
@@ -3739,6 +3927,82 @@ TEST_F(VideoStreamEncoderTest, StatsTracksQualityAdaptationStats) {
   EXPECT_FALSE(stats.bw_limited_resolution);
   EXPECT_EQ(2, stats.number_of_quality_adapt_changes);
   EXPECT_EQ(0, stats.number_of_cpu_adapt_changes);
+
+  video_stream_encoder_->Stop();
+}
+
+TEST_F(VideoStreamEncoderTest, Vp9InternalQualityScalerUpdatesAdaptationStats) {
+  fake_encoder_.SetQualityScaling(false);
+  ResetEncoder("VP9", /*num_streams=*/1, /*num_temporal_layers=*/1,
+               /*num_spatial_layers=*/1, /*screenshare=*/false);
+  video_stream_encoder_->OnBitrateUpdatedAndWaitForManagedResources(
+      kTargetBitrate, kTargetBitrate, 0, 0, 0);
+
+  video_source_.IncomingCapturedFrame(CreateFrame(1, nullptr));
+  WaitForEncodedFrame(1);
+  EXPECT_FALSE(stats_proxy_->GetStats().bw_limited_resolution);
+
+  CodecSpecificInfo codec_info;
+  codec_info.codecType = kVideoCodecVP9;
+  EncodedImage encoded_image;
+  encoded_image._encodedWidth = codec_width_ / 2;
+  encoded_image._encodedHeight = codec_height_ / 2;
+  fake_encoder_.InjectEncodedImage(encoded_image, &codec_info);
+  video_stream_encoder_->WaitUntilTaskQueueIsIdle();
+  EXPECT_TRUE(stats_proxy_->GetStats().bw_limited_resolution);
+
+  encoded_image._encodedWidth = codec_width_;
+  encoded_image._encodedHeight = codec_height_;
+  fake_encoder_.InjectEncodedImage(encoded_image, &codec_info);
+  video_stream_encoder_->WaitUntilTaskQueueIsIdle();
+  EXPECT_FALSE(stats_proxy_->GetStats().bw_limited_resolution);
+
+  video_stream_encoder_->Stop();
+}
+
+TEST_F(VideoStreamEncoderTest,
+       Vp9InternalQualityScalerIgnoredWhenQualityScalingEnabled) {
+  fake_encoder_.SetQualityScaling(true);
+  ResetEncoder("VP9", /*num_streams=*/1, /*num_temporal_layers=*/1,
+               /*num_spatial_layers=*/1, /*screenshare=*/false);
+  video_stream_encoder_->OnBitrateUpdatedAndWaitForManagedResources(
+      kTargetBitrate, kTargetBitrate, 0, 0, 0);
+
+  video_source_.IncomingCapturedFrame(CreateFrame(1, nullptr));
+  WaitForEncodedFrame(1);
+
+  CodecSpecificInfo codec_info;
+  codec_info.codecType = kVideoCodecVP9;
+  EncodedImage encoded_image;
+  encoded_image._encodedWidth = codec_width_ / 2;
+  encoded_image._encodedHeight = codec_height_ / 2;
+  fake_encoder_.InjectEncodedImage(encoded_image, &codec_info);
+  video_stream_encoder_->WaitUntilTaskQueueIsIdle();
+  EXPECT_FALSE(stats_proxy_->GetStats().bw_limited_resolution);
+
+  video_stream_encoder_->Stop();
+}
+
+TEST_F(VideoStreamEncoderTest,
+       Vp9InternalQualityScalerIgnoredForHardwareEncoder) {
+  fake_encoder_.SetQualityScaling(false);
+  fake_encoder_.SetIsHardwareAccelerated(true);
+  ResetEncoder("VP9", /*num_streams=*/1, /*num_temporal_layers=*/1,
+               /*num_spatial_layers=*/1, /*screenshare=*/false);
+  video_stream_encoder_->OnBitrateUpdatedAndWaitForManagedResources(
+      kTargetBitrate, kTargetBitrate, 0, 0, 0);
+
+  video_source_.IncomingCapturedFrame(CreateFrame(1, nullptr));
+  WaitForEncodedFrame(1);
+
+  CodecSpecificInfo codec_info;
+  codec_info.codecType = kVideoCodecVP9;
+  EncodedImage encoded_image;
+  encoded_image._encodedWidth = codec_width_ / 2;
+  encoded_image._encodedHeight = codec_height_ / 2;
+  fake_encoder_.InjectEncodedImage(encoded_image, &codec_info);
+  video_stream_encoder_->WaitUntilTaskQueueIsIdle();
+  EXPECT_FALSE(stats_proxy_->GetStats().bw_limited_resolution);
 
   video_stream_encoder_->Stop();
 }
@@ -9913,6 +10177,275 @@ TEST_F(VideoStreamEncoderTest,
   video_stream_encoder_->Stop();
 }
 
+TEST_F(VideoStreamEncoderTest,
+       DoesNotCallSetComplexityWhenEncodingComplexityUnpopulated) {
+  auto field_trials = SetFieldTrial("WebRTC-EncoderSpeed", "vp8_camera:high");
+  ResetEncoder("VP8", /*num_streams=*/1, /*num_temporal_layers=*/1,
+               /*num_spatial_layers=*/1,
+               /*screenshare=*/false, kDefaultFramerate,
+               VideoStreamEncoder::BitrateAllocationCallbackType::kNone,
+               /*num_cores=*/2, &field_trials);
+
+  video_stream_encoder_->OnBitrateUpdatedAndWaitForManagedResources(
+      kTargetBitrate, kTargetBitrate, 0, 0, 0);
+  video_source_.IncomingCapturedFrame(
+      CreateFrame(1, /*width=*/320, /*height=*/180));
+  WaitForEncodedFrame(1);
+
+  EXPECT_EQ(fake_encoder_.LastEncoderComplexity(),
+            VideoCodecComplexity::kComplexityHigh);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 0);
+  EXPECT_EQ(fake_encoder_.LastComplexityBySpatialLayer(), std::nullopt);
+  EXPECT_EQ(fake_encoder_.LastComplexityControlMode(), std::nullopt);
+
+  video_stream_encoder_->Stop();
+}
+
+TEST_F(VideoStreamEncoderTest,
+       CallsSetComplexityWhenEncodingComplexityPopulated) {
+  VideoEncoderConfig config = video_encoder_config_.Copy();
+  config.simulcast_layers[0].encoding_complexity =
+      VideoCodecComplexity::kComplexityHigh;
+  ConfigureEncoder(config.Copy());
+
+  video_stream_encoder_->OnBitrateUpdatedAndWaitForManagedResources(
+      kTargetBitrate, kTargetBitrate, 0, 0, 0);
+  int64_t timestamp_ms = kFrameIntervalMs;
+  video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, nullptr));
+  WaitForEncodedFrame(timestamp_ms);
+
+  EXPECT_EQ(fake_encoder_.GetNumInitializations(), 1);
+  EXPECT_EQ(fake_encoder_.LastEncoderComplexity(),
+            VideoCodecComplexity::kComplexityNormal);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 1);
+  EXPECT_THAT(fake_encoder_.LastComplexityBySpatialLayer(),
+              Optional(ElementsAre(VideoCodecComplexity::kComplexityHigh)));
+  EXPECT_EQ(fake_encoder_.LastComplexityControlMode(),
+            VideoEncoder::ComplexityControlMode::kVariable);
+
+  // Updating encoding_complexity dynamically calls SetComplexity without
+  // resetting the encoder.
+  config.simulcast_layers[0].encoding_complexity =
+      VideoCodecComplexity::kComplexityLow;
+  video_stream_encoder_->ConfigureEncoder(config.Copy(), kMaxPayloadLength);
+  timestamp_ms += kFrameIntervalMs;
+  video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, nullptr));
+  WaitForEncodedFrame(timestamp_ms);
+
+  EXPECT_EQ(fake_encoder_.GetNumInitializations(), 1);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 2);
+  EXPECT_THAT(fake_encoder_.LastComplexityBySpatialLayer(),
+              Optional(ElementsAre(VideoCodecComplexity::kComplexityLow)));
+  EXPECT_EQ(fake_encoder_.LastComplexityControlMode(),
+            VideoEncoder::ComplexityControlMode::kVariable);
+
+  // Reconfiguring an unrelated parameter while encoding_complexity is unchanged
+  // does not redundantly call SetComplexity.
+  config.max_bitrate_bps = kTargetBitrate.bps() / 2;
+  video_stream_encoder_->ConfigureEncoder(config.Copy(), kMaxPayloadLength);
+  timestamp_ms += kFrameIntervalMs;
+  video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, nullptr));
+  WaitForEncodedFrame(timestamp_ms);
+
+  EXPECT_EQ(fake_encoder_.GetNumInitializations(), 1);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 2);
+
+  // An encoder reset (e.g. from resolution change) re-applies SetComplexity.
+  codec_width_ *= 2;
+  codec_height_ *= 2;
+  timestamp_ms += kFrameIntervalMs;
+  video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, nullptr));
+  WaitForEncodedFrame(timestamp_ms);
+
+  EXPECT_EQ(fake_encoder_.GetNumInitializations(), 2);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 3);
+  EXPECT_THAT(fake_encoder_.LastComplexityBySpatialLayer(),
+              Optional(ElementsAre(VideoCodecComplexity::kComplexityLow)));
+  EXPECT_EQ(fake_encoder_.LastComplexityControlMode(),
+            VideoEncoder::ComplexityControlMode::kVariable);
+
+  video_stream_encoder_->Stop();
+}
+
+TEST_F(VideoStreamEncoderTest,
+       ClearingEncodingComplexityResetsEncoderWithoutCallingSetComplexity) {
+  VideoEncoderConfig config = video_encoder_config_.Copy();
+  config.simulcast_layers[0].encoding_complexity =
+      VideoCodecComplexity::kComplexityMax;
+  ConfigureEncoder(config.Copy());
+
+  video_stream_encoder_->OnBitrateUpdatedAndWaitForManagedResources(
+      kTargetBitrate, kTargetBitrate, 0, 0, 0);
+  int64_t timestamp_ms = kFrameIntervalMs;
+  video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, nullptr));
+  WaitForEncodedFrame(timestamp_ms);
+
+  EXPECT_EQ(fake_encoder_.GetNumInitializations(), 1);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 1);
+  EXPECT_THAT(fake_encoder_.LastComplexityBySpatialLayer(),
+              Optional(ElementsAre(VideoCodecComplexity::kComplexityMax)));
+
+  // Clearing encoding_complexity back to std::nullopt resets the encoder to
+  // restore default heuristics without calling SetComplexity.
+  config.simulcast_layers[0].encoding_complexity = std::nullopt;
+  video_stream_encoder_->ConfigureEncoder(std::move(config), kMaxPayloadLength);
+  timestamp_ms += kFrameIntervalMs;
+  video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, nullptr));
+  WaitForEncodedFrame(timestamp_ms);
+
+  EXPECT_EQ(fake_encoder_.GetNumInitializations(), 2);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 1);
+  EXPECT_EQ(fake_encoder_.LastComplexityBySpatialLayer(), std::nullopt);
+  EXPECT_EQ(fake_encoder_.LastComplexityControlMode(), std::nullopt);
+
+  video_stream_encoder_->Stop();
+}
+
+TEST_F(VideoStreamEncoderTest,
+       ClearingEncodingComplexityWithFallbackWrapperClearsComplexity) {
+  TestEncoder sw_fallback_encoder(env_);
+  test::VideoEncoderProxyFactory sw_proxy_factory(&sw_fallback_encoder);
+  test::VideoEncoderProxyFactory hw_proxy_factory(&fake_encoder_);
+  test::FunctionVideoEncoderFactory wrapper_factory(
+      [&](const Environment& env, const SdpVideoFormat& format) {
+        return CreateVideoEncoderSoftwareFallbackWrapper(
+            env, sw_proxy_factory.Create(env, format),
+            hw_proxy_factory.Create(env, format),
+            /*prefer_temporal_support=*/false);
+      });
+  video_send_config_.encoder_settings.encoder_factory = &wrapper_factory;
+
+  VideoEncoderConfig config = video_encoder_config_.Copy();
+  config.simulcast_layers[0].encoding_complexity =
+      VideoCodecComplexity::kComplexityMax;
+  ConfigureEncoder(config.Copy());
+
+  video_stream_encoder_->OnBitrateUpdatedAndWaitForManagedResources(
+      kTargetBitrate, kTargetBitrate, 0, 0, 0);
+  int64_t timestamp_ms = kFrameIntervalMs;
+  video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, nullptr));
+  WaitForEncodedFrame(timestamp_ms);
+
+  EXPECT_EQ(fake_encoder_.GetNumInitializations(), 1);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 1);
+  EXPECT_THAT(fake_encoder_.LastComplexityBySpatialLayer(),
+              Optional(ElementsAre(VideoCodecComplexity::kComplexityMax)));
+
+  // Clearing encoding_complexity back to std::nullopt reinitializes the
+  // existing VideoEncoderSoftwareFallbackWrapper instance via Release() +
+  // InitEncode(), which must not replay the stale complexity onto the encoder.
+  config.simulcast_layers[0].encoding_complexity = std::nullopt;
+  video_stream_encoder_->ConfigureEncoder(std::move(config), kMaxPayloadLength);
+  timestamp_ms += kFrameIntervalMs;
+  video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, nullptr));
+  WaitForEncodedFrame(timestamp_ms);
+
+  EXPECT_EQ(fake_encoder_.GetNumInitializations(), 2);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 1);
+  EXPECT_EQ(fake_encoder_.LastComplexityBySpatialLayer(), std::nullopt);
+  EXPECT_EQ(fake_encoder_.LastComplexityControlMode(), std::nullopt);
+
+  video_stream_encoder_->Stop();
+  video_stream_encoder_.reset();
+}
+
+TEST_F(VideoStreamEncoderTest,
+       SimulcastEncodingComplexityPopulatesPerStreamWithDefaultFallback) {
+  auto field_trials = SetFieldTrial("WebRTC-EncoderSpeed", "vp8_camera:high");
+  VideoEncoderConfig config;
+  test::FillEncoderConfiguration(kVideoCodecVP8, /*num_streams=*/3, &config);
+  config.simulcast_layers[0].scale_resolution_down_by = 4.0;
+  config.simulcast_layers[0].encoding_complexity =
+      VideoCodecComplexity::kComplexityLow;
+  config.simulcast_layers[1].scale_resolution_down_by = 2.0;
+  config.simulcast_layers[1].encoding_complexity = std::nullopt;
+  config.simulcast_layers[2].scale_resolution_down_by = 1.0;
+  config.simulcast_layers[2].encoding_complexity =
+      VideoCodecComplexity::kComplexityMax;
+  config.video_stream_factory = nullptr;
+
+  ConfigureEncoder(config.Copy(),
+                   VideoStreamEncoder::BitrateAllocationCallbackType::kNone,
+                   /*num_cores=*/2, &field_trials);
+  video_stream_encoder_->OnBitrateUpdatedAndWaitForManagedResources(
+      kSimulcastTargetBitrate, kSimulcastTargetBitrate, 0, 0, 0);
+  sink_.SetNumExpectedLayers(3);
+
+  int64_t timestamp_ms = kFrameIntervalMs;
+  video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, 1280, 720));
+  WaitForEncodedFrame(timestamp_ms);
+
+  EXPECT_EQ(fake_encoder_.GetNumInitializations(), 1);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 1);
+  // Stream 1 is unpopulated and falls back to the default complexity (from
+  // WebRTC-EncoderSpeed: kComplexityHigh).
+  EXPECT_THAT(fake_encoder_.LastComplexityBySpatialLayer(),
+              Optional(ElementsAre(VideoCodecComplexity::kComplexityLow,
+                                   VideoCodecComplexity::kComplexityHigh,
+                                   VideoCodecComplexity::kComplexityMax)));
+  EXPECT_EQ(fake_encoder_.LastComplexityControlMode(),
+            VideoEncoder::ComplexityControlMode::kVariable);
+
+  // Updating one stream's encoding_complexity calls SetComplexity without
+  // resetting the encoder.
+  config.simulcast_layers[1].encoding_complexity =
+      VideoCodecComplexity::kComplexityNormal;
+  video_stream_encoder_->ConfigureEncoder(config.Copy(), kMaxPayloadLength);
+  timestamp_ms += kFrameIntervalMs;
+  video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, 1280, 720));
+  WaitForEncodedFrame(timestamp_ms);
+
+  EXPECT_EQ(fake_encoder_.GetNumInitializations(), 1);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 2);
+  EXPECT_THAT(fake_encoder_.LastComplexityBySpatialLayer(),
+              Optional(ElementsAre(VideoCodecComplexity::kComplexityLow,
+                                   VideoCodecComplexity::kComplexityNormal,
+                                   VideoCodecComplexity::kComplexityMax)));
+  EXPECT_EQ(fake_encoder_.LastComplexityControlMode(),
+            VideoEncoder::ComplexityControlMode::kVariable);
+
+  // Clearing encoding_complexity on all streams resets the encoder without
+  // calling SetComplexity.
+  for (auto& layer : config.simulcast_layers) {
+    layer.encoding_complexity = std::nullopt;
+  }
+  video_stream_encoder_->ConfigureEncoder(std::move(config), kMaxPayloadLength);
+  timestamp_ms += kFrameIntervalMs;
+  video_source_.IncomingCapturedFrame(CreateFrame(timestamp_ms, 1280, 720));
+  WaitForEncodedFrame(timestamp_ms);
+
+  EXPECT_EQ(fake_encoder_.GetNumInitializations(), 2);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 2);
+  EXPECT_EQ(fake_encoder_.LastComplexityBySpatialLayer(), std::nullopt);
+  EXPECT_EQ(fake_encoder_.LastComplexityControlMode(), std::nullopt);
+
+  video_stream_encoder_->Stop();
+}
+
+TEST_F(VideoStreamEncoderTest, SvcSingleEncodingForwardsEncodingComplexity) {
+  video_send_config_.rtp.payload_name = "AV1";
+  VideoEncoderConfig config;
+  test::FillEncoderConfiguration(kVideoCodecAV1, /*num_streams=*/1, &config);
+  config.simulcast_layers[0].scalability_mode = ScalabilityMode::kL2T2;
+  config.simulcast_layers[0].encoding_complexity =
+      VideoCodecComplexity::kComplexityMax;
+  ConfigureEncoder(std::move(config));
+
+  video_stream_encoder_->OnBitrateUpdatedAndWaitForManagedResources(
+      kTargetBitrate, kTargetBitrate, 0, 0, 0);
+  video_source_.IncomingCapturedFrame(CreateFrame(1, 640, 360));
+  WaitForEncodedFrame(1);
+
+  EXPECT_EQ(fake_encoder_.GetNumInitializations(), 1);
+  EXPECT_EQ(fake_encoder_.GetNumSetComplexityCalls(), 1);
+  EXPECT_THAT(fake_encoder_.LastComplexityBySpatialLayer(),
+              Optional(ElementsAre(VideoCodecComplexity::kComplexityMax)));
+  EXPECT_EQ(fake_encoder_.LastComplexityControlMode(),
+            VideoEncoder::ComplexityControlMode::kVariable);
+
+  video_stream_encoder_->Stop();
+}
+
 #if !defined(WEBRTC_IOS)
 // TODO(bugs.webrtc.org/12401): Disabled because WebRTC-Video-QualityScaling is
 // disabled by default on iOS.
@@ -10137,6 +10670,33 @@ TEST_F(VideoStreamEncoderTest, RecreatesEncoderWhenEnableVp9SpatialLayer) {
   video_source_.IncomingCapturedFrame(CreateFrame(CurrentTimeMs(), 1280, 720));
   WaitForEncodedFrame(CurrentTimeMs());
   EXPECT_EQ(fake_encoder_.GetNumInitializations(), 2);
+
+  video_stream_encoder_->Stop();
+}
+
+TEST_F(VideoStreamEncoderTest, ReturnsWireFrameIdUsingRtpTimestampOffsets) {
+  sink_.SetRtpTimestampOffsets({1000, 2000});
+  ResetEncoder("VP8", /*num_streams=*/2, /*num_temporal_layers=*/1,
+               /*num_spatial_layers=*/1, /*screenshare=*/false);
+  video_stream_encoder_->OnBitrateUpdatedAndWaitForManagedResources(
+      kTargetBitrate, kTargetBitrate, 0, 0, 0);
+
+  sink_.SetNumExpectedLayers(2);
+  video_source_.IncomingCapturedFrame(CreateFrame(1, 640, 360));
+  WaitForEncodedFrame(1);
+
+  EncodedImage image;
+  image.SetRtpTimestamp(123);
+  image.SetSimulcastIndex(1);
+  CodecSpecificInfo codec_specific;
+  codec_specific.codecType = kVideoCodecVP8;
+  EncodedImageCallback::Result result =
+      fake_encoder_.InjectEncodedImage(image, &codec_specific);
+  EXPECT_EQ(result.error, EncodedImageCallback::Result::OK);
+  EXPECT_EQ(result.frame_id, 2123u);
+
+  video_stream_encoder_->WaitUntilTaskQueueIsIdle();
+  EXPECT_EQ(sink_.GetLastEncodedImage().RtpTimestamp(), 123u);
 
   video_stream_encoder_->Stop();
 }
@@ -10619,7 +11179,7 @@ TEST(VideoStreamEncoderSimpleTest, CreateDestroy) {
   std::unique_ptr<VideoBitrateAllocatorFactory> bitrate_allocator_factory =
       CreateBuiltinVideoBitrateAllocatorFactory();
   VideoStreamEncoderSettings encoder_settings{
-      VideoEncoder::Capabilities(/*loss_notification=*/false)};
+      VideoEncoder::Capabilities(false)};
   encoder_settings.encoder_factory = &encoder_factory;
   encoder_settings.bitrate_allocator_factory = bitrate_allocator_factory.get();
 
@@ -10632,7 +11192,7 @@ TEST(VideoStreamEncoderSimpleTest, CreateDestroy) {
   // Construct a VideoStreamEncoder instance and let it go out of scope without
   // doing anything else. This should be fine since the posted init task will
   // simply be deleted.
-  VideoStreamEncoder encoder(
+  std::unique_ptr<VideoStreamEncoder> encoder = VideoStreamEncoder::Create(
       env, 1, &stats_proxy, std::move(encoder_settings),
       std::make_unique<CpuOveruseDetectorProxy>(env, &stats_proxy),
       std::move(adapter), std::move(encoder_queue),
@@ -10642,7 +11202,7 @@ TEST(VideoStreamEncoderSimpleTest, CreateDestroy) {
   // Stop the encoder explicitly. This additional step tests if we could
   // hang when calling stop and the TQ has been stopped and/or isn't accepting
   // any more tasks.
-  encoder.Stop();
+  encoder->Stop();
 }
 
 TEST(VideoStreamEncoderFrameCadenceTest, ActivatesFrameCadenceOnContentType) {

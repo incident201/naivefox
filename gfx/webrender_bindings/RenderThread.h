@@ -202,10 +202,6 @@ class RenderThread final {
   /// Automatically forwarded to the render thread.
   void SetProfilerUI(wr::WindowId aWindowId, const nsACString& aUI);
 
-  /// Automatically forwarded to the render thread.
-  void PipelineSizeChanged(wr::WindowId aWindowId, uint64_t aPipelineId,
-                           float aWidth, float aHeight);
-
   /// Post RendererEvent to the render thread.
   void PostEvent(wr::WindowId aWindowId, UniquePtr<RendererEvent> aEvent);
 
@@ -233,10 +229,6 @@ class RenderThread final {
   void UnregisterExternalImage(const wr::ExternalImageId& aExternalImageId);
 
   /// Can be called from any thread.
-  void DestroyExternalImagesSyncWait(
-      const std::vector<wr::ExternalImageId>&& aIds);
-
-  /// Can be called from any thread.
   void PrepareForUse(const wr::ExternalImageId& aExternalImageId);
 
   /// Can be called from any thread.
@@ -258,6 +250,12 @@ class RenderThread final {
 
   /// Can only be called from the render thread.
   RenderTextureHost* GetRenderTexture(
+      const wr::ExternalImageId& aExternalImageId);
+
+  /// Can only be called from the render thread. Like GetRenderTexture, but
+  /// also finds hosts unregistered since they were locked, so that their
+  /// unlock is not lost.
+  RenderTextureHost* GetRenderTextureForUnlock(
       const wr::ExternalImageId& aExternalImageId);
 
   /// Can only be called from the render thread.
@@ -486,8 +484,6 @@ class RenderThread final {
 
   void CreateSingletonGL(nsACString& aError);
 
-  void DestroyExternalImages(const std::vector<wr::ExternalImageId>&& aIds);
-
   struct WindowInfo;
 
   void PostWrNotifierEvents(WrWindowId aWindowId);
@@ -571,8 +567,8 @@ class RenderThread final {
   // a deferred callback and remove them right away without waiting for the
   // callback. On device reset we have to remove all GL related resources right
   // away.
-  std::list<RefPtr<RenderTextureHost>> mRenderTexturesDeferred
-      MOZ_GUARDED_BY(mRenderTextureMapLock);
+  std::list<std::pair<wr::ExternalImageId, RefPtr<RenderTextureHost>>>
+      mRenderTexturesDeferred MOZ_GUARDED_BY(mRenderTextureMapLock);
 
   RefPtr<nsIRunnable> mRenderTextureOpsRunnable
       MOZ_GUARDED_BY(mRenderTextureMapLock);

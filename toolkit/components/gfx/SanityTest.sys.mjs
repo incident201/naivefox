@@ -5,7 +5,7 @@
 import {
   SanityCheckResult,
   runSanityTest,
-} from "resource://gre/modules/SanityTestChecks.sys.mjs";
+} from "moz-src:///toolkit/components/gfx/SanityTestChecks.sys.mjs";
 
 const TEST_DISABLED_PREF = "media.sanity-test.disabled";
 const DRIVER_PREF = "sanity-test.driver-version";
@@ -30,6 +30,11 @@ function removeCrashReportAnnotation() {
 }
 
 function onSanityTestComplete(result) {
+  ChromeUtils.addProfilerMarker(
+    "GfxSanityTest",
+    { category: "Graphics" },
+    `result: ${Object.keys(SanityCheckResult).find(key => SanityCheckResult[key] == result)}`
+  );
   switch (result) {
     case SanityCheckResult.FailedVideoDecode:
     case SanityCheckResult.Crashed:

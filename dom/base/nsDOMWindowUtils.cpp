@@ -66,6 +66,7 @@
 #include "nsHtml5FragmentFastPath.h"
 #include "nsIDocShell.h"
 #include "nsIFrame.h"
+#include "nsIGtkIMETester.h"
 #include "nsIObjectLoadingContent.h"
 #include "nsIWidget.h"
 #include "nsJSEnvironment.h"
@@ -1056,8 +1057,8 @@ nsDOMWindowUtils::SendNativeTouchpadPinch(uint32_t aEventPhase, float aScale,
   NS_DispatchToMainThread(NativeInputRunnable::Create(
       NewRunnableMethod<nsIWidget::TouchpadGesturePhase, float,
                         LayoutDeviceIntPoint, int32_t>(
-          "nsIWidget::SynthesizeNativeTouchPadPinch", widget,
-          &nsIWidget::SynthesizeNativeTouchPadPinch,
+          "nsIWidget::SynthesizeNativeTouchpadPinch", widget,
+          &nsIWidget::SynthesizeNativeTouchpadPinch,
           (nsIWidget::TouchpadGesturePhase)aEventPhase, aScale,
           LayoutDeviceIntPoint(aScreenX, aScreenY), aModifierFlags)));
   return NS_OK;
@@ -1148,6 +1149,47 @@ nsDOMWindowUtils::SendNativeTouchpadPan(
           (nsIWidget::TouchpadGesturePhase)aEventPhase,
           LayoutDeviceIntPoint(aScreenX, aScreenY), aDeltaX, aDeltaY,
           aModifierFlags, aCallback)));
+  return NS_OK;
+}
+
+NS_IMETHODIMP nsDOMWindowUtils::AttachGtkIMEEmulator(
+    nsIGtkIMContextEmulator* aEmulator, nsIGtkIMETester** aTester) {
+  MOZ_ASSERT(aEmulator);
+
+  nsPresContext* presContext = GetPresContext();
+  if (NS_WARN_IF(!presContext)) {
+    return NS_ERROR_FAILURE;
+  }
+
+  nsIWidget* widget = presContext->GetTextInputHandlingWidget();
+  if (NS_WARN_IF(!widget)) {
+    return NS_ERROR_FAILURE;
+  }
+
+  nsCOMPtr<nsIGtkIMETester> tester = widget->AttachGtkIMEEmulator(aEmulator);
+  if (NS_WARN_IF(!tester)) {
+    return NS_ERROR_FAILURE;
+  }
+
+  tester.forget(aTester);
+  return NS_OK;
+}
+
+NS_IMETHODIMP nsDOMWindowUtils::DetachGtkIMEEmulator(
+    nsIGtkIMContextEmulator* aEmulator) {
+  MOZ_ASSERT(aEmulator);
+
+  nsPresContext* presContext = GetPresContext();
+  if (NS_WARN_IF(!presContext)) {
+    return NS_ERROR_FAILURE;
+  }
+
+  nsIWidget* widget = presContext->GetTextInputHandlingWidget();
+  if (NS_WARN_IF(!widget)) {
+    return NS_ERROR_FAILURE;
+  }
+
+  widget->DetachGtkIMEEmulator(aEmulator);
   return NS_OK;
 }
 
@@ -2340,7 +2382,7 @@ nsDOMWindowUtils::SendQueryContentEvent(uint32_t aType, int64_t aOffset,
   nsCOMPtr<nsIWidget> targetWidget = widget;
   LayoutDeviceIntPoint pt(aX, aY);
 
-  WidgetQueryContentEvent::Options options;
+  QueryContentOptions options;
   options.mRelativeToInsertionPoint =
       (aAdditionalFlags &
        QUERY_CONTENT_FLAG_OFFSET_RELATIVE_TO_INSERTION_POINT) != 0;

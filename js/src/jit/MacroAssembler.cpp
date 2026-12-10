@@ -776,25 +776,24 @@ void MacroAssembler::newGCBigInt(Register result, Register temp,
   freeListAllocate(result, temp, allocKind, fail);
 }
 
-void MacroAssembler::preserveWrapper(Register wrapper, Register scratchSuccess,
+void MacroAssembler::preserveWrapper(Register wrapper, Register scratch1,
                                      Register scratch2,
                                      const LiveRegisterSet& liveRegs) {
   Label done, abiCall;
   CompileZone* zone = realm()->zone();
 
   loadPtr(AbsoluteAddress(zone->zone()->addressOfPreservedWrappersCount()),
-          scratchSuccess);
+          scratch1);
   branchPtr(Assembler::Equal,
             AbsoluteAddress(zone->zone()->addressOfPreservedWrappersCapacity()),
-            scratchSuccess, &abiCall);
+            scratch1, &abiCall);
   loadPtr(AbsoluteAddress(zone->zone()->addressOfPreservedWrappers()),
           scratch2);
 
-  storePtr(wrapper, BaseIndex(scratch2, scratchSuccess, ScalePointer));
-  addPtr(Imm32(1), scratchSuccess);
-  storePtr(scratchSuccess,
+  storePtr(wrapper, BaseIndex(scratch2, scratch1, ScalePointer));
+  addPtr(Imm32(1), scratch1);
+  storePtr(scratch1,
            AbsoluteAddress(zone->zone()->addressOfPreservedWrappersCount()));
-  move32(Imm32(1), scratchSuccess);
 
   jump(&done);
   bind(&abiCall);
@@ -802,15 +801,13 @@ void MacroAssembler::preserveWrapper(Register wrapper, Register scratchSuccess,
   save.set() = RegisterSet::Intersect(liveRegs.set(), RegisterSet::Volatile());
   PushRegsInMask(save);
 
-  using Fn = bool (*)(JSContext* cx, JSObject* wrapper);
+  using Fn = void (*)(JSContext* cx, JSObject* wrapper);
   setupUnalignedABICall(scratch2);
   loadJSContext(scratch2);
   passABIArg(scratch2);
   passABIArg(wrapper);
   callWithABI<Fn, js::jit::PreserveWrapper>();
-  storeCallBoolResult(scratchSuccess);
 
-  MOZ_ASSERT(!save.has(scratchSuccess));
   PopRegsInMask(save);
   bind(&done);
 }
@@ -2021,10 +2018,12 @@ void MacroAssembler::lookupStaticString(Register ch1, Register ch2,
   MOZ_ASSERT(ch1 != dest);
   MOZ_ASSERT(ch2 != dest);
 
-  branch32(Assembler::AboveOrEqual, ch1,
-           Imm32(StaticStrings::SMALL_CHAR_TABLE_SIZE), fail);
-  branch32(Assembler::AboveOrEqual, ch2,
-           Imm32(StaticStrings::SMALL_CHAR_TABLE_SIZE), fail);
+  // x86 encodes 127, but not 128, as a sign-extended 8-bit immediate.
+  static_assert(StaticStrings::SMALL_CHAR_TABLE_SIZE == 128);
+  branch32(Assembler::Above, ch1,
+           Imm32(StaticStrings::SMALL_CHAR_TABLE_SIZE - 1), fail);
+  branch32(Assembler::Above, ch2,
+           Imm32(StaticStrings::SMALL_CHAR_TABLE_SIZE - 1), fail);
 
   movePtr(ImmPtr(&StaticStrings::toSmallCharTable.storage), dest);
   load8ZeroExtend(BaseIndex(dest, ch1, Scale::TimesOne), ch1);
@@ -2224,9 +2223,11 @@ void MacroAssembler::loadBigIntDigits(Register bigInt, Register digits) {
                           digits);
 
   // If inline digits aren't used, load the heap digits. Use a conditional move
-  // to prevent speculative execution.
-  cmp32LoadPtr(Assembler::Above, Address(bigInt, BigInt::offsetOfLength()),
-               Imm32(int32_t(BigInt::inlineDigitsLength())),
+  // to prevent speculative execution. On x86, AboveOrEqual is a CMOVAE, which
+  // is one uop on cores where CMOVA is two.
+  cmp32LoadPtr(Assembler::AboveOrEqual,
+               Address(bigInt, BigInt::offsetOfLength()),
+               Imm32(int32_t(BigInt::inlineDigitsLength() + 1)),
                Address(bigInt, BigInt::offsetOfHeapDigits()), digits);
 }
 
@@ -2790,27 +2791,38 @@ void MacroAssembler::isCallableOrConstructor(bool isCallable, Register obj,
 }
 
 void MacroAssembler::loadJSContext(Register dest) {
+#ifdef JS_USE_CONTEXT_REGISTER
+  debugAssertContextReg();
+  movePtr(ContextReg, dest);
+#else
   movePtr(ImmPtr(runtime()->mainContextPtr()), dest);
+#endif
 }
 
-static const uint8_t* ContextRealmPtr(CompileRuntime* rt) {
-  return (static_cast<const uint8_t*>(rt->mainContextPtr()) +
-          JSContext::offsetOfRealm());
+MacroAssembler::ContextFieldAddress MacroAssembler::contextField(
+    size_t offset) {
+#ifdef JS_USE_CONTEXT_REGISTER
+  debugAssertContextReg();
+  return Address(ContextReg, int32_t(offset));
+#else
+  const uint8_t* cx = static_cast<const uint8_t*>(runtime()->mainContextPtr());
+  return AbsoluteAddress(cx + offset);
+#endif
 }
 
 void MacroAssembler::loadGlobalObjectData(Register dest) {
-  loadPtr(AbsoluteAddress(ContextRealmPtr(runtime())), dest);
+  loadPtr(contextField(JSContext::offsetOfRealm()), dest);
   loadPtr(Address(dest, Realm::offsetOfActiveGlobal()), dest);
   loadPrivate(Address(dest, GlobalObject::offsetOfGlobalDataSlot()), dest);
 }
 
 void MacroAssembler::switchToRealm(Register realm) {
-  storePtr(realm, AbsoluteAddress(ContextRealmPtr(runtime())));
+  storePtr(realm, contextField(JSContext::offsetOfRealm()));
 }
 
 void MacroAssembler::loadRealmFuse(RealmFuses::FuseIndex index, Register dest) {
   // Load Realm pointer
-  loadPtr(AbsoluteAddress(ContextRealmPtr(runtime())), dest);
+  loadPtr(contextField(JSContext::offsetOfRealm()), dest);
   loadPtr(Address(dest, RealmFuses::offsetOfFuseWordRelativeToRealm(index)),
           dest);
 }
@@ -2856,7 +2868,7 @@ void MacroAssembler::switchToWasmInstanceRealm(Register scratch1,
 
 template <typename ValueType>
 void MacroAssembler::storeLocalAllocSite(ValueType value, Register scratch) {
-  loadPtr(AbsoluteAddress(ContextRealmPtr(runtime())), scratch);
+  loadPtr(contextField(JSContext::offsetOfRealm()), scratch);
   storePtr(value, Address(scratch, JS::Realm::offsetOfLocalAllocSite()));
 }
 
@@ -2869,8 +2881,8 @@ void MacroAssembler::debugAssertContextRealm(const void* realm,
 #ifdef DEBUG
   Label ok;
   movePtr(ImmPtr(realm), scratch);
-  branchPtr(Assembler::Equal, AbsoluteAddress(ContextRealmPtr(runtime())),
-            scratch, &ok);
+  branchPtr(Assembler::Equal, contextField(JSContext::offsetOfRealm()), scratch,
+            &ok);
   assumeUnreachable("Unexpected context realm");
   bind(&ok);
 #endif
@@ -2890,8 +2902,8 @@ void MacroAssembler::setIsCrossRealmArrayConstructor(Register obj,
   loadPtr(Address(obj, JSObject::offsetOfShape()), output);
   loadPtr(Address(output, Shape::offsetOfBaseShape()), output);
   loadPtr(Address(output, BaseShape::offsetOfRealm()), output);
-  branchPtr(Assembler::Equal, AbsoluteAddress(ContextRealmPtr(runtime())),
-            output, &isFalse);
+  branchPtr(Assembler::Equal, contextField(JSContext::offsetOfRealm()), output,
+            &isFalse);
 
   // The object must be a function.
   branchTestObjIsFunction(Assembler::NotEqual, obj, output, obj, &isFalse);
@@ -2915,7 +2927,7 @@ void MacroAssembler::guardObjectHasSameRealm(Register obj, Register scratch,
   loadPtr(Address(obj, JSObject::offsetOfShape()), scratch);
   loadPtr(Address(scratch, Shape::offsetOfBaseShape()), scratch);
   loadPtr(Address(scratch, BaseShape::offsetOfRealm()), scratch);
-  branchPtr(Assembler::NotEqual, AbsoluteAddress(ContextRealmPtr(runtime())),
+  branchPtr(Assembler::NotEqual, contextField(JSContext::offsetOfRealm()),
             scratch, fail);
 }
 
@@ -3440,7 +3452,6 @@ void MacroAssembler::emitMegamorphicCachedSetSlot(
     save.takeUnchecked(scratch1);
     save.takeUnchecked(scratch2);
     preserveWrapper(obj, scratch1, scratch2, save);
-    branchIfFalseBool(scratch1, &cacheMiss);
   }
   bind(&skipPreserve);
 
@@ -3503,14 +3514,22 @@ void MacroAssembler::emitMegamorphicCachedSetSlot(
   andPtr(Imm32(~int32_t(MegamorphicSetPropCache::Entry::ShouldPreserveBit)),
          scratch3);
 
+  // Initialize the slot before updating the shape. This is not required on x86
+  // where concurrent marking is not supported and the value registers are used
+  // as scratch registers.
+#ifndef JS_CODEGEN_X86
+  storeValue(value, slotAddr);
+#endif
+
   storeObjShape(scratch3, obj,
                 [emitPreBarrier](MacroAssembler& masm, const Address& addr) {
                   emitPreBarrier(masm, addr, MIRType::Shape);
                 });
+
 #ifdef JS_CODEGEN_X86
   popValue(value);
-#endif
   storeValue(value, slotAddr);
+#endif
   jump(cacheHit);
 
   bind(&doSetDynamic);
@@ -4002,7 +4021,7 @@ void MacroAssembler::loadJitActivation(Register dest) {
 }
 
 void MacroAssembler::loadBaselineCompileQueue(Register dest) {
-  loadPtr(AbsoluteAddress(ContextRealmPtr(runtime())), dest);
+  loadPtr(contextField(JSContext::offsetOfRealm()), dest);
   computeEffectiveAddress(Address(dest, Realm::offsetOfBaselineCompileQueue()),
                           dest);
 }
@@ -4352,7 +4371,7 @@ void MacroAssembler::assertUnreachable(const char* output) {
   PopRegsInMask(save);
 #endif
 
-  breakpoint();
+  crash();
 }
 
 void MacroAssembler::assert32Compare(Condition condition, Register lhs,
@@ -4779,8 +4798,44 @@ void MacroAssembler::link(JitCode* code) {
   linkProfilerCallSites(code);
 }
 
-void MacroAssembler::instrumentProfilerCallSite() {
-  AutoProfilerCallInstrumentation profiler(*this);
+static void BranchIfGeckoProfilerDisabled(MacroAssembler& masm, Label* label) {
+  masm.branch32(
+      Assembler::Equal,
+      AbsoluteAddress(
+          GetJitContext()->runtime->geckoProfiler().addressOfEnabled()),
+      Imm32(0), label);
+}
+
+static void StoreProfilerCallSite(MacroAssembler& masm, Register callSite) {
+  Register temp = callSite == CallTempReg0 ? CallTempReg1 : CallTempReg0;
+  masm.push(temp);
+  masm.loadJSContext(temp);
+  masm.loadPtr(Address(temp, JSContext::offsetOfProfilingActivation()), temp);
+
+  masm.storePtr(callSite,
+                Address(temp, JitActivation::offsetOfLastProfilingCallSite()));
+  masm.pop(temp);
+}
+
+void MacroAssembler::storeProfilerCallSiteIfEnabled(Register callSite) {
+  Label done;
+  BranchIfGeckoProfilerDisabled(*this, &done);
+  StoreProfilerCallSite(*this, callSite);
+  bind(&done);
+}
+
+void MacroAssembler::storeProfilerCallSiteIfEnabled(const Address& callSiteAddr,
+                                                    Register scratch) {
+  Label done;
+  BranchIfGeckoProfilerDisabled(*this, &done);
+  storeProfilerCallSite(callSiteAddr, scratch);
+  bind(&done);
+}
+
+void MacroAssembler::storeProfilerCallSite(const Address& callSiteAddr,
+                                           Register scratch) {
+  loadPtr(callSiteAddr, scratch);
+  StoreProfilerCallSite(*this, scratch);
 }
 
 MacroAssembler::AutoProfilerCallInstrumentation::
@@ -6333,6 +6388,17 @@ void MacroAssembler::appendAndVerify(const wasm::MemoryAccessDesc& access,
 
 FaultingCodeRange MacroAssembler::wasmTrap(
     wasm::Trap trap, const wasm::TrapSiteDesc& trapSiteDesc) {
+#ifdef JS_CODEGEN_ARM64
+  // A constant pool between a resumable trap and its landing pad would leave
+  // the pool's header at the resume address.
+  mozilla::Maybe<AutoForbidPoolsAndNops> afp;
+  if (wasm::TrapMightResume(trap)) {
+    // Treat the handling of a resumable trap as a call.
+    syncStackPtr();
+    afp.emplace(this, /* max number of instructions in scope = */ 2);
+  }
+#endif
+
   FaultingCodeRange fcr = wasmTrapInstruction();
   MOZ_ASSERT_IF(!oom(),
                 currentOffset() - fcr.get() == WasmTrapInstructionLength);
@@ -6426,82 +6492,6 @@ static void MoveDataBlock(MacroAssembler& masm, Register base, int32_t from,
 #endif
 }
 
-struct ReturnCallTrampolineData {
-#ifdef JS_CODEGEN_ARM
-  uint32_t trampolineOffset;
-#else
-  CodeLabel trampoline;
-#endif
-};
-
-static ReturnCallTrampolineData MakeReturnCallTrampoline(MacroAssembler& masm) {
-  uint32_t savedPushed = masm.framePushed();
-
-  ReturnCallTrampolineData data;
-
-  {
-#if defined(JS_CODEGEN_ARM) || defined(JS_CODEGEN_ARM64) || \
-    defined(JS_CODEGEN_RISCV64)
-    AutoForbidPoolsAndNops afp(&masm, 1);
-#endif
-
-    // Build simple trampoline code: load the instance slot from the frame,
-    // restore FP, and return to prevous caller.
-#ifdef JS_CODEGEN_ARM
-    data.trampolineOffset = masm.currentOffset();
-#else
-    masm.bind(&data.trampoline);
-#endif
-
-    masm.setFramePushed(AlignBytes(
-        wasm::FrameWithInstances::sizeOfInstanceFieldsAndShadowStack(),
-        WasmStackAlignment));
-
-    masm.wasmMarkCallAsSlow();
-  }
-
-  masm.loadPtr(
-      Address(masm.getStackPointer(), WasmCallerInstanceOffsetBeforeCall),
-      InstanceReg);
-  masm.loadWasmPinnedRegsFromInstance();
-  masm.switchToWasmInstanceRealm(ABINonArgReturnReg0, ABINonArgReturnReg1);
-  masm.moveToStackPtr(FramePointer);
-#ifdef JS_CODEGEN_ARM64
-  masm.pop(FramePointer, lr);
-  masm.append(wasm::CodeRangeUnwindInfo::UseFpLr, masm.currentOffset());
-  masm.Mov(PseudoStackPointer64, vixl::sp);
-  masm.abiret();
-#elif defined(JS_CODEGEN_MIPS64) || defined(JS_CODEGEN_LOONG64)
-  masm.loadPtr(Address(FramePointer, wasm::Frame::returnAddressOffset()), ra);
-  masm.loadPtr(Address(FramePointer, wasm::Frame::callerFPOffset()),
-               FramePointer);
-  masm.append(wasm::CodeRangeUnwindInfo::UseFpLr, masm.currentOffset());
-  masm.addToStackPtr(Imm32(sizeof(wasm::Frame)));
-  masm.abiret();
-#elif defined(JS_CODEGEN_RISCV64)
-  {
-    // This should be 4 instructions, but make room for 5 (25% slack) to be
-    // safe.
-    AutoForbidPoolsAndNops afp(&masm, 5);
-
-    masm.loadPtr(Address(FramePointer, wasm::Frame::returnAddressOffset()), ra);
-    masm.loadPtr(Address(FramePointer, wasm::Frame::callerFPOffset()),
-                 FramePointer);
-    masm.append(wasm::CodeRangeUnwindInfo::UseFpLr, masm.currentOffset());
-    masm.addToStackPtr(Imm32(sizeof(wasm::Frame)));
-    masm.abiret();
-  }
-#else
-  masm.pop(FramePointer);
-  masm.append(wasm::CodeRangeUnwindInfo::UseFp, masm.currentOffset());
-  masm.ret();
-#endif
-
-  masm.append(wasm::CodeRangeUnwindInfo::Normal, masm.currentOffset());
-  masm.setFramePushed(savedPushed);
-  return data;
-}
-
 // CollapseWasmFrame methods merge frames fields: callee parameters, instance
 // slots, and caller RA. See the diagram below. The C0 is the previous caller,
 // the C1 is the caller of the return call, and the C2 is the callee.
@@ -6517,16 +6507,16 @@ static ReturnCallTrampolineData MakeReturnCallTrampoline(MacroAssembler& masm) {
 //    +-------------------+          +--------------------+
 //    |C1 results area    |          |C1/C2 results area  |
 //    +-------------------+          +--------------------+
-//    |C1 parameters      |          |? trampoline frame  |
+//    |C1 parameters      |          |C2 parameters       |
 //    +-------------------+          +--------------------+
-//    |C1 instance slots  |          |C2 parameters       |
-//    +-------------------+ -+       +--------------------+
-//    |C0 RA              |  |       |C2 instance slots’  |
-//    +-------------------+  | C1    +--------------------+ -+
-//    |C0 FP              |  v       |C0 RA’              |  |
-//    +-------------------+          +--------------------+  | C2
-//    |C1 private frame   |          |C0 FP’              |  v
+//    |C1 instance slots  |          |C2 instance slots’  |
+//    +-------------------+ -+       +--------------------+ -+
+//    |C0 RA              |  |       |C0 RA’              |  |
+//    +-------------------+  | C1    +--------------------+  | C2
+//    |C0 FP              |  v       |C0 FP’              |  v
 //    +-------------------+          +--------------------+ <= start of C2
+//    |C1 private frame   |
+//    +-------------------+
 //    |C2 parameters      |
 //    +-------------------+
 //    |C2 instance slots  |
@@ -6536,8 +6526,8 @@ static ReturnCallTrampolineData MakeReturnCallTrampoline(MacroAssembler& masm) {
 // C1 frame data is removed. The instance slots, return address, and
 // frame pointer to the C0 callsite are saved or adjusted.
 //
-// For cross-instance calls, the trampoline frame will be introduced
-// if the C0 callsite has no ability to restore instance registers and realm.
+// Cross-instance calls only collapse the frame if the C0 callsite restores
+// instance registers and realm. See wasmCrossInstanceReturnCall.
 
 static void CollapseWasmFrameFast(MacroAssembler& masm,
                                   const ReturnCallAdjustmentInfo& retCallInfo) {
@@ -6558,6 +6548,18 @@ static void CollapseWasmFrameFast(MacroAssembler& masm,
   static constexpr Register tempForRA = WasmTailCallRAScratchReg;
 #ifndef JS_USE_LINK_REGISTER
   masm.push(tempForRA);
+#endif
+#ifdef JS_CODEGEN_ARM
+  // tempForRA is lr, which is also the default second scratch register that
+  // storePtr uses for large offsets below. Use another one while the return
+  // address is live.
+  static constexpr Register secondScratch = WasmTailCallSecondScratchReg;
+  static_assert(tempForRA == lr);
+  static_assert(secondScratch != tempForCaller && secondScratch != tempForFP);
+  const Address secondScratchSave(
+      InstanceReg, wasm::Instance::offsetOfBaselineScratchWords());
+  masm.storePtr(secondScratch, secondScratchSave);
+  masm.setSecondScratchReg(secondScratch);
 #endif
 
   // Load the FP, RA, and instance slots into registers to preserve them while
@@ -6596,6 +6598,11 @@ static void CollapseWasmFrameFast(MacroAssembler& masm,
       InstanceReg,
       Address(FramePointer, newArgDest + WasmCalleeInstanceOffsetBeforeCall));
 
+#ifdef JS_CODEGEN_ARM
+  masm.setSecondScratchReg(lr);
+  masm.loadPtr(secondScratchSave, secondScratch);
+#endif
+
 #ifdef JS_USE_LINK_REGISTER
   // RA is already in its place, just move stack.
   masm.addToStackPtr(Imm32(framePushedAtStart + newArgDest));
@@ -6622,183 +6629,43 @@ static void CollapseWasmFrameFast(MacroAssembler& masm,
   masm.setFramePushed(framePushedAtStart);
 }
 
-static void CollapseWasmFrameSlow(MacroAssembler& masm,
-                                  const ReturnCallAdjustmentInfo& retCallInfo,
-                                  wasm::CallSiteDesc desc,
-                                  ReturnCallTrampolineData data) {
-  uint32_t framePushedAtStart = masm.framePushed();
-  static constexpr Register tempForCaller = WasmTailCallInstanceScratchReg;
-  static constexpr Register tempForFP = WasmTailCallFPScratchReg;
-  static constexpr Register tempForRA = WasmTailCallRAScratchReg;
-
-  static_assert(sizeof(wasm::Frame) == 2 * sizeof(void*));
-
-  // The hidden frame will "break" after wasm::Frame data fields.
-  // Calculate sum of wasm stack alignment before and after the break as
-  // the size to reserve.
-  const uint32_t HiddenFrameAfterSize =
-      AlignBytes(wasm::FrameWithInstances::sizeOfInstanceFieldsAndShadowStack(),
-                 WasmStackAlignment);
-  const uint32_t HiddenFrameSize =
-      AlignBytes(sizeof(wasm::Frame), WasmStackAlignment) +
-      HiddenFrameAfterSize;
-
-  // If it is not slow, prepare two frame: one is regular wasm frame, and
-  // another one is hidden. The hidden frame contains one instance slots
-  // for unwind and recovering pinned registers.
-  // The instance slots + stack arguments are expected to be padded and
-  // aligned to the WasmStackAlignment boundary. There is no data expected
-  // in the padded region, such as results stack area or locals, to avoid
-  // unwanted stack growth.
-  // The Hidden frame will be inserted with this constraint too.
-  uint32_t newSlotsAndStackArgBytes =
-      AlignBytes(retCallInfo.newSlotsAndStackArgBytes, WasmStackAlignment);
-  uint32_t oldSlotsAndStackArgBytes =
-      AlignBytes(retCallInfo.oldSlotsAndStackArgBytes, WasmStackAlignment);
-
-  // Make all offsets relative to the FramePointer.
-  int32_t newArgSrc = -framePushedAtStart;
-  int32_t newArgDest = sizeof(wasm::Frame) + oldSlotsAndStackArgBytes -
-                       HiddenFrameSize - newSlotsAndStackArgBytes;
-  int32_t hiddenFrameArgsDest =
-      sizeof(wasm::Frame) + oldSlotsAndStackArgBytes - HiddenFrameAfterSize;
-
-  // It will be possible to overwrite data (on the top of the stack) due to
-  // the added hidden frame, reserve needed space.
-  uint32_t reserved = newArgDest - int32_t(sizeof(void*)) < newArgSrc
-                          ? newArgSrc - newArgDest + sizeof(void*)
-                          : 0;
-  masm.reserveStack(reserved);
-
-#ifndef JS_USE_LINK_REGISTER
-  masm.push(tempForRA);
-#endif
-
-  // Load FP, RA and instance slots to preserve them from being overwritten.
-  masm.loadPtr(Address(FramePointer, wasm::Frame::callerFPOffset()), tempForFP);
-  masm.loadPtr(Address(FramePointer, wasm::Frame::returnAddressOffset()),
-               tempForRA);
-  masm.append(wasm::CodeRangeUnwindInfo::RestoreFpRa, masm.currentOffset());
-  masm.loadPtr(
-      Address(FramePointer, newArgSrc + WasmCallerInstanceOffsetBeforeCall),
-      tempForCaller);
-
-  // Copy parameters data, ignoring shadow data and instance slots.
-  const uint32_t SlotsSize =
-      wasm::FrameWithInstances::sizeOfInstanceFieldsAndShadowStack();
-  MoveDataBlock(masm, FramePointer, newArgSrc + SlotsSize,
-                newArgDest + SlotsSize,
-                retCallInfo.newSlotsAndStackArgBytes - SlotsSize);
-
-  // Form hidden frame for trampoline.
-  int32_t newFPOffset = hiddenFrameArgsDest - sizeof(wasm::Frame);
-  masm.storePtr(
-      tempForRA,
-      Address(FramePointer, newFPOffset + wasm::Frame::returnAddressOffset()));
-
-  // Copy original FP.
-  masm.storePtr(
-      tempForFP,
-      Address(FramePointer, newFPOffset + wasm::Frame::callerFPOffset()));
-
-  // Set up instance slots.
-  masm.storePtr(
-      tempForCaller,
-      Address(FramePointer,
-              newFPOffset + wasm::FrameWithInstances::calleeInstanceOffset()));
-  masm.storePtr(
-      tempForCaller,
-      Address(FramePointer, newArgDest + WasmCallerInstanceOffsetBeforeCall));
-  masm.storePtr(
-      InstanceReg,
-      Address(FramePointer, newArgDest + WasmCalleeInstanceOffsetBeforeCall));
-
-#ifdef JS_CODEGEN_ARM
-  // ARM has no CodeLabel -- calculate PC directly.
-  masm.mov(pc, tempForRA);
-  masm.computeEffectiveAddress(
-      Address(tempForRA,
-              int32_t(data.trampolineOffset - masm.currentOffset() - 4)),
-      tempForRA);
-  masm.append(desc, CodeOffset(data.trampolineOffset));
-#else
-
-#  if defined(JS_CODEGEN_MIPS64)
-  // intermediate values in ra can break the unwinder.
-  masm.mov(&data.trampoline, ScratchRegister);
-  // thus, modify ra in only one instruction.
-  masm.mov(ScratchRegister, tempForRA);
-#  elif defined(JS_CODEGEN_LOONG64) || defined(JS_CODEGEN_RISCV64)
-  // intermediate values in ra can break the unwinder.
-  masm.mov(&data.trampoline, SavedScratchRegister);
-  // thus, modify ra in only one instruction.
-  masm.mov(SavedScratchRegister, tempForRA);
-#  else
-  masm.mov(&data.trampoline, tempForRA);
-#  endif
-
-  masm.addCodeLabel(data.trampoline);
-  // Add slow trampoline callsite description, to be annotated in
-  // stack/frame iterators.
-  masm.append(desc, *data.trampoline.target());
-#endif
-
-#ifdef JS_USE_LINK_REGISTER
-  masm.freeStack(reserved);
-  // RA is already in its place, just move stack.
-  masm.addToStackPtr(Imm32(framePushedAtStart + newArgDest));
-#else
-  // Push RA to new frame: store RA, restore temp, and move stack.
-  int32_t newFrameOffset = newArgDest - sizeof(wasm::Frame);
-  masm.storePtr(tempForRA,
-                Address(FramePointer,
-                        newFrameOffset + wasm::Frame::returnAddressOffset()));
-  // Restore tempForRA, but keep RA on top of the stack.
-  // There is no non-locking exchange instruction between register and memory.
-  // Using tempForCaller as scratch register.
-  masm.loadPtr(Address(masm.getStackPointer(), 0), tempForCaller);
-  masm.storePtr(tempForRA, Address(masm.getStackPointer(), 0));
-  masm.mov(tempForCaller, tempForRA);
-  masm.append(wasm::CodeRangeUnwindInfo::RestoreFp, masm.currentOffset());
-  masm.addToStackPtr(Imm32(framePushedAtStart + newFrameOffset +
-                           wasm::Frame::returnAddressOffset() + reserved +
-                           sizeof(void*)));
-#endif
-
-  // Point FramePointer to hidden frame.
-  masm.computeEffectiveAddress(Address(FramePointer, newFPOffset),
-                               FramePointer);
-  // Setting framePushed to pre-collapse state, to properly set that in the
-  // following code.
-  masm.setFramePushed(framePushedAtStart);
-}
-
 void MacroAssembler::wasmCollapseFrameFast(
     const ReturnCallAdjustmentInfo& retCallInfo) {
   CollapseWasmFrameFast(*this, retCallInfo);
 }
 
-void MacroAssembler::wasmCollapseFrameSlow(
-    const ReturnCallAdjustmentInfo& retCallInfo, wasm::CallSiteDesc desc) {
+void MacroAssembler::wasmCrossInstanceReturnCall(
+    const wasm::CallSiteDesc& desc, Register callee,
+    const ReturnCallAdjustmentInfo& retCallInfo,
+    const ReturnCallFallback& retCallFallback) {
   static constexpr Register temp1 = ABINonArgReg1;
   static constexpr Register temp2 = ABINonArgReg3;
+  MOZ_ASSERT(callee != temp1 && callee != temp2);
 
-  // Check if RA has slow marker. If there is no marker, generate a trampoline
-  // frame to restore register state when this tail call returns.
-
-  Label slow, done;
+  // If our caller restores its own instance state after the call, we can
+  // collapse our frame and tail call.
+  Label callerNotSlow;
   loadPtr(Address(FramePointer, wasm::Frame::returnAddressOffset()), temp1);
-  wasmCheckSlowCallsite(temp1, &slow, temp1, temp2);
+  wasmCheckSlowCallsite(temp1, &callerNotSlow, temp1, temp2);
   CollapseWasmFrameFast(*this, retCallInfo);
-  jump(&done);
+  tailJump(callee);
   append(wasm::CodeRangeUnwindInfo::Normal, currentOffset());
 
-  ReturnCallTrampolineData data = MakeReturnCallTrampoline(*this);
-
-  bind(&slow);
-  CollapseWasmFrameSlow(*this, retCallInfo, desc, data);
-
-  bind(&done);
+  // Otherwise, make a regular call and restore our caller's instance state
+  // before returning to it. This call site is marked slow, so any return calls
+  // made by the callee will collapse their frames, keeping the stack bounded.
+  bind(&callerNotSlow);
+  uint32_t framePushedAtCall = framePushed();
+  wasmMarkedSlowCall(wasm::CallSiteDesc(desc.bytecodeOffset(),
+                                        wasm::CallSiteKind::ReturnCallFallback),
+                     callee);
+  loadPtr(Address(getStackPointer(), WasmCallerInstanceOffsetBeforeCall),
+          InstanceReg);
+  loadWasmPinnedRegsFromInstance();
+  switchToWasmInstanceRealm(ABINonArgReturnReg0, ABINonArgReturnReg1);
+  freeStackTo(retCallFallback.epilogueFramePushed);
+  jump(retCallFallback.epilogue);
+  setFramePushed(framePushedAtCall);
 }
 
 CodeOffset MacroAssembler::wasmCallImport(const wasm::CallSiteDesc& desc,
@@ -6814,7 +6681,7 @@ CodeOffset MacroAssembler::wasmCallImport(const wasm::CallSiteDesc& desc,
                                offsetof(wasm::FuncImportInstanceData, code))),
       ABINonArgReg0);
 
-#if !defined(JS_CODEGEN_NONE) && !defined(JS_CODEGEN_WASM32)
+#if !defined(JS_CODEGEN_NONE)
   static_assert(ABINonArgReg0 != InstanceReg, "by constraint");
 #endif
 
@@ -6841,9 +6708,10 @@ CodeOffset MacroAssembler::wasmCallImport(const wasm::CallSiteDesc& desc,
   return wasmMarkedSlowCall(desc, ABINonArgReg0);
 }
 
-CodeOffset MacroAssembler::wasmReturnCallImport(
+void MacroAssembler::wasmReturnCallImport(
     const wasm::CallSiteDesc& desc, const wasm::CalleeDesc& callee,
-    const ReturnCallAdjustmentInfo& retCallInfo) {
+    const ReturnCallAdjustmentInfo& retCallInfo,
+    const ReturnCallFallback& retCallFallback) {
   storePtr(InstanceReg,
            Address(getStackPointer(), WasmCallerInstanceOffsetBeforeCall));
 
@@ -6855,7 +6723,7 @@ CodeOffset MacroAssembler::wasmReturnCallImport(
                                offsetof(wasm::FuncImportInstanceData, code))),
       ABINonArgReg0);
 
-#if !defined(JS_CODEGEN_NONE) && !defined(JS_CODEGEN_WASM32)
+#if !defined(JS_CODEGEN_NONE)
   static_assert(ABINonArgReg0 != InstanceReg, "by constraint");
 #endif
 
@@ -6879,12 +6747,8 @@ CodeOffset MacroAssembler::wasmReturnCallImport(
            Address(getStackPointer(), WasmCalleeInstanceOffsetBeforeCall));
   loadWasmPinnedRegsFromInstance();
 
-  wasm::CallSiteDesc stubDesc(desc.bytecodeOffset(),
-                              wasm::CallSiteKind::ReturnStub);
-  wasmCollapseFrameSlow(retCallInfo, stubDesc);
-  tailJump(ABINonArgReg0);
-  append(wasm::CodeRangeUnwindInfo::Normal, currentOffset());
-  return CodeOffset(currentOffset());
+  wasmCrossInstanceReturnCall(desc, ABINonArgReg0, retCallInfo,
+                              retCallFallback);
 }
 
 CodeOffset MacroAssembler::wasmReturnCall(
@@ -7106,7 +6970,8 @@ FaultingCodeRange MacroAssembler::wasmCallIndirect(
 [[nodiscard]]
 FaultingCodeRange MacroAssembler::wasmReturnCallIndirect(
     const wasm::CallSiteDesc& desc, const wasm::CalleeDesc& callee,
-    Label* nullCheckFailedLabel, const ReturnCallAdjustmentInfo& retCallInfo) {
+    Label* nullCheckFailedLabel, const ReturnCallAdjustmentInfo& retCallInfo,
+    const ReturnCallFallback& retCallFallback) {
   static_assert(sizeof(wasm::FunctionTableElem) == 2 * sizeof(void*),
                 "Exactly two pointers or index scaling won't work correctly");
   MOZ_ASSERT(callee.which() == wasm::CalleeDesc::WasmTable);
@@ -7157,6 +7022,8 @@ FaultingCodeRange MacroAssembler::wasmReturnCallIndirect(
   storePtr(InstanceReg,
            Address(getStackPointer(), WasmCallerInstanceOffsetBeforeCall));
   movePtr(newInstanceTemp, InstanceReg);
+  storePtr(InstanceReg,
+           Address(getStackPointer(), WasmCalleeInstanceOffsetBeforeCall));
 
   FaultingCodeRange fcr;
 #ifdef WASM_HAS_HEAPREG
@@ -7176,11 +7043,8 @@ FaultingCodeRange MacroAssembler::wasmReturnCallIndirect(
   loadPtr(Address(calleeScratch, offsetof(wasm::FunctionTableElem, code)),
           calleeScratch);
 
-  wasm::CallSiteDesc stubDesc(desc.bytecodeOffset(),
-                              wasm::CallSiteKind::ReturnStub);
-  wasmCollapseFrameSlow(retCallInfo, stubDesc);
-  tailJump(calleeScratch);
-  append(wasm::CodeRangeUnwindInfo::Normal, currentOffset());
+  wasmCrossInstanceReturnCall(desc, calleeScratch, retCallInfo,
+                              retCallFallback);
 
   // Fast path: just load the code pointer and go.
 
@@ -7273,7 +7137,7 @@ void MacroAssembler::wasmCallRef(const wasm::CallSiteDesc& desc,
 void MacroAssembler::wasmReturnCallRef(
     const wasm::CallSiteDesc& desc, const wasm::CalleeDesc& callee,
     const ReturnCallAdjustmentInfo& retCallInfo,
-    wasm::StackMap* stackMapForTraps,
+    const ReturnCallFallback& retCallFallback, wasm::StackMap* stackMapForTraps,
     wasm::StackMapRegistry* stackMapRegistry) {
   MOZ_ASSERT_IF(stackMapForTraps, stackMapRegistry);
   MOZ_ASSERT(callee.which() == wasm::CalleeDesc::FuncRef);
@@ -7317,11 +7181,8 @@ void MacroAssembler::wasmReturnCallRef(
       FunctionExtended::WASM_FUNC_UNCHECKED_ENTRY_SLOT);
   loadPtr(Address(calleeFnObj, uncheckedEntrySlotOffset), calleeScratch);
 
-  wasm::CallSiteDesc stubDesc(desc.bytecodeOffset(),
-                              wasm::CallSiteKind::ReturnStub);
-  wasmCollapseFrameSlow(retCallInfo, stubDesc);
-  tailJump(calleeScratch);
-  append(wasm::CodeRangeUnwindInfo::Normal, currentOffset());
+  wasmCrossInstanceReturnCall(desc, calleeScratch, retCallInfo,
+                              retCallFallback);
 
   // Fast path: just load WASM_FUNC_UNCHECKED_ENTRY_SLOT value and go.
   // The instance and pinned registers are the same as in the caller.
@@ -10249,7 +10110,7 @@ void MacroAssembler::iteratorClose(Register obj, Register temp1, Register temp2,
 
   // Clear objectBeingIterated.
   Address iterObjAddr(temp1, NativeIterator::offsetOfObjectBeingIterated());
-  guardedCallPreBarrierAnyZone(iterObjAddr, MIRType::Object, temp2);
+  guardedCallPreBarrier(iterObjAddr, MIRType::Object);
   storePtr(ImmPtr(nullptr), iterObjAddr);
 
   // Reset property cursor.

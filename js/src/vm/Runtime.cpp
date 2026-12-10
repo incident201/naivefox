@@ -320,6 +320,8 @@ void JSRuntime::addSizeOfIncludingThis(mozilla::MallocSizeOf mallocSizeOf,
       cx->interpreterStack().sizeOfExcludingThis(mallocSizeOf);
   rtSizes->uncompressedSourceCache +=
       caches().uncompressedSourceCache.sizeOfExcludingThis(mallocSizeOf);
+  rtSizes->megamorphicSetPropCache +=
+      mallocSizeOf(caches().megamorphicSetPropCache.get());
 
   rtSizes->gc.nurseryCommitted += gc.nursery().totalCommitted();
   rtSizes->gc.nurseryMallocedBuffers +=
@@ -365,6 +367,11 @@ void JSRuntime::addSizeOfIncludingThis(mozilla::MallocSizeOf mallocSizeOf,
     for (auto* task : jitRuntime_->ionLazyLinkList(this)) {
       rtSizes->jitLazyLink += task->sizeOfExcludingThis(mallocSizeOf);
     }
+
+    if (jitRuntime_->hasJitHintsMap()) {
+      rtSizes->jitHints +=
+          jitRuntime_->getJitHintsMap()->sizeOfIncludingThis(mallocSizeOf);
+    }
   }
 
   rtSizes->wasmRuntime +=
@@ -386,17 +393,18 @@ static bool InvokeInterruptCallbacks(JSContext* cx) {
   return stop;
 }
 
-class MOZ_RAII AutoSetRealmHandlingInterrupt {
-  Realm* realm_;
+class MOZ_RAII AutoSetCompartmentHandlingInterrupt {
+  JS::Compartment* compartment_;
   bool wasHandling_;
 
  public:
-  explicit AutoSetRealmHandlingInterrupt(Realm* realm)
-      : realm_(realm), wasHandling_(realm->handlingInterrupt()) {
-    realm_->setHandlingInterrupt(true);
+  explicit AutoSetCompartmentHandlingInterrupt(JS::Compartment* compartment)
+      : compartment_(compartment),
+        wasHandling_(compartment->handlingInterrupt()) {
+    compartment_->setHandlingInterrupt(true);
   }
-  ~AutoSetRealmHandlingInterrupt() {
-    realm_->setHandlingInterrupt(wasHandling_);
+  ~AutoSetCompartmentHandlingInterrupt() {
+    compartment_->setHandlingInterrupt(wasHandling_);
   }
 };
 
@@ -404,7 +412,10 @@ static bool HandleInterrupt(JSContext* cx, bool invokeCallback,
                             bool oomStackTrace) {
   MOZ_ASSERT(!cx->zone()->isAtomsZone());
 
-  AutoSetRealmHandlingInterrupt markHandlingInterrupt(cx->realm());
+  mozilla::Maybe<AutoSetCompartmentHandlingInterrupt> markHandlingInterrupt;
+  if (!cx->realm()->isSystem()) {
+    markHandlingInterrupt.emplace(cx->compartment());
+  }
 
   cx->runtime()->gc.gcIfRequested();
 
@@ -512,17 +523,15 @@ bool JSContext::handleInterrupt() {
   return true;
 }
 
-bool JSContext::handleInterruptNoCallbacks() {
+void JSContext::handleOOMStackTraceInterrupt() {
   MOZ_ASSERT(CurrentThreadCanAccessRuntime(runtime()));
-  if (hasAnyPendingInterrupt() || jitStackLimit == JS::NativeStackLimitMin) {
-    bool oomStackTrace = hasPendingInterrupt(InterruptReason::OOMStackTrace);
-    clearPendingInterrupt(js::InterruptReason::OOMStackTrace);
-    if (!hasAnyPendingInterrupt()) {
-      resetJitStackLimit();
-    }
-    return HandleInterrupt(this, false, oomStackTrace);
+  JS::AutoCheckCannotGC nogc(this);
+  MOZ_ASSERT(hasPendingInterrupt(InterruptReason::OOMStackTrace));
+  clearPendingInterrupt(InterruptReason::OOMStackTrace);
+  if (!hasAnyPendingInterrupt()) {
+    resetJitStackLimit();
   }
-  return true;
+  captureOOMStackTrace();
 }
 
 void JSContext::clearPendingInterrupt(js::InterruptReason reason) {
@@ -750,19 +759,13 @@ void JSRuntime::commitPendingWrapperPreservations() {
 }
 
 void JSRuntime::commitPendingWrapperPreservations(JS::Zone* zone) {
+  JSContext* cx = mainContextFromOwnThread();
+  JS::AutoSuppressGCAnalysis nogc(cx);
+
   for (JSObject* wrapper : zone->slurpPendingWrapperPreservations()) {
     MOZ_RELEASE_ASSERT(!IsWrapper(wrapper));
-
-    JS::Value objectWrapperSlot =
-        JS::GetReservedSlot(wrapper, JS_OBJECT_WRAPPER_SLOT);
-    // This mirrors logic in MaybePreserveDOMWrapper, and should be kept in
-    // sync with that.
-    if (objectWrapperSlot.isUndefined() || !objectWrapperSlot.toPrivate()) {
-      continue;
-    }
-
-    Rooted<JSObject*> rooted(mainContextFromOwnThread(), wrapper);
-    preserveWrapperCallback(mainContextFromOwnThread(), rooted);
+    MOZ_ASSERT(wrapper->getClass()->preservesWrapper());
+    preserveWrapperCallback(cx, wrapper);
   }
 
   // The callback must not cause more wrappers to be preserved or they will

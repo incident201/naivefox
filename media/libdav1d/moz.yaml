@@ -20,11 +20,11 @@ origin:
 
   # Human-readable identifier for this version/release
   # Generally "version NNN", "tag SSS", "bookmark SSS"
-  release: e5fd231fe9955a342c60600edb7e0b8777786a6a (2026-10-26T20:24:52.000+00:00).
+  release: 38b9354076e9a1e3a8277a0a79ca5fac5f059b36 (2026-12-03T16:15:36.000+01:00).
 
   # Revision to pull in
   # Must be a long or short commit SHA (long preferred)
-  revision: e5fd231fe9955a342c60600edb7e0b8777786a6a
+  revision: 38b9354076e9a1e3a8277a0a79ca5fac5f059b36
 
   # The package's license, where possible using the mnemonic from
   # https://spdx.org/licenses/
@@ -58,17 +58,17 @@ vendoring:
   generated:
     - '{yaml_dir}/vcs_version.h'
 
-  patches:
-    - reset_n_ts_on_frame_init_failure.patch
-
-  update-actions:
-    - action: copy-file
-      from: include/vcs_version.h.in
-      to: '{yaml_dir}/vcs_version.h'
-    - action: replace-in-file
-      pattern: '@VCS_TAG@'
-      with: '{revision}'
-      file: '{yaml_dir}/vcs_version.h'
-    - action: copy-file
-      from: include/dav1d/version.h
-      to: '{yaml_dir}/version.h'
+  stages:
+    - name: fetch
+      actions:
+        - action: fetch
+        - action: copy-file
+          from: include/vcs_version.h.in
+          to: '{yaml_dir}/vcs_version.h'
+        - action: replace-in-file
+          pattern: '@VCS_TAG@'
+          with: '{revision}'
+          file: '{yaml_dir}/vcs_version.h'
+        - action: copy-file
+          from: include/dav1d/version.h
+          to: '{yaml_dir}/version.h'

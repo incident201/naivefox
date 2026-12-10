@@ -3,18 +3,21 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 import contextlib
+import json
 import os
 import pathlib
 from unittest import mock
 
 import mozunit
 import pytest
+from tryselect import push
 from tryselect.selectors import perf as perf_selector
 from tryselect.selectors.perf import (
     MAX_PERF_TASKS,
     InvalidCategoryException,
     InvalidRegressionDetectorQuery,
     PerfParser,
+    UnsupportedRepoException,
     run,
 )
 from tryselect.selectors.perf_preview import plain_display
@@ -33,8 +36,8 @@ from tryselect.selectors.perfselector.classification import (
 )
 from tryselect.selectors.perfselector.perfpushinfo import PerfPushInfo
 
-here = os.path.abspath(os.path.dirname(__file__))
-FTG_SAMPLE_PATH = pathlib.Path(here, "full-task-graph-perf-test.json")
+here = pathlib.Path(__file__).absolute().parent
+FTG_SAMPLE_PATH = here / "full-task-graph-perf-test.json"
 
 TASKS = [
     "test-linux1804-64-shippable-qr/opt-browsertime-benchmark-firefox-motionmark-animometer-1-3",
@@ -382,6 +385,13 @@ TEST_CATEGORIES = {
         ),
     },
 }
+
+
+@pytest.fixture(autouse=True)
+def selection_history_file(tmp_path, monkeypatch):
+    path = tmp_path / "try_perf_selection_history.json"
+    monkeypatch.setattr(perf_selector, "history_file", path)
+    return path
 
 
 @contextlib.contextmanager
@@ -1021,8 +1031,8 @@ def test_category_expansion_with_non_pgo_flag(category_options, call_counts):
         ),
         (
             {"cached_revision": "cached_base_revision"},
-            [10, 1, 1, 10, 2, 0],
-            2,
+            [10, 1, 1, 11, 2, 0],
+            3,
             (
                 "\n!!!NOTE!!!\n You'll be able to find a performance comparison "
                 "here once the tests are complete (the autodetected framework "
@@ -1034,6 +1044,15 @@ def test_category_expansion_with_non_pgo_flag(category_options, call_counts):
         ),
         (
             {"dry_run": True},
+            [10, 1, 1, 4, 2, 0],
+            2,
+            (
+                "If you need any help, you can find us in the #perf-help Matrix channel:\n"
+                "https://matrix.to/#/#perf-help:mozilla.org\n"
+            ),
+        ),
+        (
+            {"cached_revision": "cached_base_revision", "single_run": True},
             [10, 1, 1, 4, 2, 0],
             2,
             (
@@ -1208,6 +1227,7 @@ def test_full_run(options, call_counts, log_ind, expected_log_message):
 
         fzf.side_effect = fzf_side_effects
         ccr.return_value = options.get("cached_revision", None)
+        ptt.return_value = None
 
         options["push_to_vcs"] = True
         with category_reset():
@@ -1220,6 +1240,35 @@ def test_full_run(options, call_counts, log_ind, expected_log_message):
         assert ccr.call_count == call_counts[4]
         assert srt.call_count == call_counts[5]
         assert perf_print.call_args_list[log_ind][0][0] == expected_log_message
+
+        reuse_messages = [
+            call[0][0]
+            for call in perf_print.call_args_list
+            if call[0] and call[0][0].startswith("Reusing the cached base push")
+        ]
+        if "cached_revision" in options and not (
+            options.get("dry_run") or options.get("single_run")
+        ):
+            assert len(reuse_messages) == 1
+            assert "cached_base_revision" in reuse_messages[0]
+            assert "--clear-cache" in reuse_messages[0]
+        else:
+            assert not reuse_messages
+
+        base_revision = options.get("cached_revision", "revision")
+        new_commit_message = ptt.call_args[0][1]
+        has_base_push = not (options.get("dry_run") or options.get("single_run"))
+        assert (
+            f"\n\nPerf base revision={base_revision}\nPerf framework="
+            in new_commit_message
+        ) == has_base_push
+
+        if options.get("alert"):
+            assert new_commit_message.startswith(
+                f"Perf alert summary id={options['alert']}\n"
+                "Alert summary: https://treeherder.mozilla.org/perfherder/alerts"
+                f"?id={options['alert']}"
+            )
 
 
 @pytest.mark.parametrize(
@@ -1245,8 +1294,11 @@ def test_full_run_lando(
     mock_push_to_lando_try, options, call_counts, log_ind, expected_log_message
 ):
     with mock_push_to_lando_try as ptt_lando, mock.patch(
-        "tryselect.selectors.perf.push_to_try"
-    ) as ptt, mock.patch("tryselect.selectors.perf.run_fzf") as fzf, mock.patch(
+        "tryselect.selectors.perf.should_push_to_vcs",
+        return_value=False,
+    ), mock.patch("tryselect.selectors.perf.push_to_try") as ptt, mock.patch(
+        "tryselect.selectors.perf.run_fzf"
+    ) as fzf, mock.patch(
         "tryselect.selectors.perf.get_repository_object", new=mock.MagicMock()
     ), mock.patch(
         "tryselect.selectors.perf.LogProcessor.revision",
@@ -1346,6 +1398,50 @@ def test_full_run_lando(
         assert ccr.call_count == call_counts[4]
         assert srt.call_count == call_counts[5]
         assert perf_print.call_args_list[log_ind][0][0] == expected_log_message
+        assert ptt.call_args[0][1].endswith(
+            "\n\nPerf base lando job=lando-test/42\nPerf framework=1"
+        )
+
+
+@pytest.mark.parametrize(
+    "push_info, push_to_vcs, expected",
+    [
+        ({}, True, ""),
+        ({}, False, ""),
+        (
+            {"base_revision": "2b04563b5", "framework": 13},
+            True,
+            "\n\nPerf base revision=2b04563b5\nPerf framework=13",
+        ),
+        (
+            {"base_lando_commit_id": 42, "lando_instance": "lando-test"},
+            True,
+            "",
+        ),
+        (
+            {
+                "base_lando_commit_id": 42,
+                "lando_instance": "lando-test",
+                "framework": 1,
+            },
+            False,
+            "\n\nPerf base lando job=lando-test/42\nPerf framework=1",
+        ),
+        # With a cached base push, nothing was pushed yet to learn the instance from.
+        (
+            {"base_lando_commit_id": 42, "framework": 1},
+            False,
+            "\n\nPerf base lando job=lando-current/42\nPerf framework=1",
+        ),
+        ({"base_revision": "2b04563b5"}, False, ""),
+    ],
+)
+def test_get_base_push_info(push_info, push_to_vcs, expected):
+    with mock.patch(
+        "tryselect.selectors.perf.PerfParser.determine_lando_instance",
+        return_value="lando-current",
+    ), mock.patch.object(PerfParser, "push_info", PerfPushInfo(**push_info)):
+        assert PerfParser.get_base_push_info(push_to_vcs) == expected
 
 
 @pytest.mark.parametrize(
@@ -1656,7 +1752,7 @@ def test_save_revision_treeherder(args, call_counts, exists_cache_file):
             [9, 0, 0, 8],
             (
                 "For more information on the performance tests, see our "
-                "PerfDocs here:\nhttps://firefox-source-docs.mozilla.org/testing/perfdocs/"
+                "PerfDocs here:\nhttps://source.firefox.dev/docs/testing/perfdocs/"
             ),
             False,
         ),
@@ -1990,6 +2086,516 @@ def test_category_default_rebuild(
             task_config = (actual_try_config or {}).get("try_task_config", {})
             actual_rebuild = task_config.get("rebuild", 1)
             assert actual_rebuild == expected_rebuild
+
+
+def test_worker_override_argument():
+    parser = PerfParser()
+    args = parser.parse_args([
+        "--worker-override",
+        "t-linux-netperf-1804=releng-hardware/test-pool",
+    ])
+    assert args.worker_overrides == ["t-linux-netperf-1804=releng-hardware/test-pool"]
+
+    with mock.patch(
+        "gecko_taskgraph.util.workertypes.get_worker_type",
+        return_value=("releng-hardware", "gecko-t-linux-netperf-1804"),
+    ):
+        try_config = parser.task_configs["worker-overrides"].try_config(**vars(args))
+    assert try_config == {
+        "worker-overrides": {
+            "t-linux-netperf-1804": "releng-hardware/test-pool",
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    "worker_types, expected_tasks",
+    [
+        ([], ["task-netperf", "task-talos"]),
+        (["t-linux-netperf-1804"], ["task-netperf"]),
+    ],
+)
+def test_worker_type_filters_perf_tasks(tmp_path, worker_types, expected_tasks):
+    (tmp_path / "full_task_set").write_text(
+        json.dumps({
+            "task-netperf": {"task": {"workerType": "t-linux-netperf-1804"}},
+            "task-talos": {"task": {"workerType": "t-linux-talos-1804"}},
+        })
+    )
+    try_config_params = {"try_task_config": {}}
+    if worker_types:
+        try_config_params["try_task_config"]["worker-types"] = worker_types
+
+    with mock.patch("tryselect.selectors.perf.PerfParser.perf_push_to_try"), mock.patch(
+        "tryselect.selectors.perf.fzf_bootstrap"
+    ), mock.patch(
+        "tryselect.selectors.perf.setup_tasks_for_fzf",
+        return_value=(["task-netperf", "task-talos"], str(tmp_path)),
+    ), mock.patch(
+        "tryselect.selectors.perf.PerfParser.get_tasks", return_value=[]
+    ) as get_tasks:
+        run(show_all=True, try_config_params=try_config_params)
+
+    assert list(get_tasks.call_args[0][3]) == expected_tasks
+
+
+def test_detect_tasks_are_left_out_of_the_categories(tmp_path):
+    tasks = [
+        "test-linux2404-64-shippable/opt-browsertime-benchmark-firefox-speedometer3",
+        "test-linux2404-64-shippable/opt-browsertime-benchmark-firefox-speedometer3-detect",
+    ]
+    with mock.patch("tryselect.selectors.perf.PerfParser.perf_push_to_try"), mock.patch(
+        "tryselect.selectors.perf.fzf_bootstrap"
+    ), mock.patch(
+        "tryselect.selectors.perf.setup_tasks_for_fzf",
+        return_value=(tasks, str(tmp_path)),
+    ), mock.patch(
+        "tryselect.selectors.perf.PerfParser.build_category_description"
+    ), mock.patch(
+        "tryselect.selectors.perf.PerfParser.get_perf_tasks", return_value=([], [], [])
+    ) as get_perf_tasks:
+        run()
+
+    assert get_perf_tasks.call_args[0][1] == tasks[:1]
+
+
+def test_worker_type_without_matching_tasks(tmp_path):
+    (tmp_path / "full_task_set").write_text(
+        json.dumps({"task-talos": {"task": {"workerType": "t-linux-talos-1804"}}})
+    )
+    with mock.patch(
+        "tryselect.selectors.perf.PerfParser.perf_push_to_try"
+    ) as push, mock.patch("tryselect.selectors.perf.fzf_bootstrap"), mock.patch(
+        "tryselect.selectors.perf.setup_tasks_for_fzf",
+        return_value=(["task-talos"], str(tmp_path)),
+    ), mock.patch("tryselect.selectors.perf.PerfParser.get_tasks") as get_tasks:
+        run(
+            show_all=True,
+            try_config_params={"try_task_config": {"worker-types": ["other-worker"]}},
+        )
+
+    assert get_tasks.call_count == 0
+    assert push.call_count == 0
+
+
+def test_worker_override_new_only_argument():
+    args = PerfParser().parse_args([
+        "--worker-override",
+        "t-linux-talos-1804=releng-hardware/talos-pool",
+        "--worker-override-new-only",
+        "t-linux-netperf-1804=releng-hardware/test-pool",
+    ])
+    assert args.worker_overrides == [
+        "t-linux-talos-1804=releng-hardware/talos-pool",
+        "t-linux-netperf-1804=releng-hardware/test-pool",
+    ]
+    assert args.worker_override_new_only == [
+        "t-linux-netperf-1804=releng-hardware/test-pool"
+    ]
+
+
+@pytest.mark.parametrize(
+    "overrides, new_only, expected_base_overrides, expected_cache_calls",
+    [
+        ({}, [], None, 1),
+        (
+            {"t-linux-netperf-1804": "test-pool"},
+            [],
+            {"t-linux-netperf-1804": "test-pool"},
+            0,
+        ),
+        (
+            {"t-linux-netperf-1804": "test-pool"},
+            ["t-linux-netperf-1804=test-pool"],
+            None,
+            0,
+        ),
+        (
+            {"t-linux-netperf-1804": "test-pool", "t-linux-talos-1804": "talos-pool"},
+            ["t-linux-netperf-1804=test-pool"],
+            {"t-linux-talos-1804": "talos-pool"},
+            0,
+        ),
+    ],
+)
+def test_worker_override_new_only(
+    overrides, new_only, expected_base_overrides, expected_cache_calls
+):
+    task_config = {"worker-overrides": dict(overrides)} if overrides else {}
+    with mock.patch("tryselect.selectors.perf.get_repository_object"), mock.patch(
+        "tryselect.selectors.perf.PerfParser.get_revisions_to_run",
+        return_value=("base", "new"),
+    ), mock.patch(
+        "tryselect.selectors.perf.PerfParser.check_cached_revision", return_value=None
+    ) as check_cache, mock.patch(
+        "tryselect.selectors.perf.PerfParser.save_revision_treeherder"
+    ) as save_cache, mock.patch(
+        "tryselect.selectors.perf.push_to_try",
+        return_value={"lando_instance": "lando", "lando_job_id": 1},
+    ), mock.patch("tryselect.selectors.perf.generate_try_task_config") as gttc:
+        PerfParser.perf_push_to_try(
+            ["task"],
+            [],
+            [],
+            {"try_task_config": task_config},
+            False,
+            False,
+            [],
+            "BasePerfComparator",
+            [],
+            None,
+            False,
+            None,
+            new_only,
+        )
+
+    base_config, new_config = (
+        call.kwargs["params"]["try_task_config"] for call in gttc.call_args_list
+    )
+    assert new_config.get("worker-overrides") == (overrides or None)
+    assert base_config.get("worker-overrides") == expected_base_overrides
+    assert check_cache.call_count == expected_cache_calls
+    assert save_cache.call_count == expected_cache_calls
+
+
+def test_perf_push_to_try_uses_returned_revisions():
+    with mock.patch("tryselect.selectors.perf.get_repository_object"), mock.patch(
+        "tryselect.selectors.perf.PerfParser.get_revisions_to_run",
+        return_value=("base", "new"),
+    ), mock.patch(
+        "tryselect.selectors.perf.PerfParser.check_cached_revision", return_value=None
+    ), mock.patch(
+        "tryselect.selectors.perf.PerfParser.save_revision_treeherder"
+    ), mock.patch(
+        "tryselect.selectors.perf.push_to_try",
+        side_effect=[{"revision": "basesha"}, {"revision": "newsha"}],
+    ) as ptt, mock.patch(
+        "tryselect.selectors.perf.generate_try_task_config"
+    ), mock.patch.object(PerfParser, "push_info", PerfPushInfo(framework=1)):
+        PerfParser.perf_push_to_try(
+            ["task"],
+            [],
+            [],
+            {"try_task_config": {}},
+            False,
+            False,
+            [],
+            "BasePerfComparator",
+            [],
+            None,
+            True,
+            None,
+        )
+
+        assert ptt.call_count == 2
+        assert PerfParser.push_info.base_revision == "basesha"
+        assert PerfParser.push_info.new_revision == "newsha"
+        assert "Perf base revision=basesha" in ptt.call_args[0][1]
+
+
+@pytest.mark.parametrize(
+    "remote, push_to_vcs, expected_push_to_vcs, expected_repo, expected_try_run",
+    [
+        pytest.param(
+            "https://github.com/mozilla-firefox/firefox-dev",
+            False,
+            True,
+            "firefox-dev",
+            "https://treeherder.mozilla.org/jobs?repo=firefox-dev&revision=newsha",
+            id="firefox-dev",
+        ),
+        pytest.param(
+            "ssh://hg.mozilla.org/try",
+            False,
+            False,
+            "try",
+            "https://treeherder.mozilla.org/jobs?repo=try&landoInstance=lando&landoCommitID=2",
+            id="hg-lando",
+        ),
+        pytest.param(
+            "ssh://hg.mozilla.org/try",
+            True,
+            True,
+            "try",
+            "https://treeherder.mozilla.org/jobs?repo=try&revision=newsha",
+            id="hg-direct",
+        ),
+    ],
+)
+def test_run_resolves_try_remote(
+    remote, push_to_vcs, expected_push_to_vcs, expected_repo, expected_try_run
+):
+    def fake_run(**kwargs):
+        PerfParser.push_info.base_revision = "basesha"
+        PerfParser.push_info.new_revision = "newsha"
+        PerfParser.push_info.lando_instance = "lando"
+        PerfParser.push_info.base_lando_commit_id = 1
+        PerfParser.push_info.new_lando_commit_id = 2
+
+    push.vcs.get_remote_url.return_value = None
+    push._is_hg_try.cache_clear()
+    with mock.patch("tryselect.push.MACH_TRY_PUSH_TO_VCS", False), mock.patch(
+        "tryselect.selectors.perf.get_try_remote", return_value=remote
+    ), mock.patch(
+        "tryselect.selectors.perf.PerfParser.run", side_effect=fake_run
+    ) as perf_run, mock.patch(
+        "tryselect.selectors.perf.PerfParser.check_cached_revision"
+    ), mock.patch("tryselect.selectors.perf.print") as perf_print, mock.patch.object(
+        PerfParser, "push_info", PerfPushInfo(framework=1)
+    ):
+        run(push_to_vcs=push_to_vcs)
+
+        assert perf_run.call_args.kwargs["push_to_vcs"] == expected_push_to_vcs
+        assert PerfParser.push_info.repo == expected_repo
+    push._is_hg_try.cache_clear()
+
+    output = "".join(c.args[0] for c in perf_print.call_args_list)
+    if expected_push_to_vcs:
+        assert (
+            "https://perf.compare/compare-results?baseRev=basesha&newRev=newsha&"
+            f"baseRepo={expected_repo}&newRepo={expected_repo}&framework=1"
+        ) in output
+    assert f"Local revision's try run: {expected_try_run}\n" in output
+
+
+def test_run_rejects_unsupported_try_remote():
+    push.vcs.get_remote_url.return_value = None
+    push._is_hg_try.cache_clear()
+    with mock.patch("tryselect.push.MACH_TRY_PUSH_TO_VCS", False), mock.patch(
+        "tryselect.selectors.perf.get_try_remote",
+        return_value="https://github.com/someone/firefox",
+    ), mock.patch(
+        "tryselect.selectors.perf.PerfParser.run"
+    ) as perf_run, mock.patch.object(
+        PerfParser, "push_info", PerfPushInfo(framework=1)
+    ):
+        with pytest.raises(UnsupportedRepoException):
+            run()
+    push._is_hg_try.cache_clear()
+
+    perf_run.assert_not_called()
+
+
+def make_tasks(i):
+    return [f"task-{i}-a", f"task-{i}-b"]
+
+
+def make_categories(i, defaults=None):
+    return {
+        f"category {i} {name}": {
+            "tasks": [f"task-{i}-{name}"],
+            "try-config-defaults": defaults or {},
+        }
+        for name in ("a", "b")
+    }
+
+
+def test_get_perf_tasks_categories():
+    setup_perfparser()
+    categories = {
+        "Pageload linux": {
+            "queries": {"raptor": ["'tp6"]},
+            "tasks": [],
+            "try-config-defaults": {"rebuild": 4},
+        },
+        "Benchmarks linux": {"queries": {"raptor": ["'benchmark"]}, "tasks": []},
+    }
+    with mock.patch(
+        "tryselect.selectors.perf.run_fzf",
+        side_effect=[("", ["Pageload linux"]), ("'tp6", TASKS[:2])],
+    ):
+        tasks, selected_categories, _ = PerfParser.get_perf_tasks(
+            [], set(TASKS), categories
+        )
+
+    assert tasks == set(TASKS[:2])
+    assert selected_categories == {
+        "Pageload linux": {
+            "tasks": sorted(TASKS[:2]),
+            "try-config-defaults": {"rebuild": 4},
+        }
+    }
+
+
+def test_save_selection_history(selection_history_file):
+    for i in range(12):
+        PerfParser.save_selection(make_tasks(i), make_categories(i))
+    PerfParser.save_selection(make_tasks(5), make_categories(5))
+
+    history = json.loads(selection_history_file.read_text())
+    assert len(history) == perf_selector.MAX_SELECTION_HISTORY
+    assert history == [
+        {"date": mock.ANY, "tasks": make_tasks(i), "categories": make_categories(i)}
+        for i in [5, 11, 10, 9, 8, 7, 6, 4, 3, 2]
+    ]
+
+
+def test_list_selection_history():
+    with mock.patch("tryselect.selectors.perf.print") as perf_print:
+        run(list_again=True)
+        assert perf_print.call_args_list[0][0][0] == (
+            "No perf selections found in history."
+        )
+
+    PerfParser.save_selection(make_tasks(0), {})
+    PerfParser.save_selection(make_tasks(1), make_categories(1))
+    with mock.patch("tryselect.selectors.perf.print") as perf_print, mock.patch(
+        "tryselect.selectors.perf.PerfParser.perf_push_to_try"
+    ) as perf_push_to_try_mock:
+        run(list_again=True)
+        lines = [call[0][0] for call in perf_print.call_args_list]
+        assert lines[0].startswith("0. [")
+        assert lines[0].endswith("] (2 tasks) category 1 a, category 1 b")
+        assert lines[1:3] == ["    task-1-a", "    task-1-b"]
+        assert lines[3].startswith("1. [")
+        assert lines[3].endswith("] (2 tasks) ")
+        assert perf_push_to_try_mock.call_count == 0
+
+
+@pytest.mark.parametrize(
+    "options, categories, fzf_input, fzf_output, expected_tasks, expected_categories",
+    [
+        (
+            {"again": True},
+            make_categories(1),
+            None,
+            None,
+            ["task-1-a", "task-1-b"],
+            make_categories(1),
+        ),
+        ({"again_index": 1}, {}, None, None, ["task-0-a", "task-0-b"], {}),
+        (
+            {"edit_again": True},
+            make_categories(1),
+            ["category 1 a", "category 1 b"],
+            ["category 1 b"],
+            ["task-1-b"],
+            {"category 1 b": {"tasks": ["task-1-b"], "try-config-defaults": {}}},
+        ),
+        (
+            {"edit_again": True},
+            {},
+            ["task-1-a", "task-1-b"],
+            ["task-1-b"],
+            ["task-1-b"],
+            {},
+        ),
+    ],
+)
+def test_again(
+    selection_history_file,
+    options,
+    categories,
+    fzf_input,
+    fzf_output,
+    expected_tasks,
+    expected_categories,
+):
+    PerfParser.save_selection(make_tasks(0), {})
+    PerfParser.save_selection(make_tasks(1), categories)
+    history = selection_history_file.read_text()
+
+    try_config_params = {"try_task_config": {"rebuild": 5}}
+    with mock.patch(
+        "tryselect.selectors.perf.PerfParser.perf_push_to_try"
+    ) as perf_push_to_try_mock, mock.patch(
+        "tryselect.selectors.perf.setup_tasks_for_fzf"
+    ) as setup_tasks_mock, mock.patch(
+        "tryselect.selectors.perf.fzf_bootstrap", return_value="fzf"
+    ) as fzf_bootstrap_mock, mock.patch(
+        "tryselect.selectors.perf.run_fzf", return_value=["", fzf_output]
+    ) as fzf:
+        PerfParser.run(
+            try_config_params=try_config_params,
+            single_run=True,
+            extra_args=["verbose"],
+            **options,
+        )
+
+        assert setup_tasks_mock.call_count == 0
+        assert fzf_bootstrap_mock.call_count == int(bool(fzf_input))
+        assert fzf.call_count == int(bool(fzf_input))
+        if fzf_input:
+            assert fzf.call_args[0][1] == fzf_input
+
+        assert perf_push_to_try_mock.call_count == 1
+        args = perf_push_to_try_mock.call_args[0]
+        assert args[0] == expected_tasks
+        assert args[1] == expected_categories
+        assert args[3] == try_config_params
+        assert args[5] is True
+        assert args[6] == ["verbose"]
+
+    assert selection_history_file.read_text() == history
+
+
+@pytest.mark.parametrize(
+    "options, try_config_params, expected_rebuild",
+    [
+        ({"again": True}, None, 4),
+        ({"edit_again": True}, None, 4),
+        ({"again": True}, {"try_task_config": {"rebuild": 2}}, 2),
+    ],
+)
+def test_again_category_defaults(options, try_config_params, expected_rebuild):
+    PerfParser.save_selection(make_tasks(1), make_categories(1, {"rebuild": 4}))
+
+    with mock.patch(
+        "tryselect.selectors.perf.PerfParser.perf_push_to_try"
+    ) as perf_push_to_try_mock, mock.patch(
+        "tryselect.selectors.perf.fzf_bootstrap", return_value="fzf"
+    ), mock.patch(
+        "tryselect.selectors.perf.run_fzf", return_value=["", ["category 1 a"]]
+    ):
+        PerfParser.run(try_config_params=try_config_params, **options)
+
+        assert perf_push_to_try_mock.call_args[0][3] == {
+            "try_task_config": {"rebuild": expected_rebuild}
+        }
+
+
+@pytest.mark.parametrize("index", [2, -1])
+def test_again_invalid_index(index):
+    PerfParser.save_selection(make_tasks(0), {})
+    with mock.patch(
+        "tryselect.selectors.perf.PerfParser.perf_push_to_try"
+    ) as perf_push_to_try_mock, mock.patch(
+        "tryselect.selectors.perf.print"
+    ) as perf_print:
+        PerfParser.run(again_index=index)
+        assert perf_push_to_try_mock.call_count == 0
+        assert perf_print.call_args[0][0].startswith(f"Invalid --index {index}")
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_selection_saved_on_push(selection_history_file, tmp_path, dry_run):
+    setup_perfparser()
+    with mock.patch(
+        "tryselect.selectors.perf.PerfParser.perf_push_to_try"
+    ) as perf_push_to_try_mock, mock.patch(
+        "tryselect.selectors.perf.setup_tasks_for_fzf",
+        return_value=(TASKS, str(tmp_path)),
+    ), mock.patch(
+        "tryselect.selectors.perf.fzf_bootstrap", return_value="fzf"
+    ), mock.patch(
+        "tryselect.selectors.perf.PerfParser.get_perf_tasks",
+        return_value=(set(TASKS[:2]), make_categories(1, {"rebuild": 4}), ["'query"]),
+    ), mock.patch("tryselect.selectors.perf.PerfParser.build_category_description"):
+        PerfParser.run(
+            dry_run=dry_run,
+            try_config_params={"try_task_config": {"env": {"FOO": "1"}}},
+            extra_args=["verbose"],
+        )
+        assert perf_push_to_try_mock.call_count == 1
+
+    if dry_run:
+        assert not selection_history_file.exists()
+        return
+
+    history = json.loads(selection_history_file.read_text())
+    assert len(history) == 1
+    assert history[0]["tasks"] == sorted(TASKS[:2])
+    assert history[0]["categories"] == make_categories(1, {"rebuild": 4})
 
 
 if __name__ == "__main__":

@@ -146,7 +146,6 @@ set_config("MOZ_OPTIMIZE", moz_optimize)
 @depends(
     target, moz_optimize, configured_moz_optimize_flags, forced_pgo_optimization_level
 )
-@imports(_from="mozshellutil", _import="split")
 def moz_optimize_flags(
     target, moz_optimize, configured_moz_optimize_flags, forced_pgo_optimization_level
 ):
@@ -1544,7 +1543,6 @@ def compiler(
         compiler_cache_environment,
     )
     @checking("whether %s can be used" % what, lambda x: bool(x))
-    @imports(_from="mozshellutil", _import="quote")
     @imports("os")
     def valid_compiler(
         configure_cache,
@@ -1961,7 +1959,6 @@ def select_linker_tmpl(host_or_target):
     @deps
     @checking(f"for {host_or_target_str} linker", lambda x: x.KIND)
     @imports("os")
-    @imports("shutil")
     def select_linker(
         linker, c_compiler, developer_options, toolchain_flags, target, stdcxx_compat
     ):
@@ -2158,13 +2155,18 @@ def linker_ldflags_tmpl(host_or_target):
                     android_sysroot, target.toolchain, android_version
                 ),
             ]
-        if (
-            developer_options
-            and linker
-            and linker.KIND == "lld"
-            and target.kernel != "WINNT"
-        ):
-            flags.append("-Wl,-O0")
+        if linker and linker.KIND == "lld" and target.kernel != "WINNT":
+            # Unlocks lld's branch-to-branch optimization, which only seem profitable on Linux.
+            if (
+                not developer_options
+                and target.kernel == "Linux"
+                and target.os == "GNU"
+            ):
+                level = 2
+            else:
+                level = 0
+            flags.append(f"-Wl,-O{level}")
+
         return flags
 
     return linker_ldflags
@@ -2226,6 +2228,12 @@ using_libcxx_19_or_newer = try_compile(
 )
 
 
+@depends(target, using_libcxx)
+def check_mingw_libcxx(target, using_libcxx):
+    if target.os == "WINNT" and target.abi == "mingw" and not using_libcxx:
+        die("Firefox requires libc++ to build with a mingw-clang toolchain.")
+
+
 @depends(
     have_64_bit,
     try_compile(
@@ -2240,13 +2248,10 @@ def check_have_64_bit(have_64_bit, compiler_have_64_bit):
         )
 
 
-@depends(cxx_compiler, target)
-def needs_libstdcxx_newness_check(cxx_compiler, target):
-    # We only have to care about this on Linux and MinGW.
-    if cxx_compiler.type == "clang-cl":
-        return
-
-    if target.kernel not in ("Linux", "WINNT"):
+@depends(target)
+def needs_libstdcxx_newness_check(target):
+    # We only have to care about this on Linux.
+    if target.kernel != "Linux":
         return
 
     if target.os == "Android":
@@ -2622,14 +2627,6 @@ set_define("TARGET_XPCOM_ABI", depends(target_xpcom_abi)(lambda v: f'"{v}"'))
 # ASAN
 # ==============================================================
 
-option("--enable-address-sanitizer", help="Enable Address Sanitizer")
-
-
-@depends(when="--enable-address-sanitizer")
-def asan():
-    return True
-
-
 with only_when(asan):
     option(
         env="MOZ_CLANG_RT_ASAN_LIB_PATH",
@@ -2714,9 +2711,6 @@ def asan_flags(c_compiler, target, compilation_flags, linker_flags, build_env):
         linker_flags.ldflags.extend([asan_flag, "-rdynamic"])
 
 
-set_define("MOZ_ASAN", True, when=asan)
-set_config("MOZ_ASAN", True, when=asan)
-
 # MSAN
 # ==============================================================
 
@@ -2742,13 +2736,6 @@ set_define("MOZ_MSAN", True, when=msan)
 # TSAN
 # ==============================================================
 
-option("--enable-thread-sanitizer", help="Enable Thread Sanitizer")
-
-
-@depends(when="--enable-thread-sanitizer")
-def tsan():
-    return True
-
 
 @depends(c_compiler, compilation_flags, linker_flags, when=tsan)
 def tsan_flags(c_compiler, compilation_flags, linker_flags):
@@ -2759,15 +2746,8 @@ def tsan_flags(c_compiler, compilation_flags, linker_flags):
         linker_flags.ldflags.extend(["-fsanitize=thread", "-rdynamic"])
 
 
-set_define("MOZ_TSAN", True, when=tsan)
-set_config("MOZ_TSAN", True, when=tsan)
-
 # UBSAN
 # ==============================================================
-
-option(
-    "--enable-undefined-sanitizer", nargs="*", help="Enable UndefinedBehavior Sanitizer"
-)
 
 
 @depends("--enable-undefined-sanitizer", moz_optimize)
@@ -3009,18 +2989,29 @@ def security_hardening_cflags(
             flags.append("-fstack-protector-strong")
             ldflags.append("-fstack-protector-strong")
 
+            # fstack-clash-protection -----------------------------
+            # Probe each page of a large stack allocation so it can't jump over
+            # the guard page.  clang doesn't support it on Windows/macOS/iOS/
+            # OpenBSD.  The table gives, per target CPU, the minimum clang and
+            # gcc version supporting the flag: the common CPUs are covered by the
+            # minimum compilers we accept (clang 19, gcc 11.1), while riscv64 and
+            # loongarch64 gained support later.
+            clash_protection_min_version = {
+                "x86": {"clang": "19", "gcc": "11.1"},
+                "x86_64": {"clang": "19", "gcc": "11.1"},
+                "ppc64": {"clang": "19", "gcc": "11.1"},
+                "s390x": {"clang": "19", "gcc": "11.1"},
+                "aarch64": {"clang": "19", "gcc": "11.1"},
+                "riscv64": {"clang": "22.1.8", "gcc": "14"},
+                "loongarch64": {"clang": "23.1.0", "gcc": "14"},
+            }
+            min_version = clash_protection_min_version.get(target.cpu, {}).get(
+                c_compiler.type
+            )
             if (
-                c_compiler.type == "clang"
-                and target.os not in ("WINNT", "OSX", "OpenBSD", "iOS")
-                and (
-                    (
-                        c_compiler.version >= "11.0.1"
-                        and target.cpu in ("x86", "x86_64", "ppc64", "s390x")
-                    )
-                    or (c_compiler.version >= "18.1.0" and target.cpu == "aarch64")
-                    or (c_compiler.version >= "22.1.8" and target.cpu == "riscv64")
-                    or (c_compiler.version >= "23.1.0" and target.cpu == "loongarch64")
-                )
+                target.os not in ("WINNT", "OSX", "OpenBSD", "iOS")
+                and min_version
+                and c_compiler.version >= min_version
             ):
                 flags.append("-fstack-clash-protection")
                 ldflags.append("-fstack-clash-protection")
@@ -3244,7 +3235,6 @@ set_define("MOZ_CODE_COVERAGE", code_coverage)
 
 @depends(target, c_compiler, build_environment, moz_automation, when=code_coverage)
 @imports("os")
-@imports("re")
 @imports(_from="__builtin__", _import="open")
 def coverage_cflags(target, c_compiler, build_env, moz_automation):
     cflags = ["--coverage"]
@@ -3530,8 +3520,17 @@ def defines_cpp_flags(c_compiler, build_environment, build_project):
     return ["-DMOZILLA_CLIENT", flag, f"{build_environment.topobjdir}/{config_h}"]
 
 
-set_config("OS_COMPILE_CFLAGS", defines_cpp_flags)
-set_config("OS_COMPILE_CXXFLAGS", defines_cpp_flags)
+@depends(defines_cpp_flags, c_compiler)
+def os_compile_flags(defines_cpp_flags, c_compiler):
+    flags = list(defines_cpp_flags)
+    # Disable new optimization that causes performance regressions.
+    if c_compiler.type in ("clang", "clang-cl") and c_compiler.version >= "23.1.0":
+        flags.append("-mllvm=-slp-copyable-elements=false")
+    return flags
+
+
+set_config("OS_COMPILE_CFLAGS", os_compile_flags)
+set_config("OS_COMPILE_CXXFLAGS", os_compile_flags)
 
 
 # Support various fuzzing options
@@ -3748,9 +3747,7 @@ set_config("AR_FLAGS", target_ar_config.flags)
 @depends(c_compiler, extra_toolchain_flags, target_ar, target_ar_config)
 @checking("whether ar supports response files")
 @imports("os")
-@imports(_from="__builtin__", _import="FileNotFoundError")
 @imports(_from="__builtin__", _import="open")
-@imports(_from="mozbuild.configure.util", _import="LineIO")
 def ar_supports_response_files(c_compiler, extra_toolchain_flags, ar, ar_config):
     lib_path = list_path = None
     with create_temporary_file(suffix=".o") as obj_path:

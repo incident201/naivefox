@@ -39,6 +39,8 @@ support-files = [
 
 ["test_exempt_domain_file_type_pairs_from_file_type_download_warnings.js"]
 
+["test_extension_install_lists.js"]
+
 ["test_extensions.js"]
 
 ["test_extensions_uninstall.js"]
@@ -56,6 +58,8 @@ support-files = [
 ["test_extensionsettings_update_url.js"]
 
 ["test_import_enterprise_roots.js"]
+
+["test_local_file_links.js"]
 
 ["test_local_network_access.js"]
 
@@ -99,6 +103,7 @@ support-files = ["config_popups_cookies_addons.json"]
 ["test_security_devices.js"]
 
 ["test_simple_pref_policies.js"]
+prefs = ["network.trr.confirmationNS=skip"]
 
 ["test_sitepolicies.js"]
 

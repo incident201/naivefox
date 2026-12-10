@@ -28,15 +28,7 @@
 #include "js/Utility.h"
 #include "js/Vector.h"
 
-// The backing store for the nursery is composed of chunks. The nursery can
-// obtain these chunks from the GCRuntime pooled allocator, or it can allocate
-// its own contiguous multi-chunk arena and acquire and release chunks from the
-// OS on its own. It's better to use the latter strategy, as it speeds up
-// Nursery::isInside checks. However, on 32-bit systems with limited virtual
-// address space, we still use the pooled chunk allocator.
-#ifdef JS_64BIT
-#  define JS_CONTIGUOUS_NURSERY 1
-#endif
+#define JS_CONTIGUOUS_NURSERY 1
 
 #define FOR_EACH_NURSERY_PROFILE_TIME(_)      \
   /* Key                       Header text */ \
@@ -136,8 +128,10 @@ class Nursery {
   explicit Nursery(gc::GCRuntime* gc);
   ~Nursery();
 
-  [[nodiscard]] bool init(AutoLockGCBgAlloc& lock);
+  // Initialize the nursery but leave it disabled.
+  [[nodiscard]] bool init();
 
+  // Enable/disable the nursery. If enable() fails the nursery is left disabled.
   void enable();
   void disable();
   bool isEnabled() const { return capacity() != 0; }
@@ -308,6 +302,8 @@ class Nursery {
   size_t totalCapacity() const;
   size_t totalCommitted() const;
 
+  void maybeEnterZealMode();
+
 #ifdef JS_GC_ZEAL
   void enterZealMode();
   void leaveZealMode();
@@ -391,8 +387,6 @@ class Nursery {
   // Round a size in bytes to the nearest valid nursery size.
   static size_t roundSize(size_t size);
 
-  static constexpr size_t MaxNurseryBytesParam = 128 * 1024 * 1024;
-
   inline void addMallocedBufferBytes(size_t nbytes);
   inline void removeMallocedBufferBytes(size_t nbytes);
 
@@ -462,8 +456,13 @@ class Nursery {
 
 #ifdef JS_CONTIGUOUS_NURSERY
   bool reserveContiguousNursery();
+  size_t reservedBytesRequired() const;
+  void reallocateReservedRegion();
+  bool maximumNurserySizeIncreased() const;
 #endif
+  bool initFirstChunk();
   bool initFirstChunk(AutoLockGCBgAlloc& lock);
+  void freeNurserySpace();
   void setCapacity(size_t newCapacity);
 
   void setCurrentEnd();
@@ -846,7 +845,17 @@ class Nursery {
 
   // Whether the previous collection tenured everything. This may be false if
   // semispace is in use.
-  bool tenuredEverything;
+  bool tenuredEverything = true;
+
+#ifdef JS_CONTIGUOUS_NURSERY
+  // When there are many active workers (and thus nurseries), we reduce the size
+  // of our virtual memory requests to avoid address space limitations, whether
+  // imposed by the architecture (32-bit) or the user (ulimit -v and similar).
+  // We snapshot the "load" in terms of active nursery count when the nursery is
+  // created, and use it as input to a formula inside reservedBytesRequired() to
+  // logarithmically scale down the virtual memory reservation size.
+  size_t activeNurseriesAtConstructionTime_;
+#endif
 
   friend class gc::GCRuntime;
   friend class gc::TenuringTracer;

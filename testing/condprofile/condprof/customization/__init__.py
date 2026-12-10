@@ -4,32 +4,33 @@
 
 import json
 import os
+from pathlib import Path
 
-HERE = os.path.dirname(__file__)
+HERE = Path(__file__).parent
 
 
 def get_customizations():
     for f in os.listdir(HERE):
         if not f.endswith("json"):
             continue
-        yield os.path.join(HERE, f)
+        yield str(HERE / f)
 
 
 def find_customization(path_or_name):
     if not path_or_name.endswith(".json"):
         path_or_name += ".json"
-    if not os.path.exists(path_or_name):
+    if not Path(path_or_name).exists():
         # trying relative
-        rpath = os.path.join(HERE, path_or_name)
-        if not os.path.exists(rpath):
+        rpath = HERE / path_or_name
+        if not rpath.exists():
             return None
-        path_or_name = rpath
+        path_or_name = str(rpath)
     return path_or_name
 
 
 def get_customization(path_or_name):
     path = find_customization(path_or_name)
     if path is None:
-        raise OSError("Can't find the customization file %r" % path_or_name)
+        raise OSError(f"Can't find the customization file {path_or_name!r}")
     with open(path) as f:
         return json.loads(f.read())

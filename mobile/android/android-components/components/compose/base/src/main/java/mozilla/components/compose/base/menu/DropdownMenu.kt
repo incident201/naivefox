@@ -24,7 +24,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu as MaterialDropdownMenu
 import androidx.compose.material3.DropdownMenuItem as MaterialDropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuBoxScope
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,7 +47,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import mozilla.components.compose.base.Dropdown
@@ -57,6 +58,8 @@ import mozilla.components.compose.base.modifier.thenConditional
 import mozilla.components.compose.base.text.Text
 import mozilla.components.compose.base.text.value
 import mozilla.components.compose.base.theme.AcornTheme
+import mozilla.components.compose.base.theme.PreviewThemeProvider
+import mozilla.components.compose.base.theme.Theme
 import mozilla.components.ui.icons.R as iconsR
 
 private val MenuItemHeight = 48.dp
@@ -140,7 +143,6 @@ fun DropdownMenu(
  * @param onDismissRequest Invoked when the user requests to dismiss the menu, such as by tapping outside the menu's
  *   bounds.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExposedDropdownMenuBoxScope.AnchoredDropdownMenu(
     menuItems: List<MenuItem>,
@@ -458,11 +460,11 @@ private val menuPreviewParameters by lazy {
     )
 }
 
-@PreviewLightDark
+@Preview
 @Composable
 @Suppress("LongMethod")
-private fun DropdownMenuPreview() {
-    AcornTheme {
+private fun DropdownMenuPreview(@PreviewParameter(PreviewThemeProvider::class) theme: Theme) {
+    AcornTheme(theme) {
         Column(
             modifier =
                 Modifier.verticalScroll(rememberScrollState())

@@ -12,6 +12,7 @@ import mozilla.components.ExperimentalAndroidComponentsApi
 import mozilla.components.concept.engine.ipprotection.CurrentAuthProvider
 import mozilla.components.concept.engine.ipprotection.IPProtectionHandler
 import mozilla.components.concept.engine.ipprotection.ServiceState
+import mozilla.components.concept.sync.FxAEntryPoint
 import mozilla.components.lib.state.State
 
 /**
@@ -22,6 +23,7 @@ import mozilla.components.lib.state.State
  * @property serviceStatus The state of the IPProtection service.
  * @property currentAuthProvider The auth provider the IPProtection service uses.
  * @property usageQuota The usage quota in the current cycle, or null if unavailable.
+ * @property usageQuotaResetPromptPending Whether the usage quota reset prompt is pending.
  * @property accountState The state of the authenticator being used.
  * @property lastError The last error received from the IPProtection service.
  * @property proxyActivation Tracks recent activation or deactivation state changes. See [ProxyActivation].
@@ -36,6 +38,7 @@ data class IPProtectionState(
     val serviceStatus: ServiceState = ServiceState.Uninitialized,
     val currentAuthProvider: CurrentAuthProvider = CurrentAuthProvider.Unknown,
     val usageQuota: UsageQuota? = null,
+    val usageQuotaResetPromptPending: Boolean = false,
     val accountState: AccountState = AccountState(),
     val lastError: String? = null,
     val proxyActivation: ProxyActivation = ProxyActivation.Idle,
@@ -51,8 +54,12 @@ val IPProtectionState.isEligible
  * The combined state of an FxA account pertinent to IP Protection.
  *
  * @property status The state of the authenticator being used.
+ * @property authEntrypoint The entry point for a pending authentication request.
  */
-data class AccountState(val status: AccountStatus = AccountStatus.Uninitialized)
+data class AccountState(
+    val status: AccountStatus = AccountStatus.Uninitialized,
+    val authEntrypoint: FxAEntryPoint? = null,
+)
 
 /**
  * Holds the location related data.

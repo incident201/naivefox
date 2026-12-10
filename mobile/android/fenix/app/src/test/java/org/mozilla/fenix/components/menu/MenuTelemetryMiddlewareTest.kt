@@ -19,6 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mozilla.fenix.GleanMetrics.AppMenu
+import org.mozilla.fenix.GleanMetrics.CustomizeMenu
 import org.mozilla.fenix.GleanMetrics.Events
 import org.mozilla.fenix.GleanMetrics.HomeMenu
 import org.mozilla.fenix.GleanMetrics.ReaderMode
@@ -389,6 +390,111 @@ class MenuTelemetryMiddlewareTest {
         store.dispatch(MenuAction.DefaultBrowserMenuBannerDismissed)
 
         assertTelemetryRecorded(Events.browserMenuAction, item = "dismiss_menu_banner")
+    }
+
+    @Test
+    fun `GIVEN the browser menu WHEN customize menu banner shown action is dispatched THEN record the banner shown telemetry`() {
+        val store = createStore(accessPoint = MenuAccessPoint.Browser)
+        assertNull(CustomizeMenu.bannerShown.testGetValue())
+
+        store.dispatch(MenuAction.CustomizeMenuBannerShown)
+
+        val snapshot = CustomizeMenu.bannerShown.testGetValue()!!
+        assertEquals(1, snapshot.size)
+        assertEquals("browser_menu", snapshot.single().extra?.getValue("source"))
+    }
+
+    @Test
+    fun `GIVEN the home menu WHEN customize menu banner shown action is dispatched THEN record the banner shown telemetry`() {
+        val store = createStore(accessPoint = MenuAccessPoint.Home)
+        assertNull(CustomizeMenu.bannerShown.testGetValue())
+
+        store.dispatch(MenuAction.CustomizeMenuBannerShown)
+
+        val snapshot = CustomizeMenu.bannerShown.testGetValue()!!
+        assertEquals(1, snapshot.size)
+        assertEquals("home_menu", snapshot.single().extra?.getValue("source"))
+    }
+
+    @Test
+    fun `GIVEN the browser menu WHEN customize menu banner action is dispatched THEN record the customize menu launched telemetry`() {
+        val store = createStore(accessPoint = MenuAccessPoint.Browser)
+        assertNull(CustomizeMenu.launched.testGetValue())
+
+        store.dispatch(MenuAction.CustomizeMenuBannerClicked)
+
+        val snapshot = CustomizeMenu.launched.testGetValue()!!
+        assertEquals(1, snapshot.size)
+        assertEquals("browser_menu_banner", snapshot.single().extra?.getValue("source"))
+    }
+
+    @Test
+    fun `GIVEN the browser menu WHEN customize menu is clicked in the long press popup THEN record the customize menu launched telemetry`() {
+        val store = createStore(accessPoint = MenuAccessPoint.Browser)
+
+        store.dispatch(MenuAction.CustomizeMenuPopupClicked)
+
+        val snapshot = CustomizeMenu.launched.testGetValue()!!
+        assertEquals(1, snapshot.size)
+        assertEquals("browser_menu", snapshot.single().extra?.getValue("source"))
+    }
+
+    @Test
+    fun `GIVEN the home menu WHEN customize menu is clicked in the long press popup THEN record the customize menu launched telemetry`() {
+        val store = createStore(accessPoint = MenuAccessPoint.Home)
+
+        store.dispatch(MenuAction.CustomizeMenuPopupClicked)
+
+        val snapshot = CustomizeMenu.launched.testGetValue()!!
+        assertEquals(1, snapshot.size)
+        assertEquals("home_menu", snapshot.single().extra?.getValue("source"))
+    }
+
+    @Test
+    fun `GIVEN a custom tab menu WHEN customize menu is clicked in the long press popup THEN record the customize menu launched telemetry without a source`() {
+        val store = createStore(accessPoint = MenuAccessPoint.External)
+
+        store.dispatch(MenuAction.CustomizeMenuPopupClicked)
+
+        val snapshot = CustomizeMenu.launched.testGetValue()!!
+        assertEquals(1, snapshot.size)
+        assertNull(snapshot.single().extra?.get("source"))
+    }
+
+    @Test
+    fun `GIVEN the home menu WHEN customize menu banner action is dispatched THEN record the customize menu launched telemetry`() {
+        val store = createStore(accessPoint = MenuAccessPoint.Home)
+        assertNull(CustomizeMenu.launched.testGetValue())
+
+        store.dispatch(MenuAction.CustomizeMenuBannerClicked)
+
+        val snapshot = CustomizeMenu.launched.testGetValue()!!
+        assertEquals(1, snapshot.size)
+        assertEquals("home_menu_banner", snapshot.single().extra?.getValue("source"))
+    }
+
+    @Test
+    fun `GIVEN the browser menu WHEN customize menu banner dismissed action is dispatched THEN record the banner dismissed telemetry`() {
+        val store = createStore(accessPoint = MenuAccessPoint.Browser)
+        assertNull(CustomizeMenu.bannerDismissed.testGetValue())
+
+        store.dispatch(MenuAction.CustomizeMenuBannerDismissed)
+
+        val snapshot = CustomizeMenu.bannerDismissed.testGetValue()!!
+        assertEquals(1, snapshot.size)
+        assertEquals("browser_menu", snapshot.single().extra?.getValue("source"))
+    }
+
+    @Test
+    fun `GIVEN the home menu WHEN customize menu banner dismissed action is dispatched THEN record the banner dismissed telemetry`() {
+        val store = createStore(accessPoint = MenuAccessPoint.Home)
+        assertNull(CustomizeMenu.bannerDismissed.testGetValue())
+
+        store.dispatch(MenuAction.CustomizeMenuBannerDismissed)
+
+        val snapshot = CustomizeMenu.bannerDismissed.testGetValue()!!
+        assertEquals(1, snapshot.size)
+        assertEquals("home_menu", snapshot.single().extra?.getValue("source"))
     }
 
     @Test

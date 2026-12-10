@@ -425,6 +425,13 @@ export var Policies = {
           locked
         );
       }
+      if ("DisabledSchemes" in param) {
+        lazy.PoliciesUtils.setDefaultPref(
+          "network.http.auth.disabled-schemes",
+          param.DisabledSchemes.join(","),
+          locked
+        );
+      }
     },
   },
 
@@ -748,6 +755,21 @@ export var Policies = {
   CNSA2KeyAgreementEnabled: {
     onBeforeAddons(manager, param) {
       lazy.PoliciesUtils.setAndLockPref("security.tls.enable_mlkem1024", param);
+    },
+  },
+
+  CompressionDictionaryTransportEnabled: {
+    onBeforeAddons(manager, param) {
+      lazy.PoliciesUtils.setAndLockPref(
+        "network.http.dictionaries.enable",
+        param
+      );
+      if (param) {
+        lazy.PoliciesUtils.setAndLockPref(
+          "network.http.dictionaries.require_built_in_root",
+          false
+        );
+      }
     },
   },
 
@@ -1092,6 +1114,8 @@ export var Policies = {
         "browser.download.dir",
         lazy.replacePathVariables(param)
       );
+      // Don't lock folderList; that disables the download folder UI.
+      lazy.PoliciesUtils.setDefaultPref("browser.download.folderList", 2);
     },
   },
 
@@ -1750,6 +1774,16 @@ export var Policies = {
     // This policy is handled directly in EnterprisePoliciesParent.sys.mjs
     // and requires no validation (It's done by the schema).
   },
+
+  // ExtensionInstallAllowlist, ExtensionInstallBlocklist and
+  // ExtensionInstallForcelist are merged into ExtensionSettings by
+  // EnterprisePoliciesParent.sys.mjs, so they have no implementation of their
+  // own. They're listed here so they aren't reported as deprecated.
+  ExtensionInstallAllowlist: {},
+
+  ExtensionInstallBlocklist: {},
+
+  ExtensionInstallForcelist: {},
 
   Extensions: {
     onBeforeUIStartup(manager, param) {
@@ -2768,6 +2802,15 @@ export var Policies = {
         );
         lazy.setDefaultPermission("screen", param.ScreenShare);
       }
+
+      if ("Clipboard" in param) {
+        lazy.addAllowDenyPermissions(
+          "clipboard-read",
+          param.Clipboard.Allow,
+          param.Clipboard.Block
+        );
+        lazy.setDefaultPermission("clipboard-read", param.Clipboard);
+      }
     },
   },
 
@@ -3414,6 +3457,14 @@ export var Policies = {
         // Remove can happen after those are added - no engines are allowed
         // to replace the application provided engines, even if they have been
         // removed.
+        // RemoveAll itself is applied by the search service as engines are
+        // loaded; only the misconfiguration needs reporting here.
+        if (param.RemoveAll && !param.Add?.length) {
+          lazy.reportFailure(
+            "SearchEngines",
+            "RemoveAll requires at least one engine in Add - ignoring it"
+          );
+        }
         if (param.Remove) {
           // Only rerun if the list of engine names has changed.
           await lazy.runOncePerModification(
@@ -3721,7 +3772,7 @@ export var Policies = {
         let matchPatterns;
 
         if (!matches.length || matches.includes("*")) {
-          matchPatterns = [new MatchPattern("<all_urls>")];
+          matchPatterns = [new MatchPattern("*://*/*")];
         } else {
           matchPatterns = matches.map(this.intoMatchPattern);
 
@@ -3904,7 +3955,7 @@ export var Policies = {
 
         const preferredLanguage = topWebPreferredLanguage.length
           ? topWebPreferredLanguage
-          : Services.locale.appLocaleAsBCP47;
+          : Services.locale.appLocale;
 
         lazy.PoliciesUtils.setDefaultPref(
           "browser.translations.mostRecentTargetLanguages",

@@ -24,8 +24,8 @@ autofill-delete-payment-method-os-prompt-windows = { -brand-short-name } is tryi
 autofill-delete-payment-method-os-prompt-other = { -brand-short-name } is trying to delete stored payment method information.
 
 # The button leads users to Form Autofill browser preferences.
-credit-card-doorhanger-options-button =
-    .title = Form autofill options
+credit-card-doorhanger-options-button-2 =
+    .tooltiptext = Form autofill options
 
 ## The credit card capture doorhanger
 
@@ -45,9 +45,6 @@ credit-card-save-payment-method-doorhanger-header = Save this payment method?
 # changed security code.
 # “Checkout” refers to the payment stage on websites.
 credit-card-save-payment-method-doorhanger-description = { -brand-short-name } encrypts and autofills your payment details for faster checkout.
-credit-card-capture-dismiss-button =
-    .label = Dismiss
-    .accessKey = D
 
 # The toggle turns saving security codes on and off. The label stays the same
 # in both states.
@@ -121,19 +118,21 @@ credit-card-security-code-name-other = Security code
 ## masked card number. Each message is used for a different combination of the
 ## available details.
 ## Variables:
-##   $name (String): The cardholder name
+##   $name (String): The cardholder name. Keep the <span data-l10n-name="name">
+##     around it, so a long name can be cut off with an ellipsis. The details
+##     can be reordered.
 ##   $month (String): Two-digit month the card expires
 ##   $year (String): Two-digit year the card expires
 ##   $securityCode (String): The name of the card's security code, from one of
 ##     the credit-card-security-code-name-* strings (for example "CVV")
 
-credit-card-doorhanger-card-details-name = { $name }
+credit-card-doorhanger-card-details-name-2 = <span data-l10n-name="name">{ $name }</span>
 credit-card-doorhanger-card-details-expiration = { $month }/{ $year }
 credit-card-doorhanger-card-details-security-code = { $securityCode }
-credit-card-doorhanger-card-details-name-expiration = { $name } | { $month }/{ $year }
-credit-card-doorhanger-card-details-name-security-code = { $name } | { $securityCode }
+credit-card-doorhanger-card-details-name-expiration-2 = <span data-l10n-name="name">{ $name }</span> | { $month }/{ $year }
+credit-card-doorhanger-card-details-name-security-code-2 = <span data-l10n-name="name">{ $name }</span> | { $securityCode }
 credit-card-doorhanger-card-details-expiration-security-code = { $month }/{ $year } | { $securityCode }
-credit-card-doorhanger-card-details-name-expiration-security-code = { $name } | { $month }/{ $year } | { $securityCode }
+credit-card-doorhanger-card-details-name-expiration-security-code-2 = <span data-l10n-name="name">{ $name }</span> | { $month }/{ $year } | { $securityCode }
 
 ## These are brand names and should only be translated when a locale-specific name for that brand is in common use
 
@@ -146,13 +145,6 @@ autofill-card-network-mastercard = MasterCard
 autofill-card-network-mir = MIR
 autofill-card-network-unionpay = Union Pay
 autofill-card-network-visa = Visa
-
-# Used in autofill drop down suggestion to indicate what other categories Form Autofill will attempt to fill.
-autofill-category-address = address
-autofill-category-name = name
-autofill-category-organization = organization
-autofill-category-tel = phone
-autofill-category-email = email
 
 # This string is used in drop down suggestion when users try to autofill credit
 # card on an insecure website (without https).

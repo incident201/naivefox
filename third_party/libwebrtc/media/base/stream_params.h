@@ -49,10 +49,12 @@
 #include <stddef.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/attributes.h"
 #include "absl/strings/string_view.h"
 #include "media/base/rid_description.h"
 #include "rtc_base/unique_id_generator.h"
@@ -182,7 +184,10 @@ struct StreamParams {
                    std::vector<uint32_t>* fid_ssrcs) const;
 
   // Stream ids serialized to SDP.
-  std::vector<std::string> stream_ids() const;
+  const std::vector<std::string>& stream_ids() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return stream_ids_;
+  }
   void set_stream_ids(const std::vector<std::string>& stream_ids);
 
   // Returns the first stream id or "" if none exist. This method exists only
@@ -231,18 +236,16 @@ struct StreamParams {
 struct StreamSelector {
   explicit StreamSelector(uint32_t ssrc) : ssrc(ssrc) {}
 
-  explicit StreamSelector(absl::string_view streamid)
-      : ssrc(0), streamid(streamid) {}
+  explicit StreamSelector(absl::string_view streamid) : streamid(streamid) {}
 
   bool Matches(const StreamParams& stream) const {
-    if (ssrc == 0) {
-      return stream.id == streamid;
-    } else {
-      return stream.has_ssrc(ssrc);
+    if (ssrc.has_value()) {
+      return stream.has_ssrc(*ssrc);
     }
+    return stream.id == streamid;
   }
 
-  uint32_t ssrc;
+  std::optional<uint32_t> ssrc;
   std::string streamid;
 };
 

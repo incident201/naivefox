@@ -10,6 +10,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   ContextualIdentityService:
     "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
+  PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
 });
 
 ChromeUtils.defineLazyGetter(lazy, "idnService", function () {
@@ -19,6 +20,10 @@ ChromeUtils.defineLazyGetter(lazy, "idnService", function () {
 Preferences.addAll([
   {
     id: "browser.link.force_default_user_context_id_for_external_opens",
+    type: "bool",
+  },
+  {
+    id: "privacy.userContext.newTabContainerOnLeftClick.enabled",
     type: "bool",
   },
 ]);
@@ -86,42 +91,71 @@ function openContainerDialog(userContextId) {
   );
 }
 
-function openSiteContainerDialog() {
+/**
+ * @param {string} [site] The associated site to edit, none to add a new one.
+ */
+function openSiteContainerDialog(site) {
   window.gSubDialog.open(
-    "chrome://browser/content/preferences/dialogs/siteContainer.xhtml"
+    "chrome://browser/content/preferences/dialogs/siteContainer.xhtml",
+    undefined,
+    { site }
   );
 }
 
 async function removeContainer(userContextId) {
-  let count = lazy.ContextualIdentityService.countContainerTabs(userContextId);
-  if (count > 0) {
-    let [title, message, okButton, cancelButton] =
-      await document.l10n.formatValues([
-        { id: "containers-remove-alert-title" },
-        { id: "containers-remove-alert-msg", args: { count } },
-        { id: "containers-remove-ok-button" },
-        { id: "containers-remove-cancel-button" },
-      ]);
-
-    let buttonFlags =
-      Ci.nsIPrompt.BUTTON_TITLE_IS_STRING * Ci.nsIPrompt.BUTTON_POS_0 +
-      Ci.nsIPrompt.BUTTON_TITLE_IS_STRING * Ci.nsIPrompt.BUTTON_POS_1;
-
-    let rv = Services.prompt.confirmEx(
-      window,
-      title,
-      message,
-      buttonFlags,
-      okButton,
-      cancelButton,
-      null,
-      null,
-      {}
+  let containerName =
+    lazy.ContextualIdentityService.getUserContextLabel(userContextId);
+  let tabCount =
+    lazy.ContextualIdentityService.countContainerTabs(userContextId);
+  let [pageCount, [title, message, deleteButton, historyKept]] =
+    await Promise.all([
+      lazy.PlacesUtils.history.countPagesByUserContextId(userContextId),
+      document.l10n.formatValues([
+        { id: "containers-delete-alert-title", args: { name: containerName } },
+        tabCount > 0
+          ? { id: "containers-delete-alert-msg-with-tabs", args: { tabCount } }
+          : { id: "containers-delete-alert-msg" },
+        { id: "containers-delete-alert-ok-button" },
+        { id: "containers-delete-alert-history-kept" },
+      ]),
+    ]);
+  let historyCheckbox = null;
+  if (pageCount > 0) {
+    message += "\n\n" + historyKept;
+    historyCheckbox = await document.l10n.formatValue(
+      "containers-delete-alert-history-checkbox",
+      { pageCount }
     );
-    if (rv != 0) {
-      return;
-    }
-    await lazy.ContextualIdentityService.closeContainerTabs(userContextId);
+  }
+
+  let flags =
+    Services.prompt.BUTTON_TITLE_IS_STRING * Services.prompt.BUTTON_POS_0 +
+    Services.prompt.BUTTON_TITLE_CANCEL * Services.prompt.BUTTON_POS_1 +
+    Services.prompt.BUTTON_POS_1_DEFAULT;
+  let result = await Services.prompt.asyncConfirmEx(
+    window.browsingContext,
+    Services.prompt.MODAL_TYPE_CONTENT,
+    title,
+    message,
+    flags,
+    deleteButton,
+    null,
+    null,
+    historyCheckbox,
+    false,
+    { useTitle: true }
+  );
+  let propertyBag = result.QueryInterface(Ci.nsIPropertyBag2);
+  if (propertyBag.get("buttonNumClicked") !== 0) {
+    return;
+  }
+  await lazy.ContextualIdentityService.closeContainerTabs(userContextId);
+
+  // We should share this logic with web-ext too. See bug 2099306
+  if (!propertyBag.get("checked")) {
+    await lazy.PlacesUtils.history.moveVisitsToDefaultUserContext(
+      userContextId
+    );
   }
   lazy.ContextualIdentityService.remove(userContextId);
 }
@@ -275,17 +309,19 @@ Preferences.addSetting(
     static id = "site-containers-list";
 
     associations;
-    containers;
 
     beforeRefresh() {
+      let containers = new Map(
+        containerOptions().map(container => [container.value, container])
+      );
       this.associations = lazy.ContextualIdentityService.getSiteAssociations()
-        .map(({ site, userContextId }) => ({
+        .map(({ site, userContextId, includeSubdomains }) => ({
           site,
-          userContextId,
+          includeSubdomains,
+          container: containers.get(String(userContextId)),
           displaySite: lazy.idnService.domainToDisplay(site),
         }))
         .sort((a, b) => a.displaySite.localeCompare(b.displaySite));
-      this.containers = containerOptions();
     }
 
     async visible() {
@@ -293,47 +329,58 @@ Preferences.addSetting(
     }
 
     async getControlConfig() {
-      let options = await Promise.all(
-        this.associations.map(association => this.#itemConfig(association))
+      let withSubdomains = await document.l10n.formatValue(
+        "containers-site-row-with-subdomains"
       );
-      return { options };
+      return {
+        options: this.associations.map(association =>
+          this.#itemConfig(
+            association,
+            association.includeSubdomains ? withSubdomains : undefined
+          )
+        ),
+      };
     }
 
-    async #itemConfig({ site, userContextId, displaySite }) {
-      let [selectLabel] = await document.l10n.formatValues([
-        { id: "containers-site-container-select", args: { site: displaySite } },
-      ]);
-
+    #itemConfig({ site, container, displaySite }, description) {
       return {
         key: site,
         control: "moz-box-item",
         iconSrc: `page-icon:https://${site}/`,
         controlAttrs: {
           label: displaySite,
+          ...(description && { description }),
           value: site,
         },
         options: [
           {
             key: `${site}-container`,
-            control: "container-select",
-            value: String(userContextId),
+            control: "moz-badge",
+            iconSrc: container?.iconsrc,
             controlAttrs: {
               slot: "actions",
-              size: "small",
-              site,
-              "aria-label": selectLabel,
+              class: `site-container-badge ${container?.itemclass ?? ""}`,
+              label: container?.label ?? "",
             },
-            options: this.containers.map(attrs => ({
-              key: `${site}-container-${attrs.value}`,
-              control: "moz-option",
-              controlAttrs: attrs,
-            })),
+          },
+          {
+            key: `${site}-edit`,
+            control: "moz-button",
+            iconSrc: "chrome://global/skin/icons/edit-outline.svg",
+            l10nId: "containers-site-edit-button",
+            l10nArgs: { site: displaySite },
+            controlAttrs: {
+              slot: "actions",
+              action: "edit",
+              value: site,
+            },
           },
           {
             key: `${site}-remove`,
             control: "moz-button",
             iconSrc: "chrome://global/skin/icons/delete.svg",
-            l10nId: "containers-site-remove-button",
+            l10nId: "containers-site-remove-button2",
+            l10nArgs: { site: displaySite },
             controlAttrs: {
               slot: "actions",
               action: "remove",
@@ -345,12 +392,13 @@ Preferences.addSetting(
     }
 
     onUserClick(e) {
-      if (e.target.getAttribute("action") !== "remove") {
-        return;
+      let site = e.target.getAttribute("value");
+      let action = e.target.getAttribute("action");
+      if (action === "edit") {
+        openSiteContainerDialog(site);
+      } else if (action === "remove") {
+        lazy.ContextualIdentityService.removeSiteAssociation(site);
       }
-      lazy.ContextualIdentityService.removeSiteAssociation(
-        e.target.getAttribute("value")
-      );
     }
 
     setup() {

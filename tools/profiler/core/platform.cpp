@@ -502,7 +502,7 @@ Json::String ToCompactString(const Json::Value& aJsonValue) {
   return Json::writeString(builder, aJsonValue);
 }
 
-MOZ_RUNINIT /* static */ mozilla::baseprofiler::detail::BaseProfilerMutex
+MOZ_GLOBINIT /* static */ mozilla::baseprofiler::detail::BaseProfilerMutex
     ProfilingLog::gMutex;
 constinit /* static */ mozilla::UniquePtr<Json::Value> ProfilingLog::gLog;
 
@@ -556,7 +556,7 @@ class MOZ_RAII PSAutoLock {
   mozilla::baseprofiler::detail::BaseProfilerAutoLock mLock;
 };
 
-MOZ_RUNINIT /* static */ mozilla::baseprofiler::detail::BaseProfilerMutex
+MOZ_GLOBINIT /* static */ mozilla::baseprofiler::detail::BaseProfilerMutex
     PSAutoLock::gPSMutex{"Gecko Profiler mutex"};
 
 // Only functions that take a PSLockRef arg can access CorePS's and ActivePS's
@@ -1706,8 +1706,7 @@ class ActivePS {
   // shared between all threads.
   static nsTArray<mozilla::JSSourceEntry> GatherJSSources(PSLockRef aLock) {
     nsTArray<mozilla::JSSourceEntry> jsSourceEntries;
-    bool gatherSourceText =
-        ProfilerFeature::HasJSSources(ActivePS::Features(aLock));
+    bool gatherSourceText = ActivePS::FeatureJS(aLock);
 
     ThreadRegistry::LockedRegistry lockedRegistry;
     ActivePS::ProfiledThreadList threads =
@@ -1727,7 +1726,7 @@ class ActivePS {
     JSContext* jsContext = mainThread->mJSContext;
 
     // Always gather source metadata (filename, sourceMapURL), but only gather
-    // actual source text if the JS sources feature is enabled.
+    // actual source text if the JS feature is enabled.
     js::ProfilerJSSources threadSources = js::GetProfilerScriptSources(
         JS_GetRuntime(jsContext), gatherSourceText);
 
@@ -2093,7 +2092,7 @@ using ProfilerStateChangeMutex =
     mozilla::baseprofiler::detail::BaseProfilerMutex;
 using ProfilerStateChangeLock =
     mozilla::baseprofiler::detail::BaseProfilerAutoLock;
-MOZ_RUNINIT static ProfilerStateChangeMutex gProfilerStateChangeMutex;
+MOZ_GLOBINIT static ProfilerStateChangeMutex gProfilerStateChangeMutex;
 
 struct IdentifiedProfilingStateChangeCallback {
   ProfilingStateSet mProfilingStateSet;
@@ -2203,8 +2202,10 @@ static const char* const kMainThreadName = "GeckoMain";
     defined(GP_PLAT_arm64_freebsd) || defined(GP_ARCH_arm64) ||         \
     defined(__aarch64__)
 #  define UNWINDING_REGS_HAVE_LR_R11
-#elif defined(GP_PLAT_loongarch64_linux) || defined(GP_PLAT_riscv64_linux)
+#elif defined(GP_PLAT_loongarch64_linux)
 #  define UNWINDING_REGS_HAVE_RA_T3
+#elif defined(GP_PLAT_riscv64_linux)
+#  define UNWINDING_REGS_HAVE_RA_T0
 #endif
 
 // The registers used for stack unwinding and a few other sampling purposes.
@@ -2236,6 +2237,9 @@ class Registers {
 #elif defined(UNWINDING_REGS_HAVE_RA_T3)
   Address mRA{nullptr};  // Return address register.
   Address mT3{nullptr};  // Temp for frame pointer.
+#elif defined(UNWINDING_REGS_HAVE_RA_T0)
+  Address mRA{nullptr};  // Return address register.
+  Address mT0{nullptr};  // Temp for frame pointer.
 #endif
 
 #if defined(GP_OS_linux) || defined(GP_OS_android) || defined(GP_OS_freebsd)
@@ -2386,6 +2390,9 @@ static uint32_t ExtractJsFrames(
 #elif defined(UNWINDING_REGS_HAVE_RA_T3)
       registerState.tempRA = aRegs.mRA;
       registerState.tempFP = aRegs.mT3;
+#elif defined(UNWINDING_REGS_HAVE_RA_T0)
+      registerState.tempRA = aRegs.mRA;
+      registerState.tempFP = aRegs.mT0;
 #endif
 
       // Non-periodic sampling passes Nothing() as the buffer write position to
@@ -3209,6 +3216,7 @@ static inline bool DoPeriodicSample(
 #undef UNWINDING_REGS_HAVE_LR_R7
 #undef UNWINDING_REGS_HAVE_LR_R11
 #undef UNWINDING_REGS_HAVE_RA_T3
+#undef UNWINDING_REGS_HAVE_RA_T0
 
 // END sampling/unwinding code
 ////////////////////////////////////////////////////////////////////////
@@ -4012,10 +4020,10 @@ locked_profiler_stream_json_for_this_process(
   nsTArray<mozilla::JSSourceEntry> jsSourceEntries =
       ActivePS::GatherJSSources(aLock);
 
-  // Always stream the sources table that is shared between the threads, and get
-  // the UUID to index mappings needed for frame serialization.
-  nsTHashMap<SourceId, IndexIntoSourceTable> sourceIdToIndexMap =
-      buffer.StreamSourceTableToJSON(aWriter, jsSourceEntries);
+  // Frames and markers get the index of their source while they're streamed,
+  // and the source table, shared between the threads, is streamed afterwards
+  // with only the sources that they refer to.
+  JSSourceInterner jsSourceInterner(jsSourceEntries);
 
   // Lists the samples for each thread profile
   aWriter.StartArrayProperty("threads");
@@ -4044,7 +4052,7 @@ locked_profiler_stream_json_for_this_process(
       MOZ_RELEASE_ASSERT(thread.mProfiledThreadData);
       processStreamingContext.AddThreadStreamingContext(
           *thread.mProfiledThreadData, buffer, thread.mJSContext, aService,
-          std::move(progressLogger), &sourceIdToIndexMap);
+          std::move(progressLogger), &jsSourceInterner);
       if (aWriter.Failed()) {
         return Err(ProfilerError::JsonGenerationFailed);
       }
@@ -4121,6 +4129,13 @@ locked_profiler_stream_json_for_this_process(
   }
   aWriter.EndArray();
 
+  buffer.StreamSourceTableToJSON(aWriter, jsSourceEntries, jsSourceInterner);
+  nsTArray<mozilla::JSSourceEntry> usedJSSourceEntries(
+      jsSourceInterner.UsedEntries().Length());
+  for (size_t entryIndex : jsSourceInterner.UsedEntries()) {
+    usedJSSourceEntries.AppendElement(std::move(jsSourceEntries[entryIndex]));
+  }
+
   SLOW_DOWN_FOR_TESTING();
 
   aWriter.StartArrayProperty("pausedRanges");
@@ -4167,7 +4182,7 @@ locked_profiler_stream_json_for_this_process(
 #endif  // DEBUG
 
   return ProfileGenerationAdditionalInformation{std::move(sharedLibraryInfo),
-                                                std::move(jsSourceEntries)};
+                                                std::move(usedJSSourceEntries)};
 }
 
 // Keep this internal function non-static, so it may be used by tests.
@@ -4897,7 +4912,7 @@ void SamplerThread::Run() {
 
       TimeStamp expiredMarkersCleaned = TimeStamp::Now();
 
-      if (int(gSkipSampling) <= 0 && !ActivePS::IsSamplingPaused(lock)) {
+      if (gSkipSampling.load() <= 0 && !ActivePS::IsSamplingPaused(lock)) {
         double sampleStartDeltaMs =
             (sampleStart - CorePS::ProcessStartTime()).ToMilliseconds();
         ProfileBuffer& buffer = ActivePS::Buffer(lock);
@@ -5979,7 +5994,7 @@ void profiler_init_threadmanager() {
         aOnThreadRef.WithLockedRWOnThread(
             [](ThreadRegistration::LockedRWOnThread& aThreadData) {
               if (!aThreadData.GetEventTarget()) {
-                aThreadData.ResetMainThread(NS_GetCurrentThreadNoCreate());
+                aThreadData.SetThread(NS_GetCurrentThreadNoCreate());
               }
             });
       });

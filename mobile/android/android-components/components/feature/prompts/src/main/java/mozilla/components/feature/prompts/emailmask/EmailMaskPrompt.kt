@@ -4,6 +4,7 @@
 
 package mozilla.components.feature.prompts.emailmask
 
+import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
@@ -41,9 +42,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import mozilla.components.compose.base.theme.AcornTheme
 import mozilla.components.compose.base.theme.layout.AcornWindowSize.Companion.isLargeWindow
-import mozilla.components.compose.cfr.CFRPopup
-import mozilla.components.compose.cfr.CFRPopupBackground
 import mozilla.components.compose.cfr.CFRPopupContent
+import mozilla.components.compose.cfr.CfrPopup
+import mozilla.components.compose.cfr.CfrPopupBackground
 import mozilla.components.feature.prompts.R
 import mozilla.components.support.utils.ext.isLandscape
 import mozilla.components.ui.icons.R as iconsR
@@ -126,10 +127,10 @@ private fun isLandscapeNotTablet(): Boolean {
 @Composable
 private fun Cfr(onDismiss: () -> Unit, cfrText: String) {
     CFRPopupContent(
-        popupBodyColors = CFRPopupBackground.Gradient(brush = AcornTheme.gradients.cfr.brush),
+        popupBodyColors = CfrPopupBackground.Gradient(brush = AcornTheme.gradients.cfr.brush),
         showDismissButton = true,
         dismissButtonColor = Color.White.toArgb(),
-        indicatorDirection = CFRPopup.IndicatorDirection.DOWN,
+        indicatorDirection = CfrPopup.IndicatorDirection.DOWN,
         indicatorArrowStartOffset = indicatorArrowStartOffset,
         onDismiss = { onDismiss() },
         title = {
@@ -196,14 +197,38 @@ private fun rememberImeIsVisible(): Boolean {
         mutableStateOf(insets?.isVisible(WindowInsetsCompat.Type.ime()) ?: false)
     }
 
-    DisposableEffect(isImeVisible) {
-        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+    DisposableEffect(view) {
+        val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
             val insets = ViewCompat.getRootWindowInsets(view)
             isImeVisible = insets?.isVisible(WindowInsetsCompat.Type.ime()) ?: false
         }
-        view.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        var observer: ViewTreeObserver? = null
+        fun startListening() {
+            if (observer == null) {
+                observer = view.viewTreeObserver.also { it.addOnGlobalLayoutListener(layoutListener) }
+            }
+        }
+        fun stopListening() {
+            observer?.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(layoutListener)
+            observer = null
+        }
+        // A view reaches the ViewTreeObserver of its window only while it is attached. It can leave the window before
+        // this effect is disposed, and this effect can start while the view is being attached, before its attach
+        // listeners are called, so the listener follows the view in and out of its window and is added only once.
+        val attachListener =
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = startListening()
+
+                override fun onViewDetachedFromWindow(v: View) = stopListening()
+            }
+        if (view.isAttachedToWindow) {
+            startListening()
+        }
+        view.addOnAttachStateChangeListener(attachListener)
+
         onDispose {
-            view.viewTreeObserver.removeOnGlobalLayoutListener(listener)
+            view.removeOnAttachStateChangeListener(attachListener)
+            stopListening()
         }
     }
 

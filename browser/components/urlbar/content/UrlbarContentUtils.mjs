@@ -146,6 +146,23 @@ export class UrlbarContentUtils {
   }
 
   /**
+   * Whether a host ends with, or is, a suffix on the public suffix list.
+   *
+   * @param {string} host
+   * @returns {boolean}
+   */
+  static hasKnownPublicSuffix(host) {
+    if (!port()) {
+      try {
+        return Services.eTLD.hasKnownPublicSuffixFromHost(host);
+      } catch (ex) {
+        return false;
+      }
+    }
+    return port().hasKnownPublicSuffix(host);
+  }
+
+  /**
    * The SUMO URL for a support topic.
    *
    * @param {string} topic
@@ -188,7 +205,8 @@ export class UrlbarContentUtils {
    * @param {Window} win
    *   The chrome window reading the clipboard.
    * @returns {Promise<?string>}
-   *   The text, or null if it exceeds the threshold or can't be read.
+   *   The text, or null if it exceeds the threshold, can't be read, or the
+   *   platform is Windows.
    */
   static getClipboardTextIfSmallerThan(threshold, win) {
     if (!port()) {

@@ -816,7 +816,7 @@ void LocalAccessible::TakeFocus() const {
     dom::AutoHandlingUserInputStatePusher inputStatePusher(true);
     // XXXbz: Can we actually have a non-element content here?
     RefPtr<dom::Element> element = dom::Element::FromNodeOrNull(focusContent);
-    fm->SetFocus(element, 0);
+    fm->SetFocus(element, nsIFocusManager::FLAG_BYACCESSIBILITY);
   }
 }
 
@@ -1395,6 +1395,11 @@ void LocalAccessible::DOMAttributeChanged(int32_t aNameSpaceID,
 
   if (aAttribute == nsGkAtoms::_class) {
     mDoc->QueueCacheUpdate(this, CacheDomain::DOMNodeIDAndClass);
+    return;
+  }
+
+  if (aAttribute == nsGkAtoms::lang) {
+    mDoc->QueueCacheUpdate(this, CacheDomain::Text);
     return;
   }
 
@@ -3398,11 +3403,16 @@ bool LocalAccessible::IsActiveDescendant(LocalAccessible** aWidget) const {
 
 void LocalAccessible::Announce(const nsAString& aAnnouncement,
                                uint16_t aPriority) {
-  // Don't fire announcement events if the document is in the background (not
-  // active).
   if (!mDoc) {
     return;
   }
+  if (!mDoc->HasLoadState(DocAccessible::eTreeConstructed)) {
+    // We must not fire events for a document if its initial tree hasn't been
+    // constructed yet.
+    return;
+  }
+  // Don't fire announcement events if the document is in the background (not
+  // active).
   dom::Document* docNode = mDoc->DocumentNode();
   if (!docNode) {
     return;
@@ -3482,31 +3492,37 @@ double LocalAccessible::AttrNumericValue(nsAtom* aAttr) const {
 }
 
 uint32_t LocalAccessible::GetActionRule() const {
-  if (!HasOwnContent() || (InteractiveState() & states::UNAVAILABLE)) {
+  if (!HasOwnContent()) {
     return eNoAction;
   }
+
+  // InteractiveState() is relatively expensive, so only compute it after we
+  // know there is a potential action.
+  auto verifyInteractiveState = [this](uint32_t aRule) {
+    return (InteractiveState() & states::UNAVAILABLE) ? eNoAction : aRule;
+  };
 
   // Return "click" action on elements that have an attached popup menu.
   if (mContent->IsXULElement()) {
     if (mContent->AsElement()->HasAttr(nsGkAtoms::popup)) {
-      return eClickAction;
+      return verifyInteractiveState(eClickAction);
     }
   }
 
   // Has registered 'click' event handler.
   bool isOnclick = nsCoreUtils::HasClickListener(mContent);
 
-  if (isOnclick) return eClickAction;
+  if (isOnclick) return verifyInteractiveState(eClickAction);
 
   // Get an action based on ARIA role.
   const nsRoleMapEntry* roleMapEntry = ARIARoleMap();
   if (roleMapEntry && roleMapEntry->actionRule != eNoAction) {
-    return roleMapEntry->actionRule;
+    return verifyInteractiveState(roleMapEntry->actionRule);
   }
 
   // Get an action based on ARIA attribute.
   if (nsAccUtils::HasDefinedARIAToken(mContent, nsGkAtoms::aria_expanded)) {
-    return eExpandAction;
+    return verifyInteractiveState(eExpandAction);
   }
 
   return eNoAction;
@@ -3940,6 +3956,13 @@ already_AddRefed<AccAttributes> LocalAccessible::BundleFieldsForCache(
               parent ? parent->AsHyperText() : nullptr) {
         if (RefPtr<AccAttributes> parentAttrs =
                 htParent->DefaultTextAttributes()) {
+          if (mContent->IsElement() &&
+              mContent->AsElement()->HasAttr(nsGkAtoms::lang)) {
+            // Always cache an explicitly specified language, even if it
+            // matches our parent's, so that it is retained if our parent's
+            // language changes.
+            parentAttrs->Remove(nsGkAtoms::language);
+          }
           // Discard any entries that our parent already has.
           attrs->RemoveIdentical(parentAttrs);
         }

@@ -19,6 +19,10 @@ import mozilla.components.compose.menu.data.StandardMenuItem
 import mozilla.components.compose.menu.store.MenuEvent
 import org.junit.Test
 import org.mozilla.fenix.components.menu.configuration.BrowserMenuConfiguration
+import org.mozilla.fenix.components.menu.configuration.BrowserMenuConfiguration.LIBRARY_GROUP_ID
+import org.mozilla.fenix.components.menu.configuration.BrowserMenuConfiguration.PAGE_CONTROLS_GROUP_ID
+import org.mozilla.fenix.components.menu.configuration.BrowserMenuConfiguration.PROMO_BANNER_GROUP_ID
+import org.mozilla.fenix.components.menu.configuration.BrowserMenuConfiguration.READER_VIEW_GROUP_ID
 import org.mozilla.fenix.components.menu.configuration.FenixMenuItem
 import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.CustomizeReaderView
 import org.mozilla.fenix.components.menu.configuration.FenixMenuItem.FindInPage
@@ -86,7 +90,7 @@ class MenuBuilderTest {
     @Test
     fun `WHEN building the default menu THEN keep the sections in the configured order`() = runTest {
         val configuration =
-            BrowserMenuConfiguration.sections(isToolbarAtBottom = false, isExpandedToolbarEnabled = false)
+            BrowserMenuConfiguration.customizableSections(isToolbarAtBottom = false, isExpandedToolbarEnabled = false)
         val builder =
             createMenuBuilder(
                 resolver = { FakeMenuItemProvider(MutableStateFlow(listOf(readerViewItem))) },
@@ -95,6 +99,39 @@ class MenuBuilderTest {
 
         assertEquals(configuration.map { it.id }, builder.menuStructure.first().map { it.id })
     }
+
+    @Test
+    fun `GIVEN toolbar is at top WHEN building the browser menu THEN show the promo banner right below the navigation block`() =
+        runTest {
+            val configuration =
+                BrowserMenuConfiguration.sections(isToolbarAtBottom = false, isExpandedToolbarEnabled = false)
+
+            val shownIds = buildBrowserMenu(configuration, notOffering = emptySet()).map { it.id }
+
+            assertEquals(listOf(PAGE_CONTROLS_GROUP_ID, PROMO_BANNER_GROUP_ID), shownIds.take(2))
+        }
+
+    @Test
+    fun `GIVEN reader view saved above the navigation block WHEN reader view is not offered THEN keep the navigation block as the header above the promo banner`() =
+        runTest {
+            val shownIds =
+                buildBrowserMenu(readerViewAboveNavigationConfiguration(), notOffering = setOf(CustomizeReaderView))
+                    .map { it.id }
+
+            assertEquals(listOf(PAGE_CONTROLS_GROUP_ID, PROMO_BANNER_GROUP_ID, LIBRARY_GROUP_ID), shownIds)
+        }
+
+    @Test
+    fun `GIVEN reader view saved above the navigation block WHEN reader view is offered THEN show the promo banner first`() =
+        runTest {
+            val shownIds =
+                buildBrowserMenu(readerViewAboveNavigationConfiguration(), notOffering = emptySet()).map { it.id }
+
+            assertEquals(
+                listOf(PROMO_BANNER_GROUP_ID, READER_VIEW_GROUP_ID, PAGE_CONTROLS_GROUP_ID, LIBRARY_GROUP_ID),
+                shownIds,
+            )
+        }
 
     @Test
     fun `GIVEN a section is configured as sticky WHEN building the menu THEN keep it sticky`() = runTest {
@@ -146,6 +183,144 @@ class MenuBuilderTest {
         val shown = builder.menuStructure.first().single().items.single()
         assertEquals(moreItem.copy(subMenuItems = listOf(findInPageItem)), shown)
     }
+
+    @Test
+    fun `GIVEN a configuration other than the registry's WHEN building the menu THEN build only its sections with their items`() =
+        runTest {
+            val registry =
+                MenuItemsRegistry(
+                    configuration = sectionOf(Row),
+                    resolver = { FakeMenuItemProvider(MutableStateFlow(listOf(readerViewItem))) },
+                )
+            val configuration =
+                listOf(
+                    MenuSectionConfiguration(
+                        id = "other",
+                        presentationMode = Grid,
+                        items = listOf(CustomizeReaderView),
+                    )
+                )
+
+            val builder = MenuBuilder(registry, configuration)
+
+            assertEquals(
+                listOf(MenuItemsGroup.Grid(id = "other", items = listOf(readerViewItem))),
+                builder.menuStructure.first(),
+            )
+        }
+
+    @Test
+    fun `WHEN a provider offers an item THEN the current menu shows it in the section it is configured in`() {
+        val builder = createSingleSectionMenuBuilder(Row, providing = readerViewItem)
+
+        assertEquals(
+            listOf(MenuItemsGroup.Row(id = MENU_GROUP_ID, items = listOf(readerViewItem))),
+            builder.currentMenuStructure,
+        )
+    }
+
+    @Test
+    fun `GIVEN a provider offers no items WHEN building the current menu THEN don't show the section it would be in`() {
+        val builder = createSingleSectionMenuBuilder(Row, providing = null)
+
+        assertTrue(builder.currentMenuStructure.isEmpty())
+    }
+
+    @Test
+    fun `WHEN an item changes THEN the current menu has it`() {
+        val provided = MutableStateFlow<List<MenuItem>>(emptyList())
+        val builder =
+            createMenuBuilder(
+                resolver = { FakeMenuItemProvider(provided) },
+                configuration = sectionOf(Row),
+            )
+
+        assertTrue(builder.currentMenuStructure.isEmpty())
+
+        provided.value = listOf(readerViewItem)
+
+        assertEquals(listOf(readerViewItem), builder.currentMenuStructure.single().items)
+    }
+
+    @Test
+    fun `GIVEN an item expanding to others WHEN building the current menu THEN show inside it what their providers offer`() {
+        val builder = createExpandingMenuBuilder(expandingTo = MutableStateFlow(listOf(findInPageItem)))
+
+        val shown = builder.currentMenuStructure.single().items.single()
+
+        assertEquals(moreItem.copy(subMenuItems = listOf(findInPageItem)), shown)
+    }
+
+    @Test
+    fun `GIVEN nothing is offered for what an item expands to WHEN building the current menu THEN don't show the item`() {
+        val builder = createExpandingMenuBuilder(expandingTo = MutableStateFlow(emptyList()))
+
+        assertTrue(builder.currentMenuStructure.isEmpty())
+    }
+
+    @Test
+    fun `GIVEN a configuration other than the registry's WHEN building the current menu THEN build only its sections`() {
+        val registry =
+            MenuItemsRegistry(
+                configuration = sectionOf(Row),
+                resolver = { FakeMenuItemProvider(MutableStateFlow(listOf(readerViewItem))) },
+            )
+        val configuration =
+            listOf(
+                MenuSectionConfiguration(
+                    id = "other",
+                    presentationMode = Grid,
+                    items = listOf(CustomizeReaderView),
+                )
+            )
+
+        val builder = MenuBuilder(registry, configuration)
+
+        assertEquals(
+            listOf(MenuItemsGroup.Grid(id = "other", items = listOf(readerViewItem))),
+            builder.currentMenuStructure,
+        )
+    }
+
+    @Test
+    fun `WHEN building the default menu THEN the current menu is the one the menu structure first shows`() = runTest {
+        val configuration =
+            BrowserMenuConfiguration.customizableSections(isToolbarAtBottom = false, isExpandedToolbarEnabled = false)
+        val builder =
+            createMenuBuilder(
+                resolver = { FakeMenuItemProvider(MutableStateFlow(listOf(readerViewItem))) },
+                configuration = configuration,
+            )
+
+        assertEquals(builder.menuStructure.first(), builder.currentMenuStructure)
+    }
+
+    private suspend fun buildBrowserMenu(
+        configuration: List<MenuSectionConfiguration>,
+        notOffering: Set<FenixMenuItem>,
+    ): List<MenuItemsGroup> =
+        createMenuBuilder(
+                resolver = { item ->
+                    FakeMenuItemProvider(
+                        MutableStateFlow(if (item in notOffering) emptyList() else listOf(readerViewItem))
+                    )
+                },
+                configuration = configuration,
+            )
+            .menuStructure
+            .first()
+
+    private fun readerViewAboveNavigationConfiguration() =
+        BrowserMenuConfiguration.sections(
+            isToolbarAtBottom = false,
+            isExpandedToolbarEnabled = false,
+            customizationInfo =
+                CustomizedMenuInfo(
+                    visibleSectionIds = listOf(READER_VIEW_GROUP_ID, PAGE_CONTROLS_GROUP_ID, LIBRARY_GROUP_ID),
+                    hiddenSectionIds = emptyList(),
+                    isNavigationSectionMoved = true,
+                ),
+        )
 
     private fun createExpandingMenuBuilder(
         expandingTo: StateFlow<List<MenuItem>>,

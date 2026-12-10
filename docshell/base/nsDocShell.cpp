@@ -96,6 +96,7 @@
 #include "mozilla/dom/JSWindowActorChild.h"
 #include "mozilla/dom/DocumentBinding.h"
 #include "mozilla/glean/DocshellMetrics.h"
+#include "mozilla/intl/Localization.h"
 #include "mozilla/ipc/ProtocolUtils.h"
 #include "mozilla/net/DocumentChannel.h"
 #include "mozilla/net/DocumentChannelChild.h"
@@ -163,10 +164,8 @@
 #include "nsISelectionDisplay.h"
 #include "nsISiteSecurityService.h"
 #include "nsISocketProvider.h"
-#include "nsIStringBundle.h"
 #include "nsIStructuredCloneContainer.h"
 #include "nsIBrowserChild.h"
-#include "nsITextToSubURI.h"
 #include "nsITimedChannel.h"
 #include "nsITimer.h"
 #include "nsITransportSecurityInfo.h"
@@ -290,9 +289,6 @@ extern mozilla::LazyLogModule gPageCacheLog;
 extern mozilla::LazyLogModule gNavigationAPILog;
 mozilla::LazyLogModule gSHLog("SessionHistory");
 extern mozilla::LazyLogModule gSHIPBFCacheLog;
-
-const char kAppstringsBundleURL[] =
-    "chrome://global/locale/appstrings.properties";
 
 static bool IsTopLevelDoc(BrowsingContext* aBrowsingContext,
                           nsILoadInfo* aLoadInfo) {
@@ -1332,14 +1328,9 @@ static LoadingSessionHistoryInfo CreateLoadingEntryForJavascriptURL(
   loadingEntry.mTriggeringNavigationType = Some(NavigationType::Replace);
   loadingEntry.mReplacesActiveEntry = !!aActiveEntry;
 
-  // https://html.spec.whatwg.org/#update-document-for-history-step-application
-  // The replaced entry is the previous entry for the new document's
-  // activation, unless it belonged to the initial about:blank document.
   loadingEntry.mPreviousEntry =
-      aOldDocument.IsInitialDocument() || !aActiveEntry
-          ? Some(PreviousSessionHistoryInfo{})
-          : PreviousSessionHistoryInfo::CreateValidatedPreviousEntry(
-                info, Some(*aActiveEntry), Some(NavigationType::Replace));
+      PreviousSessionHistoryInfo::CreateValidatedPreviousEntry(
+          aNewDocument, aOldDocument, aActiveEntry);
 
   // The old document might not have entries, in which case the new entry gets
   // appended.
@@ -3519,21 +3510,9 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
            aURI ? aURI->GetSpecOrDefault().get() : ""));
 
   *aDisplayedErrorPage = false;
-  // Get prompt and string bundle services
-  nsCOMPtr<nsIPrompt> prompter;
-  nsCOMPtr<nsIStringBundle> stringBundle;
-  GetPromptAndStringBundle(getter_AddRefs(prompter),
-                           getter_AddRefs(stringBundle));
-
-  NS_ENSURE_TRUE(stringBundle, NS_ERROR_FAILURE);
-  NS_ENSURE_TRUE(prompter, NS_ERROR_FAILURE);
 
   const char* error = nullptr;
-  // The key used to select the appropriate error message from the properties
-  // file.
-  const char* errorDescriptionID = nullptr;
-  AutoTArray<nsString, 3> formatStrs;
-  bool addHostPort = false;
+  nsAutoCString protocols;
   bool isBadStsCertError = false;
   nsresult rv = NS_OK;
   nsAutoString messageStr;
@@ -3542,7 +3521,7 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
 
   errorPage.AssignLiteral("neterror");
 
-  // Turn the error code into a human readable error message.
+  // Select an error page and its error identifier.
   if (NS_ERROR_UNKNOWN_PROTOCOL == aError) {
     NS_ENSURE_ARG_POINTER(aURI);
 
@@ -3555,10 +3534,11 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
       unknownProtocolURI = aURI;
     }
 
-    // Extract the schemes into a comma delimited list.
+    // Extract the schemes into a comma delimited list, which the error page
+    // can't derive from the failed URI when the load was redirected.
     nsAutoCString scheme;
     unknownProtocolURI->GetScheme(scheme);
-    CopyASCIItoUTF16(scheme, *formatStrs.AppendElement());
+    protocols.Assign(scheme);
     nsCOMPtr<nsINestedURI> nestedURI = do_QueryInterface(unknownProtocolURI);
     while (nestedURI) {
       nsCOMPtr<nsIURI> tempURI;
@@ -3566,8 +3546,8 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
       rv2 = nestedURI->GetInnerURI(getter_AddRefs(tempURI));
       if (NS_SUCCEEDED(rv2) && tempURI) {
         tempURI->GetScheme(scheme);
-        formatStrs[0].AppendLiteral(", ");
-        AppendASCIItoUTF16(scheme, formatStrs[0]);
+        protocols.AppendLiteral(", ");
+        protocols.Append(scheme);
       }
       nestedURI = do_QueryInterface(tempURI);
     }
@@ -3586,30 +3566,18 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
     error = "fileAccessDenied";
   } else if (NS_ERROR_UNKNOWN_HOST == aError) {
     NS_ENSURE_ARG_POINTER(aURI);
-    // Get the host
-    nsAutoCString host;
-    nsCOMPtr<nsIURI> innermostURI = NS_GetInnermostURI(aURI);
-    innermostURI->GetHost(host);
-    CopyUTF8toUTF16(host, *formatStrs.AppendElement());
-    errorDescriptionID = "dnsNotFound2";
     error = "dnsNotFound";
   } else if (NS_ERROR_CONNECTION_REFUSED == aError ||
              NS_ERROR_PROXY_BAD_GATEWAY == aError) {
     NS_ENSURE_ARG_POINTER(aURI);
-    addHostPort = true;
     error = "connectionFailure";
   } else if (NS_ERROR_NET_INTERRUPT == aError) {
     NS_ENSURE_ARG_POINTER(aURI);
-    addHostPort = true;
     error = "netInterrupt";
   } else if (NS_ERROR_NET_TIMEOUT == aError ||
              NS_ERROR_PROXY_GATEWAY_TIMEOUT == aError ||
              NS_ERROR_NET_TIMEOUT_EXTERNAL == aError) {
     NS_ENSURE_ARG_POINTER(aURI);
-    // Get the host
-    nsAutoCString host;
-    aURI->GetHost(host);
-    CopyUTF8toUTF16(host, *formatStrs.AppendElement());
     error = "netTimeout";
   } else if (NS_ERROR_CSP_FRAME_ANCESTOR_VIOLATION == aError ||
              NS_ERROR_CSP_FORM_ACTION_VIOLATION == aError) {
@@ -3619,8 +3587,6 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
   } else if (NS_ERROR_CONNECTION_ALLOWLIST_VIOLATION == aError) {
     cssClass.AssignLiteral("neterror");
     error = "blockedByConnectionAllowlist";
-    // TODO(Bug 2089542): Update strings
-    errorDescriptionID = "blockedByCORP";
   } else if (NS_ERROR_XFO_VIOLATION == aError) {
     // XFO error
     cssClass.AssignLiteral("neterror");
@@ -3643,22 +3609,11 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
       tsi->GetSecurityState(&securityState);
       if (securityState & nsIWebProgressListener::STATE_USES_SSL_3) {
         error = "sslv3Used";
-        addHostPort = true;
       } else if (securityState &
                  nsIWebProgressListener::STATE_USES_WEAK_CRYPTO) {
         error = "weakCryptoUsed";
-        addHostPort = true;
-      }
-    } else {
-      // No channel, let's obtain the generic error message
-      if (nsserr) {
-        nsserr->GetErrorMessage(aError, messageStr);
       }
     }
-    // We don't have a message string here anymore but DisplayLoadError
-    // requires a non-empty messageStr.
-    messageStr.Truncate();
-    messageStr.AssignLiteral(u" ");
     if (errorClass == nsINSSErrorsService::ERROR_CLASS_BAD_CERT) {
       error = "nssBadCert";
 
@@ -3714,10 +3669,6 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
              NS_ERROR_UNWANTED_URI == aError ||
              NS_ERROR_HARMFULADDON_URI == aError ||
              NS_ERROR_HARMFUL_URI == aError) {
-    nsAutoCString host;
-    aURI->GetHost(host);
-    CopyUTF8toUTF16(host, *formatStrs.AppendElement());
-
     // Malware and phishing detectors may want to use an alternate error
     // page, but if the pref's not set, we'll fall back on the standard page
     nsAutoCString alternateErrorPage;
@@ -3749,40 +3700,20 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
       nsCOMPtr<Element> element = do_QueryInterface(handler);
       element->GetAttribute(u"crashedPageTitle"_ns, messageStr);
     }
-
-    // DisplayLoadError requires a non-empty messageStr to proceed and call
-    // LoadErrorPage. If the page doesn't have a title, we will use a blank
-    // space which will be trimmed and thus treated as empty by the front-end.
-    if (messageStr.IsEmpty()) {
-      messageStr.AssignLiteral(u" ");
-    }
   } else if (NS_ERROR_FRAME_CRASHED == aError) {
     errorPage.AssignLiteral("framecrashed");
     error = "framecrashed";
-    messageStr.AssignLiteral(u" ");
   } else if (NS_ERROR_BUILDID_MISMATCH == aError) {
     errorPage.AssignLiteral("restartrequired");
     error = "restartrequired";
-
-    // DisplayLoadError requires a non-empty messageStr to proceed and call
-    // LoadErrorPage. If the page doesn't have a title, we will use a blank
-    // space which will be trimmed and thus treated as empty by the front-end.
-    if (messageStr.IsEmpty()) {
-      messageStr.AssignLiteral(u" ");
-    }
   } else if (aError == NS_ERROR_RESTRICTED_CONTENT) {
     errorPage.AssignLiteral("restricted");
     error = "restrictedcontent";
-    if (messageStr.IsEmpty()) {
-      messageStr.AssignLiteral(u" ");
-    }
   } else {
-    // Errors requiring simple formatting
     switch (aError) {
       case NS_ERROR_MALFORMED_URI:
         // URI is malformed
         error = "malformedURI";
-        errorDescriptionID = "malformedURI2";
         break;
       case NS_ERROR_REDIRECT_LOOP:
         // Doc failed to load because the server generated too many redirects
@@ -3816,7 +3747,6 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
         break;
       case NS_ERROR_PORT_ACCESS_NOT_ALLOWED:
         // Port blocked for security reasons
-        addHostPort = true;
         error = "deniedPortAccess";
         break;
       case NS_ERROR_UNKNOWN_PROXY_HOST:
@@ -3850,7 +3780,6 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
       case NS_ERROR_NET_INADEQUATE_SECURITY:
         // Server negotiated bad TLS for HTTP/2.
         error = "inadequateSecurityError";
-        addHostPort = true;
         break;
       case NS_ERROR_BLOCKED_BY_POLICY:
         // Page blocked by policy
@@ -3858,11 +3787,9 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
         break;
       case NS_ERROR_DOM_COOP_FAILED:
         error = "blockedByCOOP";
-        errorDescriptionID = "blockedByCORP";
         break;
       case NS_ERROR_DOM_COEP_FAILED:
         error = "blockedByCOEP";
-        errorDescriptionID = "blockedByCORP";
         break;
       case NS_ERROR_DOM_INVALID_HEADER_VALUE:
         error = "invalidHeaderValue";
@@ -3874,6 +3801,9 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
         break;
       case NS_ERROR_BASIC_HTTP_AUTH_DISABLED:
         error = "basicHttpAuthDisabled";
+        break;
+      case NS_ERROR_HTTP_AUTH_SCHEME_DISABLED:
+        error = "httpAuthSchemeDisabled";
         break;
       default:
         break;
@@ -3913,83 +3843,44 @@ nsDocShell::DisplayLoadError(nsresult aError, nsIURI* aURI,
     return NS_OK;
   }
 
-  if (!errorDescriptionID) {
-    errorDescriptionID = error;
-  }
-
   glean::page::load_error
       .Get(IsSubframe() ? "frame"_ns : "top"_ns,
            mozilla::dom::LoadErrorToTelemetryLabel(aError))
       .Add();
 
-  // Test if the error needs to be formatted
-  if (!messageStr.IsEmpty()) {
-    // already obtained message
-  } else {
-    if (addHostPort) {
-      // Build up the host:port string.
-      nsAutoCString hostport;
-      if (aURI) {
-        aURI->GetHostPort(hostport);
-      } else {
-        hostport.Assign('?');
-      }
-      CopyUTF8toUTF16(hostport, *formatStrs.AppendElement());
-    }
-
-    nsAutoCString spec;
-    rv = NS_ERROR_NOT_AVAILABLE;
-    auto& nextFormatStr = *formatStrs.AppendElement();
-    if (aURI) {
-      // displaying "file://" is aesthetically unpleasing and could even be
-      // confusing to the user
-      if (aURI->SchemeIs("file")) {
-        aURI->GetPathQueryRef(spec);
-      } else {
-        aURI->GetSpec(spec);
-      }
-
-      nsCOMPtr<nsITextToSubURI> textToSubURI(
-          do_GetService(NS_ITEXTTOSUBURI_CONTRACTID, &rv));
-      if (NS_SUCCEEDED(rv)) {
-        rv = textToSubURI->UnEscapeURIForUI(spec, nextFormatStr);
-      }
-    } else {
-      spec.Assign('?');
-    }
-    if (NS_FAILED(rv)) {
-      CopyUTF8toUTF16(spec, nextFormatStr);
-    }
-    rv = NS_OK;
-
-    nsAutoString str;
-    rv =
-        stringBundle->FormatStringFromName(errorDescriptionID, formatStrs, str);
-    NS_ENSURE_SUCCESS(rv, rv);
-    messageStr.Assign(str);
-  }
-
-  // Display the error as a page or an alert prompt
-  NS_ENSURE_FALSE(messageStr.IsEmpty(), NS_ERROR_FAILURE);
-
   if (mBrowsingContext->GetUseErrorPages()) {
-    // Display an error page
+    if (messageStr.IsEmpty()) {
+      CopyASCIItoUTF16(protocols, messageStr);
+    }
+
     nsresult loadedPage =
         LoadErrorPage(aURI, aURL, errorPage.get(), error, messageStr.get(),
                       cssClass.get(), aFailedChannel);
     *aDisplayedErrorPage = NS_SUCCEEDED(loadedPage);
-  } else {
-    // The prompter reqires that our private window has a document (or it
-    // asserts). Satisfy that assertion now since GetDoc will force
-    // creation of one if it hasn't already been created.
-    if (mScriptGlobal) {
-      (void)mScriptGlobal->GetDoc();
-    }
-
-    // Display a message box
-    prompter->Alert(nullptr, messageStr.get());
+    return NS_OK;
   }
 
+  nsCOMPtr<nsIPrompt> prompter;
+  GetInterface(NS_GET_IID(nsIPrompt), getter_AddRefs(prompter));
+  NS_ENSURE_TRUE(prompter, NS_ERROR_FAILURE);
+
+  if (messageStr.IsEmpty()) {
+    nsTArray<nsCString> resIds = {"branding/brand.ftl"_ns,
+                                  "toolkit/neterror/netError.ftl"_ns};
+    RefPtr<intl::Localization> l10n = intl::Localization::Create(resIds, true);
+    nsAutoCString str;
+    ErrorResult l10nRv;
+    l10n->FormatValueSync("neterror-alert-load-error"_ns, str, l10nRv);
+    NS_ENSURE_TRUE(!l10nRv.Failed(), l10nRv.StealNSResult());
+    CopyUTF8toUTF16(str, messageStr);
+  }
+
+  // The prompter requires the window to have a document.
+  if (mScriptGlobal) {
+    (void)mScriptGlobal->GetDoc();
+  }
+
+  prompter->Alert(nullptr, messageStr.get());
   return NS_OK;
 }
 
@@ -6434,6 +6325,7 @@ nsresult nsDocShell::FilterStatusForErrorPage(
       aStatus == NS_ERROR_NET_HTTP2_SENT_GOAWAY ||
       aStatus == NS_ERROR_NET_HTTP3_PROTOCOL_ERROR ||
       aStatus == NS_ERROR_BASIC_HTTP_AUTH_DISABLED ||
+      aStatus == NS_ERROR_HTTP_AUTH_SCHEME_DISABLED ||
       aStatus == NS_ERROR_DOM_BAD_URI || aStatus == NS_ERROR_FILE_NOT_FOUND ||
       aStatus == NS_ERROR_FILE_ACCESS_DENIED ||
       aStatus == NS_ERROR_CORRUPTED_CONTENT ||
@@ -9663,9 +9555,7 @@ nsIPrincipal* nsDocShell::GetInheritedPrincipal(
       nsCOMPtr<nsIClassOfService> cos(do_QueryInterface(channel));
       if (cos) {
         cos->AddClassFlags(nsIClassOfService::UrgentStart);
-        if (StaticPrefs::dom_document_priority_incremental()) {
-          cos->SetIncremental(true);
-        }
+        cos->SetIncremental(true);
       }
     }
   }
@@ -11258,22 +11148,13 @@ nsresult nsDocShell::AddState(JS::Handle<JS::Value> aData,
 
   // Don't clobber the load type of an existing network load.
   Maybe<AutoRestore<uint32_t>> loadTypeResetter;
-  if (StaticPrefs::
-          docshell_shistory_sameDocumentNavigationOverridesLoadType() &&
-      !document->NodePrincipal()->IsURIInPrefList(
-          "docshell.shistory.sameDocumentNavigationOverridesLoadType."
-          "forceDisable")) {
+  if (JustStartedNetworkLoad() ||
+      (StaticPrefs::
+           docshell_shistory_sameDocumentNavigationOverridesLoadType() &&
+       !document->NodePrincipal()->IsURIInPrefList(
+           "docshell.shistory.sameDocumentNavigationOverridesLoadType."
+           "forceDisable"))) {
     loadTypeResetter.emplace(mLoadType);
-  }
-
-  // pushState effectively becomes replaceState when we've started a network
-  // load but haven't adopted its document yet.  This mirrors what we do with
-  // changes to the hash at this stage of the game.
-  if (JustStartedNetworkLoad()) {
-    if (!loadTypeResetter.isSome()) {
-      loadTypeResetter.emplace(mLoadType);
-    }
-    aReplace = true;
   }
 
   // Step A: Serialize aData using structured clone.
@@ -11407,7 +11288,13 @@ nsresult nsDocShell::UpdateURLAndHistory(
   // Implements
   // https://html.spec.whatwg.org/multipage/history.html#url-and-history-update-steps
   MOZ_ASSERT(aHistoryHandling != NavigationHistoryBehavior::Auto);
-  bool isReplace = aHistoryHandling == NavigationHistoryBehavior::Replace;
+
+  // 4. If document's is initial about:blank is true, then set historyHandling
+  //    to "replace".
+  //
+  // Also, if there is no session history, always treat it as a replace.
+  bool isReplace = aHistoryHandling == NavigationHistoryBehavior::Replace ||
+                   aDocument->IsInitialDocument() || !mActiveEntry;
 
   // If we have a pending title change, handle it before creating a new entry.
   aDocument->DoNotifyPossibleTitleChange();
@@ -11415,7 +11302,6 @@ nsresult nsDocShell::UpdateURLAndHistory(
   // Step 2, if aReplace is false: Create a new entry in the session
   // history. This will erase all SHEntries after the new entry and make this
   // entry the current one.
-  NS_ENSURE_TRUE(mActiveEntry || isReplace, NS_ERROR_FAILURE);
 
   // If this push/replaceState changed the document's current URI and the new
   // URI differs from the old URI in more than the hash, or if the old
@@ -12079,22 +11965,6 @@ nsresult nsDocShell::ConfirmRepost(bool* aRepost) {
   }
 
   return prompter->ConfirmRepost(mBrowsingContext, aRepost);
-}
-
-nsresult nsDocShell::GetPromptAndStringBundle(nsIPrompt** aPrompt,
-                                              nsIStringBundle** aStringBundle) {
-  NS_ENSURE_SUCCESS(GetInterface(NS_GET_IID(nsIPrompt), (void**)aPrompt),
-                    NS_ERROR_FAILURE);
-
-  nsCOMPtr<nsIStringBundleService> stringBundleService =
-      mozilla::components::StringBundle::Service();
-  NS_ENSURE_TRUE(stringBundleService, NS_ERROR_FAILURE);
-
-  NS_ENSURE_SUCCESS(
-      stringBundleService->CreateBundle(kAppstringsBundleURL, aStringBundle),
-      NS_ERROR_FAILURE);
-
-  return NS_OK;
 }
 
 ScrollContainerFrame* nsDocShell::GetRootScrollContainerFrame() {

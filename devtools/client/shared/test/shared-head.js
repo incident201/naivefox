@@ -163,7 +163,7 @@ if (DEBUG_TRACE_LINE) {
  * Test helper to start a JavaScript tracer which would trace DevTools modules.
  *
  * @param {object} options
- *        See https://firefox-source-docs.mozilla.org/devtools/tests/mochitest-devtools.html#tracing-javascript
+ *        See https://source.firefox.dev/docs/devtools/tests/mochitest-devtools.html#tracing-javascript
  *        for a list of handy additional options.
  * @return {function}
  *         Callback to stop the tracing.
@@ -2107,7 +2107,7 @@ function waitForPresShell(context) {
  * @returns {(id: string, args?: Record<string, FluentVariable>) => string}
  */
 async function getFluentStringHelper(resourceIds) {
-  const locales = Services.locale.appLocalesAsBCP47;
+  const locales = Services.locale.appLocales;
   const generator = L10nRegistry.getInstance().generateBundles(
     locales,
     resourceIds

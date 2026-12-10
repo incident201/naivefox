@@ -144,7 +144,7 @@ MozAppLaunchContext* moz_app_launch_context_new(const char* activation_token) {
 
 class nsFlatpakHandlerApp : public nsIHandlerApp {
  public:
-  NS_DECL_ISUPPORTS
+  NS_DECL_THREADSAFE_ISUPPORTS
   NS_DECL_NSIHANDLERAPP
   nsFlatpakHandlerApp() = default;
 
@@ -186,6 +186,7 @@ nsFlatpakHandlerApp::Equals(nsIHandlerApp* /*aHandlerApp*/, bool* /*_retval*/) {
 NS_IMETHODIMP
 nsFlatpakHandlerApp::LaunchWithURI(
     nsIURI* aUri, mozilla::dom::BrowsingContext* /*aBrowsingContext*/) {
+  MOZ_DIAGNOSTIC_ASSERT(NS_IsMainThread());
   nsCString spec;
   aUri->GetSpec(spec);
   GUniquePtr<GError> error;
@@ -219,7 +220,8 @@ static nsresult GetCommandFromCommandline(
   if (!g_shell_parse_argv(PromiseFlatCString(aCommandWithArguments).get(),
                           nullptr, &argv, getter_Transfers(error)) ||
       !argv[0]) {
-    g_warning("Cannot parse command with arguments: %s", error->message);
+    g_warning("Cannot parse command with arguments: %s",
+              error ? error->message : "<null error>");
     g_strfreev(argv);
     return NS_ERROR_FAILURE;
   }
@@ -320,7 +322,7 @@ nsGIOHandlerApp::GetMozIconURL(nsACString& _retval) {
 
 class nsGIOMimeApp final : public nsIGIOMimeApp {
  public:
-  NS_DECL_ISUPPORTS
+  NS_DECL_THREADSAFE_ISUPPORTS
   NS_DECL_NSIHANDLERAPP
   NS_DECL_NSIGIOMIMEAPP
 
@@ -450,7 +452,7 @@ gboolean g_app_info_launch_uris_openbsd(GAppInfo* mApp, const char* uri,
 
   if (!result) {
     g_warning("Cannot launch application %s with arg %s: %s", bin, path,
-              (*error)->message);
+              *error ? (*error)->message : "<null error>");
     return FALSE;
   }
   return TRUE;
@@ -511,7 +513,8 @@ static NS_IMETHODIMP LaunchWithURIImpl(RefPtr<GAppInfo> aInfo, nsIURI* aUri,
       aInfo, &uris, GetLaunchContext(aXDGToken).get(), getter_Transfers(error));
 #endif
   if (!result) {
-    g_warning("Cannot launch application: %s", error->message);
+    g_warning("Cannot launch application: %s",
+              error ? error->message : "<null error>");
     return NS_ERROR_FAILURE;
   }
 
@@ -521,6 +524,7 @@ static NS_IMETHODIMP LaunchWithURIImpl(RefPtr<GAppInfo> aInfo, nsIURI* aUri,
 NS_IMETHODIMP
 nsGIOMimeApp::LaunchWithURI(
     nsIURI* aUri, mozilla::dom::BrowsingContext* /*aBrowsingContext*/) {
+  MOZ_DIAGNOSTIC_ASSERT(NS_IsMainThread());
   auto promise = mozilla::widget::RequestWaylandFocusPromise();
   if (!promise) {
     return LaunchWithURIImpl(mApp, aUri);
@@ -709,6 +713,16 @@ nsGIOService::GetMimeTypeFromExtension(const nsACString& aExtension,
 #define OPENURI_INTERFACE_NAME "org.freedesktop.portal.OpenURI"
 #define SCHEME_SUPPORTED_METHOD "SchemeSupported"
 
+/* static */
+bool nsGIOService::UsesPortalForURISchemes() {
+  // GetAppForURIScheme() only asks the portal with DBus.
+#ifdef MOZ_ENABLE_DBUS
+  return widget::ShouldUsePortal(widget::PortalKind::MimeHandler);
+#else
+  return false;
+#endif
+}
+
 NS_IMETHODIMP
 nsGIOService::GetAppForURIScheme(const nsACString& aURIScheme,
                                  nsIHandlerApp** aApp) {
@@ -723,7 +737,10 @@ nsGIOService::GetAppForURIScheme(const nsACString& aURIScheme,
   // of installed applications on the system. We use SchemeSupported
   // method to check if the URI scheme is supported and then use
   // generic nsFlatpakHandlerApp which forwards launch call to the system.
-  if (widget::ShouldUsePortal(widget::PortalKind::MimeHandler)) {
+  //
+  // Callers rely on this only returning an nsFlatpakHandlerApp, or failing;
+  // see UsesPortalForURISchemes().
+  if (UsesPortalForURISchemes()) {
     LOG("  using portal");
     if (mozilla::net::IsLoopbackHostname(aURIScheme)) {
       LOG("  quit, IsLoopbackHostname");
@@ -735,8 +752,6 @@ nsGIOService::GetAppForURIScheme(const nsACString& aURIScheme,
       return NS_ERROR_FAILURE;
     }
     GUniquePtr<GError> error;
-
-    nsAppShell::DBusConnectionCheck();
     RefPtr<GDBusProxy> proxy = dont_AddRef(g_dbus_proxy_new_for_bus_sync(
         G_BUS_TYPE_SESSION, G_DBUS_PROXY_FLAGS_NONE, nullptr, OPENURI_BUS_NAME,
         OPENURI_OBJECT_PATH, OPENURI_INTERFACE_NAME,
@@ -931,13 +946,14 @@ static nsresult ShowURIImpl(nsIURI* aURI, const char* aXDGToken = nullptr) {
 #endif
           getter_Transfers(error))) {
     g_warning("Could not launch default application for URI: %s",
-              error->message);
+              error ? error->message : "<null error>");
     return NS_ERROR_FAILURE;
   }
   return NS_OK;
 }
 
 nsresult nsGIOService::ShowURI(nsIURI* aURI) {
+  MOZ_DIAGNOSTIC_ASSERT(NS_IsMainThread());
   auto promise = mozilla::widget::RequestWaylandFocusPromise();
   if (!promise) {
     LOG("nsGIOService::ShowURI() failed to get focus promise, fallback to "
@@ -1005,6 +1021,7 @@ static nsresult LaunchPath(const nsACString& aPath) {
 }
 
 nsresult nsGIOService::LaunchFile(const nsACString& aPath) {
+  MOZ_DIAGNOSTIC_ASSERT(NS_IsMainThread());
   return LaunchPath(aPath);
 }
 
@@ -1095,7 +1112,7 @@ static nsresult RevealFileViaDBusWithProxy(GDBusProxy* aProxy, nsIFile* aFile,
             },
             [file = RefPtr{aFile}, aMethod](GUniquePtr<GError>&& aError) {
               g_printerr("Failed to query file manager via %s: %s\n", aMethod,
-                         aError->message);
+                         aError ? aError->message : "<null error>");
               RevealDirectory(file, /* aForce = */ true);
             });
   } else {
@@ -1130,7 +1147,7 @@ static nsresult RevealFileViaDBusWithProxy(GDBusProxy* aProxy, nsIFile* aFile,
             },
             [file = RefPtr{aFile}, aMethod](GUniquePtr<GError>&& aError) {
               g_printerr("Failed to query file manager via %s: %s\n", aMethod,
-                         aError->message);
+                         aError ? aError->message : "<null error>");
               RevealDirectory(file, /* aForce = */ true);
             });
   }
@@ -1152,7 +1169,7 @@ static void RevealFileViaDBus(nsIFile* aFile, const char* aName,
           },
           [file = RefPtr{aFile}, aName](GUniquePtr<GError>&& aError) {
             g_printerr("Failed to create DBUS proxy for %s: %s\n", aName,
-                       aError->message);
+                       aError ? aError->message : "<null error>");
             RevealDirectory(file, /* aForce = */ true);
           });
 }
@@ -1170,6 +1187,7 @@ static void RevealFileViaDBusPortal(nsIFile* aFile) {
 #endif
 
 nsresult nsGIOService::RevealFile(nsIFile* aFile) {
+  MOZ_DIAGNOSTIC_ASSERT(NS_IsMainThread());
 #ifdef MOZ_ENABLE_DBUS
   if (ShouldUsePortal(widget::PortalKind::OpenUri)) {
     RevealFileViaDBusPortal(aFile);
@@ -1290,7 +1308,7 @@ nsGIOService::CreateAppFromCommand(nsACString const& cmd,
       G_APP_INFO_CREATE_SUPPORTS_URIS, getter_Transfers(error)));
   if (!app_info) {
     g_warning("Cannot create application info from command: %s",
-              error->message);
+              error ? error->message : "<null error>");
     return NS_ERROR_FAILURE;
   }
 
