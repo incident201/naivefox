@@ -5,7 +5,9 @@
 #include "NSSErrorsService.h"
 
 #include "mozilla/BinarySearch.h"
-#include "mozilla/intl/Localization.h"
+#ifndef MOZ_NAIVEFOX
+#  include "mozilla/intl/Localization.h"
+#endif
 #include "mozpkix/pkixnss.h"
 #include "nsNSSComponent.h"
 #include "nsPrintfCString.h"
@@ -268,6 +270,10 @@ NSSErrorsService::GetErrorMessage(nsresult aXPCOMErrorCode,
     return NS_ERROR_FAILURE;
   }
 
+#ifdef MOZ_NAIVEFOX
+  // The headless product has no Fluent localization runtime.
+  return NS_ERROR_NOT_AVAILABLE;
+#else
   if (!mL10n) {
     nsTArray<nsCString> resIds = {"toolkit/neterror/nsserrors.ftl"_ns};
     mL10n = intl::Localization::Create(resIds, true);
@@ -285,6 +291,7 @@ NSSErrorsService::GetErrorMessage(nsresult aXPCOMErrorCode,
 
   CopyUTF8toUTF16(msg, aErrorMessage);
   return NS_OK;
+#endif
 }
 
 NS_IMETHODIMP

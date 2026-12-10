@@ -34,7 +34,9 @@ class NSSErrorsService final : public nsINSSErrorsService {
 #endif
       ~NSSErrorsService();
 
+#ifndef MOZ_NAIVEFOX
   RefPtr<mozilla::intl::Localization> mL10n;
+#endif
 };
 
 bool IsNSSErrorCode(PRErrorCode code);

@@ -14,10 +14,10 @@
 #  include "CookieService.h"
 #endif
 #include "HttpLog.h"
-#include "NaiveFoxLifecycleLog.h"
-#include "SpeculativeTransaction.h"
 #include "HttpTrafficAnalyzer.h"
 #include "LoadContextInfo.h"
+#include "NaiveFoxLifecycleLog.h"
+#include "SpeculativeTransaction.h"
 #ifndef MOZ_NAIVEFOX
 #  include "HttpChannelParent.h"
 #  include "InterceptedHttpChannel.h"
@@ -145,9 +145,9 @@
 #include "nsIDNSRecord.h"
 #include "nsIEffectiveTLDService.h"
 #include "nsIHttpChannelInternal.h"
-#include "nsInterfaceRequestorAgg.h"
 #include "nsIHttpHeaderVisitor.h"
 #include "nsINetworkErrorLogging.h"
+#include "nsInterfaceRequestorAgg.h"
 #ifndef MOZ_NAIVEFOX
 #  include "nsINetworkInterceptController.h"
 #endif
@@ -1783,7 +1783,6 @@ void nsHttpChannel::SpeculativeConnect() {
   // Before we take the latency hit of dealing with the cache, try and
   // get the TCP (and SSL) handshakes going so they can overlap.
 
-
   // don't speculate if we are offline, when doing http upgrade (i.e.
   // websockets bootstrap), or if we can't do keep-alive (because then we
   // couldn't reuse the speculative connection anyhow).
@@ -1812,11 +1811,10 @@ void nsHttpChannel::SpeculativeConnect() {
   bool httpsRRAllowed = !(mCaps & NS_HTTP_DISALLOW_HTTPS_RR) &&
                         !(mCaps & NS_HTTP_USE_HAPPY_EYEBALLS);
   uint32_t speculativeCaps =
-      mCaps & (NS_HTTP_DISALLOW_SPDY | NS_HTTP_TRR_MODE_MASK |
-               NS_HTTP_DISABLE_IPV4 | NS_HTTP_DISABLE_IPV6 |
-               NS_HTTP_DISALLOW_HTTP3 | NS_HTTP_REFRESH_DNS);
+      mCaps &
+      (NS_HTTP_DISALLOW_SPDY | NS_HTTP_TRR_MODE_MASK | NS_HTTP_DISABLE_IPV4 |
+       NS_HTTP_DISABLE_IPV6 | NS_HTTP_DISALLOW_HTTP3 | NS_HTTP_REFRESH_DNS);
   bool fetchHTTPSRR = nsHttpHandler::EchConfigEnabled() && httpsRRAllowed;
-
 
   (void)gHttpHandler->MaybeSpeculativeConnectWithHTTPSRR(
       mConnectionInfo, callbacks, speculativeCaps, fetchHTTPSRR);
@@ -2317,7 +2315,6 @@ nsresult nsHttpChannel::InitTransaction() {
         mLoadInfo->TriggeringPrincipal()->IsSystemPrincipal()) {
       transaction->RetainNaiveFoxRoutedHost();
     }
-
   }
 #endif
 
@@ -2376,8 +2373,6 @@ HttpTrafficCategory nsHttpChannel::CreateTrafficCategory() {
       NS_UsePrivateBrowsing(this), isSystemPrincipal, isThirdParty, cos, tc);
 #endif
 }
-
-
 
 void nsHttpChannel::SetCachedContentType() {
   if (!mResponseHead) {
@@ -3919,8 +3914,11 @@ nsresult nsHttpChannel::ContinueProcessNormal(nsresult rv) {
       // Since we only offer dictionaries we've stored, not storing them here
       // keeps dictionary compression off for these connections.
       if (!dictionary.IsEmpty() &&
-          StaticPrefs::network_http_dictionaries_require_built_in_root() &&
-          !nsMixedContentBlocker::IsPotentiallyTrustworthyLoopbackURL(mURI)) {
+          StaticPrefs::network_http_dictionaries_require_built_in_root()
+#ifndef MOZ_NAIVEFOX
+          && !nsMixedContentBlocker::IsPotentiallyTrustworthyLoopbackURL(mURI)
+#endif
+      ) {
         bool builtInRoot = false;
         if (!mSecurityInfo ||
             NS_FAILED(mSecurityInfo->GetIsBuiltCertChainRootBuiltInRoot(
@@ -5872,7 +5870,6 @@ nsHttpChannel::OnCacheEntryAvailable(nsICacheEntry* entry, bool aNew,
        "new=%d status=%" PRIx32 "] for %s",
        this, entry, aNew, static_cast<uint32_t>(status), mSpec.get()));
 
-
   // The cache callback arrived (or we're tearing down); the backstop timer is
   // no longer needed.
   CancelCacheWaitTimer();
@@ -5913,7 +5910,6 @@ nsresult nsHttpChannel::OnCacheEntryAvailableInternal(nsICacheEntry* entry,
     return mStatus;
   }
 
-
   rv = OnNormalCacheEntryAvailable(entry, aNew, status);
 
   if (NS_FAILED(rv) && (mLoadFlags & LOAD_ONLY_FROM_CACHE)) {
@@ -5928,7 +5924,6 @@ nsresult nsHttpChannel::OnCacheEntryAvailableInternal(nsICacheEntry* entry,
   if (AwaitingCacheCallbacks()) {
     return NS_OK;
   }
-
 
   return TriggerNetwork();
 }
@@ -12627,7 +12622,6 @@ nsresult nsHttpChannel::OnCacheWaitTimeout() {
   if (!LoadIsPending() || !AwaitingCacheCallbacks()) {
     return NS_OK;
   }
-
 
   LOG(("  cache entry wait timed out, forcing network [this=%p]", this));
   {

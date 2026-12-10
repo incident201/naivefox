@@ -17,6 +17,7 @@
 #include "nsINamed.h"
 #include "nsIObserver.h"
 #include "nsITimer.h"
+#include "nsRefPtrHashtable.h"
 #include "nsTArray.h"
 #include "nsTHashSet.h"
 #include "nsThreadUtils.h"

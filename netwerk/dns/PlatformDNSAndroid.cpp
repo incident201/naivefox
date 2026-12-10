@@ -11,8 +11,10 @@
 #include "mozilla/Atomics.h"
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/glean/NetwerkMetrics.h"
-#include "mozilla/java/GeckoAppShellWrappers.h"
-#include "mozilla/jni/Utils.h"
+#ifndef MOZ_NAIVEFOX
+#  include "mozilla/java/GeckoAppShellWrappers.h"
+#  include "mozilla/jni/Utils.h"
+#endif
 #include "mozilla/net/DNSPacket.h"
 #include "nsIDNSService.h"
 
@@ -26,6 +28,9 @@ static Atomic<bool> sLibLoading{false};
 // Android framework (ConnectivityManager). Used for RFC 9462 DDR verification:
 // any of these resolvers may have answered the query, so verification accepts a
 // designated resolver whose certificate covers any one of them.
+#ifdef MOZ_NAIVEFOX
+static void CaptureResolverAddrs(nsTArray<NetAddr>&) {}
+#else
 static void CaptureResolverAddrs(nsTArray<NetAddr>& aOut) {
   if (!jni::IsAvailable()) {
     return;
@@ -47,6 +52,7 @@ static void CaptureResolverAddrs(nsTArray<NetAddr>& aOut) {
     }
   }
 }
+#endif
 
 // https://developer.android.com/ndk/reference/group/networking#android_res_nquery
 // The function android_res_nquery is defined in <android/multinetwork.h>

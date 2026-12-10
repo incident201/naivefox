@@ -468,6 +468,49 @@ imports cannot replace that list, and ordinary Firefox builds are unchanged.
 Acceptance: the staged Linux, Wine and Android runtime gates trust only the
 fixture CA supplied through SSL_CERT_FILE and still reject an untrusted origin.
 
+## NF-UPSTREAM-030: dictionary trust check without the DOM security module
+
+Files:
+
+```text
+netwerk/protocol/http/nsHttpChannel.cpp
+netwerk/protocol/http/nsHttpConnectionMgr.h
+```
+
+Upstream requires a built-in certificate root before storing HTTP dictionaries,
+with a loopback exception provided by `nsMixedContentBlocker` from
+`dom/security`. The lean product does not link that module, so the loopback
+exception is omitted under `MOZ_NAIVEFOX` and only the built-in-root
+requirement remains. The resolution is fail closed: a loopback origin without a
+built-in root does not store dictionaries. `nsHttpConnectionMgr.h` includes
+`nsRefPtrHashtable.h` directly because the lean unified build does not obtain it
+transitively.
+
+Review obligations: dictionary storage stays disabled unless the response
+security info reports a built-in root; ordinary Firefox keeps the loopback
+exception; the product build links without the DOM security module.
+
+## NF-UPSTREAM-031: NSS error strings without Fluent
+
+Files:
+
+```text
+security/manager/ssl/NSSErrorsService.cpp
+security/manager/ssl/NSSErrorsService.h
+```
+
+Upstream formats `NSSErrorsService::GetErrorMessage` through
+`mozilla::intl::Localization` and Fluent resource files. The headless product
+does not link the Fluent localization runtime or browser localization
+resources. Under `MOZ_NAIVEFOX` the localization member, include and formatting
+path are omitted and `GetErrorMessage` returns `NS_ERROR_NOT_AVAILABLE`.
+`GetErrorName`, code classification and all other NSS error behavior are
+unchanged.
+
+Review obligations: the lean build links without the Fluent runtime and
+localization resources; callers that only need the error name are unaffected;
+ordinary Firefox keeps upstream localized messages.
+
 ## Adding or removing an entry
 
 Use the next stable identifier and record:
