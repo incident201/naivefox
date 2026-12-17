@@ -2084,6 +2084,20 @@ mozilla::ipc::IPCResult BrowserParent::RecvSynthesizeNativeTouchpadDoubleTap(
   return IPC_OK();
 }
 
+mozilla::ipc::IPCResult
+BrowserParent::RecvSynthesizeNativeTouchpadPressureStage(
+    const LayoutDeviceIntPoint& aPoint, const int32_t& aStage,
+    const Maybe<uint64_t>& aCallbackId) {
+  NS_ENSURE_TRUE(xpc::IsInAutomation(), IPC_FAIL(this, "Unexpected event"));
+
+  nsCOMPtr<nsISynthesizedEventCallback> callback =
+      SynthesizedEventCallback::MaybeCreate(this, aCallbackId);
+  if (nsCOMPtr<nsIWidget> widget = GetWidget()) {
+    widget->SynthesizeNativeTouchpadPressureStage(aPoint, aStage, callback);
+  }
+  return IPC_OK();
+}
+
 mozilla::ipc::IPCResult BrowserParent::RecvSynthesizeNativeTouchpadPan(
     const TouchpadGesturePhase& aEventPhase, const LayoutDeviceIntPoint& aPoint,
     const double& aDeltaX, const double& aDeltaY, const int32_t& aModifierFlags,
@@ -2497,7 +2511,7 @@ mozilla::ipc::IPCResult BrowserParent::RecvNotifyIMEFocus(
   return IPC_OK();
 }
 
-mozilla::ipc::IPCResult BrowserParent::RecvNotifyIMETextChange(
+mozilla::ipc::IPCResult BrowserParent::RecvNotifyIMEContentChange(
     const ContentCache& aContentCache,
     const IMENotification& aIMENotification) {
   nsCOMPtr<nsIWidget> widget = GetTextInputHandlingWidget();
@@ -2508,7 +2522,7 @@ mozilla::ipc::IPCResult BrowserParent::RecvNotifyIMETextChange(
     return IPC_FAIL(this, "Invalid content cache data");
   }
   mContentCache.AssignContent(aContentCache, widget, &aIMENotification);
-  mContentCache.MaybeNotifyIME(widget, aIMENotification);
+  mContentCache.MaybeNotifyIME(*widget, aIMENotification);
   return IPC_OK();
 }
 
@@ -2523,22 +2537,7 @@ mozilla::ipc::IPCResult BrowserParent::RecvNotifyIMECompositionUpdate(
     return IPC_FAIL(this, "Invalid content cache data");
   }
   mContentCache.AssignContent(aContentCache, widget, &aIMENotification);
-  mContentCache.MaybeNotifyIME(widget, aIMENotification);
-  return IPC_OK();
-}
-
-mozilla::ipc::IPCResult BrowserParent::RecvNotifyIMESelection(
-    const ContentCache& aContentCache,
-    const IMENotification& aIMENotification) {
-  nsCOMPtr<nsIWidget> widget = GetTextInputHandlingWidget();
-  if (!widget || !IMEStateManager::DoesBrowserParentHaveIMEFocus(this)) {
-    return IPC_OK();
-  }
-  if (NS_WARN_IF(!aContentCache.IsValid())) {
-    return IPC_FAIL(this, "Invalid content cache data");
-  }
-  mContentCache.AssignContent(aContentCache, widget, &aIMENotification);
-  mContentCache.MaybeNotifyIME(widget, aIMENotification);
+  mContentCache.MaybeNotifyIME(*widget, aIMENotification);
   return IPC_OK();
 }
 
@@ -2564,21 +2563,6 @@ mozilla::ipc::IPCResult BrowserParent::RecvNotifyIMEMouseButtonEvent(
   }
   nsresult rv = IMEStateManager::NotifyIME(aIMENotification, widget, this);
   *aConsumedByIME = rv == NS_SUCCESS_EVENT_CONSUMED;
-  return IPC_OK();
-}
-
-mozilla::ipc::IPCResult BrowserParent::RecvNotifyIMEPositionChange(
-    const ContentCache& aContentCache,
-    const IMENotification& aIMENotification) {
-  nsCOMPtr<nsIWidget> widget = GetTextInputHandlingWidget();
-  if (!widget || !IMEStateManager::DoesBrowserParentHaveIMEFocus(this)) {
-    return IPC_OK();
-  }
-  if (NS_WARN_IF(!aContentCache.IsValid())) {
-    return IPC_FAIL(this, "Invalid content cache data");
-  }
-  mContentCache.AssignContent(aContentCache, widget, &aIMENotification);
-  mContentCache.MaybeNotifyIME(widget, aIMENotification);
   return IPC_OK();
 }
 
@@ -3992,6 +3976,15 @@ nsresult BrowserParent::HandleEvent(Event* aEvent) {
   aEvent->GetType(eventType);
   if (eventType.EqualsLiteral("MozUpdateWindowPos") ||
       eventType.EqualsLiteral("fullscreenchange")) {
+    if (eventType.EqualsLiteral("fullscreenchange") &&
+        aEvent->GetComposedTarget() ==
+            static_cast<EventTarget*>(mFrameElement)) {
+      // The child resizes its document ahead of a fullscreen change (see
+      // nsDOMWindowUtils::HandleFullscreenRequests), guessing the size it will
+      // get. Send our dimensions even if they did not change, so that a wrong
+      // guess gets corrected.
+      mUpdatedDimensions = false;
+    }
     // Events that signify the window moving are used to update the position
     // and notify the BrowserChild.
     return UpdatePosition();

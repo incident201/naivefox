@@ -112,6 +112,7 @@ import org.mozilla.fenix.components.appstate.AppAction.ContentRecommendationsAct
 import org.mozilla.fenix.components.appstate.AppAction.ReviewPromptAction.CheckIfEligibleForReviewPrompt
 import org.mozilla.fenix.components.appstate.AppState
 import org.mozilla.fenix.components.components
+import org.mozilla.fenix.components.metrics.MetricsUtils.TabGroupAccessPoint
 import org.mozilla.fenix.components.metrics.installSourcePackage
 import org.mozilla.fenix.components.toolbar.ToolbarPosition
 import org.mozilla.fenix.components.toolbar.TopDividerColumn
@@ -259,11 +260,12 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
                     TabGroupsStripMiddleware(
                         tabDataCoordinator = requireComponents.tabDataCoordinator,
                         isHomepageAsNewTabEnabled = { context?.components?.settings?.enableHomepageAsNewTab ?: false },
-                        expandGroup = { navigateToExpandedTabGroup(it) },
+                        expandGroup = { navigateToExpandedTabGroup(it, TabGroupAccessPoint.GROUP_STRIP) },
                         scope = lifecycleScope,
                     ),
                     TabGroupsStripTelemetryMiddleware(
-                        isHomepageAsNewTabEnabled = { context?.components?.settings?.enableHomepageAsNewTab ?: false }
+                        accessPoint = TabGroupAccessPoint.GROUP_STRIP,
+                        isHomepageAsNewTabEnabled = { context?.components?.settings?.enableHomepageAsNewTab ?: false },
                     ),
                 )
         )
@@ -441,29 +443,27 @@ class HomeFragment : Fragment(), UserInteractionHandler, OnLongPressedListener {
     ): SwipeGestureLayout {
         val fill = ViewGroup.LayoutParams.MATCH_PARENT
         val matchParent = { FrameLayout.LayoutParams(fill, fill) }
+        val tabPreview =
+            TabPreview(context).apply {
+                visibility = View.GONE
+                isClickable = false
+                isFocusable = false
+            }
+        homeTabPreview = tabPreview
         return SwipeGestureLayout(context).apply {
             layoutParams = ViewGroup.LayoutParams(fill, fill)
             addView(composeView, matchParent())
-            addView(
-                TabPreview(context)
-                    .apply {
-                        visibility = View.GONE
-                        isClickable = false
-                        isFocusable = false
-                        ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
-                            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-                            v.updatePadding(
-                                left = bars.left,
-                                top = bars.top,
-                                right = bars.right,
-                                bottom = bars.bottom,
-                            )
-                            insets
-                        }
-                    }
-                    .also { homeTabPreview = it },
-                matchParent(),
-            )
+            addView(tabPreview, matchParent())
+            ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                tabPreview.updatePadding(
+                    left = bars.left,
+                    top = bars.top,
+                    right = bars.right,
+                    bottom = bars.bottom,
+                )
+                insets
+            }
         }
     }
 

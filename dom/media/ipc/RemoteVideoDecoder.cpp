@@ -207,7 +207,6 @@ RemoteVideoDecoderParent::RemoteVideoDecoderParent(
 
 void RemoteVideoDecoderParent::ActorDestroy(ActorDestroyReason aWhy) {
   MOZ_ASSERT(OnManagerThread());
-  mVideoBridgeRequest.DisconnectIfExists();
   mIdentifierRequest.DisconnectIfExists();
   RemoteDecoderParent::ActorDestroy(aWhy);
 }
@@ -225,47 +224,54 @@ IPCResult RemoteVideoDecoderParent::RecvConstruct(
     return IPC_OK();
   }
 
-  // If the compositor is being recreated, wait for the new video bridge so that
-  // we can share the decoded frames with it.
-  layers::VideoBridgeChild::WaitUntilReady()
+  GetTextureFactoryIdentifier()
       ->Then(GetCurrentSerialEventTarget(), __func__,
              [self = RefPtr{this}, resolver = std::move(aResolver)](
-                 const GenericNonExclusivePromise::ResolveOrRejectValue&
+                 TextureFactoryIdentifierPromise::ResolveOrRejectValue&&
                      aValue) mutable {
-               self->mVideoBridgeRequest.Complete();
+               self->mIdentifierRequest.Complete();
                if (aValue.IsReject()) {
-                 resolver(MediaResult(NS_ERROR_DOM_MEDIA_CANCELED, __func__));
+                 resolver(MediaResult(aValue.RejectValue(), __func__));
                  return;
                }
-               self->RequestTextureFactoryIdentifier(std::move(resolver));
+               self->CreateDecoder(aValue.ResolveValue(), std::move(resolver));
              })
-      ->Track(mVideoBridgeRequest);
+      ->Track(mIdentifierRequest);
   return IPC_OK();
 }
 
-void RemoteVideoDecoderParent::RequestTextureFactoryIdentifier(
-    ConstructResolver&& aResolver) {
-  MOZ_ASSERT(OnManagerThread());
-  RefPtr<layers::VideoBridgeChild> videoBridge =
-      layers::VideoBridgeChild::GetSingleton();
-  if (!videoBridge || !videoBridge->CanSend()) {
-    CreateDecoder(Nothing(), std::move(aResolver));
-    return;
-  }
-
-  // Ask the compositor for its identifier, since the content process may not
-  // have the current one, e.g. if the GPU process is being recreated.
-  videoBridge->SendGetTextureFactoryIdentifier()
-      ->Then(GetCurrentSerialEventTarget(), __func__,
-             [self = RefPtr{this}, resolver = std::move(aResolver)](
-                 layers::VideoBridgeChild::GetTextureFactoryIdentifierPromise::
-                     ResolveOrRejectValue&& aValue) mutable {
-               self->mIdentifierRequest.Complete();
-               self->CreateDecoder(
-                   aValue.IsResolve() ? Some(aValue.ResolveValue()) : Nothing(),
-                   std::move(resolver));
-             })
-      ->Track(mIdentifierRequest);
+/* static */
+RefPtr<RemoteVideoDecoderParent::TextureFactoryIdentifierPromise>
+RemoteVideoDecoderParent::GetTextureFactoryIdentifier() {
+  MOZ_ASSERT(RemoteMediaManagerParent::OnManagerThread());
+  // If the compositor is being recreated, wait for the new video bridge so that
+  // we can share the decoded frames with it.
+  return layers::VideoBridgeChild::WaitUntilReady()->Then(
+      GetCurrentSerialEventTarget(), __func__,
+      [](const GenericNonExclusivePromise::ResolveOrRejectValue& aValue)
+          -> RefPtr<TextureFactoryIdentifierPromise> {
+        if (aValue.IsReject()) {
+          return TextureFactoryIdentifierPromise::CreateAndReject(
+              NS_ERROR_DOM_MEDIA_CANCELED, __func__);
+        }
+        RefPtr<layers::VideoBridgeChild> videoBridge =
+            layers::VideoBridgeChild::GetSingleton();
+        if (!videoBridge || !videoBridge->CanSend()) {
+          return TextureFactoryIdentifierPromise::CreateAndResolve(Nothing(),
+                                                                   __func__);
+        }
+        // Ask the compositor for its identifier, since the content process may
+        // not have the current one, e.g. if the GPU process is being
+        // recreated.
+        return videoBridge->SendGetTextureFactoryIdentifier()->Then(
+            GetCurrentSerialEventTarget(), __func__,
+            [](layers::VideoBridgeChild::GetTextureFactoryIdentifierPromise::
+                   ResolveOrRejectValue&& aValue) {
+              return TextureFactoryIdentifierPromise::CreateAndResolve(
+                  aValue.IsResolve() ? Some(aValue.ResolveValue()) : Nothing(),
+                  __func__);
+            });
+      });
 }
 
 void RemoteVideoDecoderParent::CreateDecoder(
@@ -359,6 +365,17 @@ MediaResult RemoteVideoDecoderParent::AdjustDecodeError(
                                        aError.Description().get()));
   }
   return aError;
+}
+
+// PlanarYCbCrImage::BuildSurfaceDescriptorBuffer drops alpha and cannot carry
+// plane skips, so such frames get Nothing() and read back as RGB.
+static Maybe<ChromaSubsampling> ChromaSubsamplingForReadback(
+    const PlanarYCbCrData* aData) {
+  if (!aData || aData->mAlpha || aData->mYSkip || aData->mCbSkip ||
+      aData->mCrSkip) {
+    return Nothing();
+  }
+  return Some(aData->mChromaSubsampling);
 }
 
 MediaResult RemoteVideoDecoderParent::ProcessDecodedData(
@@ -478,8 +495,9 @@ MediaResult RemoteVideoDecoderParent::ProcessDecodedData(
             ? VideoBridgeSource::GpuProcess
             : (XRE_IsRDDProcess() ? VideoBridgeSource::RddProcess
                                   : VideoBridgeSource::MFMediaEngineCDMProcess),
-        size, video->mImage->GetColorDepth(), sd, yuvColorSpace, colorPrimaries,
-        transferFunction, colorRange);
+        size, video->mImage->GetColorDepth(),
+        needStorage ? ChromaSubsamplingForReadback(imageData) : Nothing(), sd,
+        yuvColorSpace, colorPrimaries, transferFunction, colorRange);
     MOZ_LOG_FMT(
         gRemoteDecodeLog, LogLevel::Verbose,
         "Remote video ts={} send via {}: {}", video->mTime.ToMicroseconds(),

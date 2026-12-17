@@ -161,8 +161,7 @@ class DocumentLoadListener : public nsIInterfaceRequestor,
       uint32_t aCacheKey, const Maybe<uint64_t>& aChannelId,
       const TimeStamp& aAsyncOpenTime, nsDOMNavigationTiming* aTiming,
       Maybe<dom::ClientInfo>&& aInfo, bool aUriModified,
-      Maybe<bool> aIsEmbeddingBlockedError, dom::ContentParent* aContentParent,
-      nsresult* aRv);
+      dom::ContentParent* aContentParent, nsresult* aRv);
 
   RefPtr<OpenPromise> OpenObject(
       nsDocShellLoadState* aLoadState, uint32_t aCacheKey,
@@ -184,6 +183,11 @@ class DocumentLoadListener : public nsIInterfaceRequestor,
   static uint32_t SecurityFlagsForLoadInfo(nsDocShellLoadState*);
   static uint32_t EffectiveSandboxFlags(uint32_t aBaseSandboxFlags,
                                         nsSecurityFlags);
+
+  // Whether a load of aURI into a frame embedded by aEmbedder is refused
+  // because too many ancestors of that frame already have the same URL.
+  static bool IsRecursiveFrameLoad(nsIURI* aURI,
+                                   dom::WindowGlobalParent* aEmbedder);
 
   // Creates a DocumentLoadListener directly in the parent process and opens it,
   // without needing an existing DocumentChannel.
@@ -227,6 +231,12 @@ class DocumentLoadListener : public nsIInterfaceRequestor,
   void Cancel(const nsresult& aStatusCode, const nsACString& aReason);
 
   nsIChannel* GetChannel() const { return mChannel; }
+
+  // Returns the document load of the browsing context aChannel is loading in,
+  // if aChannel is the channel of that load (or the inner channel of its
+  // view-source channel). Parent process only.
+  static already_AddRefed<DocumentLoadListener> GetForChannel(
+      nsIChannel* aChannel);
 
   // Called while the loadInfo of a redirect target is cloned, before any
   // redirect sink sees the new channel: updates the container in aAttrs to the

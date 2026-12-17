@@ -116,6 +116,15 @@ var BrowserCommands = {
     duplicateTabIn(gBrowser.selectedTab, "tab");
   },
 
+  unloadTab() {
+    if (!window.toolbar.visible) {
+      return;
+    }
+    gBrowser.explicitUnloadTabs(gBrowser.selectedTabs, {
+      openTabIfNeeded: false,
+    });
+  },
+
   reloadOrDuplicate(aEvent) {
     aEvent = BrowserUtils.getRootEvent(aEvent);
     const accelKeyPressed =
@@ -410,7 +419,21 @@ var BrowserCommands = {
   tryToCloseWindow(event) {
     if (WindowIsClosing(event)) {
       window.close();
+      return true;
     } // WindowIsClosing does all the necessary checks
+    return false;
+  },
+
+  closeAllWindows() {
+    const windows = Array.from(Services.wm.getEnumerator("navigator:browser"));
+    for (const win of windows) {
+      if (win.closed) {
+        continue;
+      }
+      if (!win.BrowserCommands.tryToCloseWindow()) {
+        break;
+      }
+    }
   },
 
   /**

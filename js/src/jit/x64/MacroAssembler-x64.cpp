@@ -534,7 +534,7 @@ static void AssertValidPayload(MacroAssembler& masm, JSValueType type,
   masm.movq(payload, scratch);
   masm.shrq(Imm32(PayloadSize(type)), scratch);
   masm.branchTestPtr(Assembler::Zero, scratch, scratch, &upperBitsZeroed);
-  masm.breakpoint();
+  masm.crash();
   masm.bind(&upperBitsZeroed);
 #endif
 }
@@ -651,7 +651,7 @@ void MacroAssemblerX64::boxValue(Register type, Register src, Register dest) {
                       &isPointerSized);
     asMasm().branch32(Assembler::Equal, type, Imm32(JSVAL_TYPE_OBJECT),
                       &isPointerSized);
-    breakpoint();
+    crash();
     {
       bind(&isNullOrUndefined);
       shrq(Imm32(PayloadSize(JSVAL_TYPE_NULL)), scratch);
@@ -677,7 +677,7 @@ void MacroAssemblerX64::boxValue(Register type, Register src, Register dest) {
     // All bits above the payload must be zeroed.
     Label upperBitsZeroed;
     asMasm().branchTestPtr(Assembler::Zero, scratch, scratch, &upperBitsZeroed);
-    breakpoint();
+    crash();
     bind(&upperBitsZeroed);
   }
 #endif
@@ -803,6 +803,20 @@ void MacroAssemblerX64::handleFailureWithHandlerTail(
   // restore token that was left when we last switched away from it.
   loadPtr(Address(rsp, ResumeFromException::offsetOfShadowStackSwitchPointer()),
           rax);
+#  ifdef ENABLE_WASM_JSPI
+  // If the exception was thrown on the main stack from a JIT exit, the main
+  // shadow stack may be below where it was last switched away from. Unwind it
+  // back to rfe->baseHandlers->returnTarget.shadowStackPointer first, so that
+  // we leave a restore token where the next switch back expects.
+  Label noShadowStackSwitch;
+  asMasm().branchTestPtr(Assembler::Zero, rax, rax, &noShadowStackSwitch);
+  loadPtr(Address(rsp, ResumeFromException::offsetOfBaseHandlers()), rcx);
+  loadPtr(Address(rcx, offsetof(wasm::Handlers, returnTarget) +
+                           offsetof(wasm::SwitchTarget, shadowStackPointer)),
+          rcx);
+  unwindToShadowStackPtr(rcx, rdx);
+  bind(&noShadowStackSwitch);
+#  endif
   switchToShadowStackPtr(rax);
   loadPtr(Address(rsp, ResumeFromException::offsetOfShadowStackPointer()), rax);
   unwindToShadowStackPtr(rax, rcx);
@@ -2159,6 +2173,7 @@ void MacroAssembler::wasmCheckSlowCallsite(Register ra, Label* notSlow,
 template <size_t CmpSize, size_t MoveSize>
 void MacroAssemblerX64::cmpMove(Condition cond, Register lhs, Register rhs,
                                 Register falseVal, Register trueValAndDest) {
+  MaybeUseCheaperCondition(cond, lhs, rhs);
   if constexpr (CmpSize == 32) {
     cmp32(lhs, rhs);
   } else {
@@ -2231,6 +2246,7 @@ template <size_t CmpSize, size_t LoadSize>
 void MacroAssemblerX64::cmpLoad(Condition cond, Register lhs, Register rhs,
                                 const Address& falseVal,
                                 Register trueValAndDest) {
+  MaybeUseCheaperCondition(cond, lhs, rhs);
   if constexpr (CmpSize == 32) {
     cmp32(lhs, rhs);
   } else {

@@ -105,8 +105,6 @@ ChromeUtils.defineESModuleGetters(this, {
   LoginHelper: "resource://gre/modules/LoginHelper.sys.mjs",
   NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
   OSKeyStore: "resource://gre/modules/OSKeyStore.sys.mjs",
-  SelectionChangedMenulist:
-    "resource:///modules/SelectionChangedMenulist.sys.mjs",
   ShortcutUtils: "resource://gre/modules/ShortcutUtils.sys.mjs",
   SiteDataManager: "resource:///modules/SiteDataManager.sys.mjs",
   TransientPrefs: "resource:///modules/TransientPrefs.sys.mjs",
@@ -506,7 +504,7 @@ const CONFIG_PANES = Object.freeze({
     visible: () => srdSectionEnabled("tabsBrowsing"),
   },
   translations: {
-    parent: srdSectionEnabled("languages") ? "languages" : "general",
+    parent: "languages",
     l10nId: "settings-translations-subpage-header",
     groupIds: [
       "translationsAutomaticTranslation",
@@ -519,7 +517,7 @@ const CONFIG_PANES = Object.freeze({
   vpnSiteRules: {
     parent: "privacy",
     l10nId: "ip-protection-site-rules-header-1",
-    groupIds: ["vpnSiteRules"],
+    groupIds: ["vpnSiteRules", "vpnBrowserRules"],
   },
   containers: {
     parent: srdSectionEnabled("tabsBrowsing") ? "tabsBrowsing" : "general",
@@ -787,11 +785,6 @@ async function gotoPref(
   let item;
   let unknownCategory = false;
   if (category != "paneSearchResults") {
-    // Hide second level headers in normal view
-    for (let element of document.querySelectorAll(".search-header")) {
-      element.hidden = true;
-    }
-
     item = /** @type {HTMLElement} */ (
       categories.querySelector(
         'moz-page-nav-button[view="' + CSS.escape(category) + '"]'

@@ -143,10 +143,6 @@ const PREF_DEFAULTS = [
 ChromeUtils.defineLazyGetter(lazy, "logConsole", function () {
   return console.createInstance({
     logModule: "PrefsFeed",
-    // @backward-compat { version 162 }
-    // Older versions ignore logModule and name the module after the prefix.
-    // Remove prefix: once 162 reaches Release.
-    prefix: "PrefsFeed",
     maxLogLevel: Services.prefs.getBoolPref(
       "browser.newtabpage.activity-stream.activationWindow.log",
       false
@@ -424,16 +420,7 @@ export class PrefsFeed {
     }
 
     const trainhopDefaults = new Map([
-      // Bug 2021055: lets an experiment that turns on the weather forecast
-      // also pick its initial display mode (e.g. "simple" vs "detailed").
-      // Ignored unless the same config enables the forecast.
-      [
-        "weather.display",
-        valueObj.widgets?.weatherForecastEnabled
-          ? ofType(valueObj.weather?.display, "string") || undefined
-          : undefined,
-      ],
-      // Overrides the migration default computed by getWeatherWidgetSize().
+      // Does not reach users whose size was saved by _migrateWeatherSize().
       [
         "widgets.weather.size",
         ofType(valueObj.widgets?.weatherSize, "string") || undefined,

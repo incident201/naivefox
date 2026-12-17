@@ -93,7 +93,7 @@
 //!
 
 use api::{BorderRadius, ClipMode, ClipId, ClipChainId};
-use api::{FillRule, ImageKey, ImageRendering, Path, StrokeStyle};
+use api::{ExternalImageData, ExternalImageType, FillRule, ImageBufferKind, ImageKey, ImageRendering, Path, StrokeStyle};
 use api::interning::Handle;
 use api::units::*;
 use crate::dl_interner::{DlHandle, DlResolve, DlResolveContext, DlStore};
@@ -1320,7 +1320,23 @@ impl ClipNodeInfo {
                 tile: None,
             };
 
+            // Image masks do not track the render task that produces a
+            // snapshot, so they can't use one.
+            if resource_cache.is_snapshot_image(image) {
+                warn!("Clip mask with snapshot image key {:?}", request.key);
+                return None;
+            }
+
             if let Some(props) = resource_cache.get_image_properties(image) {
+                // Image masks only support sources that are sampled as regular
+                // 2D textures.
+                if let Some(ExternalImageData { image_type: ExternalImageType::TextureHandle(kind), .. }) = props.external_image {
+                    if kind != ImageBufferKind::Texture2D {
+                        warn!("Clip mask with unsupported texture kind {:?}", kind);
+                        return None;
+                    }
+                }
+
                 if let Some(tile_size) = props.tiling {
                     let tile_range_start = mask_tiles.len();
 

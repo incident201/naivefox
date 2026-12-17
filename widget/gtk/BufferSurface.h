@@ -9,34 +9,17 @@
 #include <stdint.h>
 
 #include "GLTypes.h"
+#include "mozilla/Mutex.h"
 #include "mozilla/RefPtr.h"
+#include "mozilla/Span.h"
 #include "mozilla/gfx/Point.h"
 #include "mozilla/gfx/Types.h"
 #include "nsISupportsImpl.h"
 #include "nsString.h"
+#include "nsTArray.h"
 
 typedef void* EGLImageKHR;
 struct wl_buffer;
-
-// The files bellow has exact description of all formats:
-// media/ffvpx/libavutil/pixdesc.h
-// media/ffvpx/libavutil/pixdesc.c
-
-#ifndef VA_FOURCC_NV12
-#  define VA_FOURCC_NV12 0x3231564E
-#endif
-#ifndef VA_FOURCC_I420
-#  define VA_FOURCC_I420 0x30323449
-#endif
-#ifndef VA_FOURCC_YV12
-#  define VA_FOURCC_YV12 0x32315659
-#endif
-#ifndef VA_FOURCC_P010
-#  define VA_FOURCC_P010 0x30313050
-#endif
-#ifndef VA_FOURCC_P016
-#  define VA_FOURCC_P016 0x36313050
-#endif
 
 #define BUFFER_SURFACE_PLANES 4
 
@@ -97,6 +80,7 @@ class BufferSurface {
   // changes to upload it again on next CreateTextures(). All planes are
   // refreshed at once to keep them in sync.
   void MarkTextureDirty() { mTextureIsDirty = true; }
+  bool IsTextureDirty() const { return mTextureIsDirty; }
   // Release all textures/EGLImages created over this surface
   // and the GL context they're tied to.
   void ReleaseTextures();
@@ -213,8 +197,51 @@ class BufferSurface {
   bool HasValidYUVSize() const;
   bool SupportsDirectComposition();
 
+  // Creates a global reference counter objects attached to the surface.
+  // It's created as unreferenced, i.e. IsGlobalRefSet() returns false
+  // right after GlobalRefCountCreate() call.
+  //
+  // The counter is shared by all surface instances across processes
+  // so it tracks global surface usage.
+  //
+  // The counter is automatically referenced when a new surface instance is
+  // created with SurfaceDescriptor (usually copied to another process over IPC)
+  // and it's unreferenced when surface is deleted.
+  //
+  // So without any additional GlobalRefAdd()/GlobalRefRelease() calls
+  // the IsGlobalRefSet() returns true if any other process use the surface.
+  void GlobalRefCountCreate();
+  void GlobalRefCountDestroy();
+
+  // If global reference counter was created by GlobalRefCountCreate()
+  // returns true when there's an active surface reference.
+  bool IsGlobalRefSet();
+
+  // Returns the file descriptor of the global reference counter,
+  // or 0 if the counter was not created. The descriptor stays owned
+  // by the surface.
+  int GetGlobalRefCountFd();
+
+  // Query GlobalRefSet() once by a single poll() call and stores one result
+  // per file descriptor to aRefSet. aRefCountFds holds descriptors obtained
+  // by GetGlobalRefCountFd().
+  static void GetGlobalRefsSet(mozilla::Span<const int> aRefCountFds,
+                               nsTArray<bool>& aRefSet);
+
+  // Add/Remove additional reference to the surface global reference counter.
+  void GlobalRefAdd();
+  void GlobalRefAddLocked(const mozilla::MutexAutoLock& aProofOfLock);
+
+  void GlobalRefRelease();
+
+  // Import global ref count object from IPC by file descriptor.
+  // This adds global ref count reference to the surface.
+  void GlobalRefCountImport(int aFd);
+  // Export global ref count object by file descriptor.
+  int GlobalRefCountExport();
+
  protected:
-  BufferSurface() = default;
+  BufferSurface();
   virtual ~BufferSurface();
 
   // Create texture over aPlane, it's called by CreateTextures() only.
@@ -235,10 +262,7 @@ class BufferSurface {
   size_t GetUsedMemory(int aWidth, int aHeight) const;
 
   // Actual FOURCC format of whole surface (includes all planes).
-  // Some formats can't be described by fourcc only (YUV420P10 for instance)
-  // so we use additional ColorDepth.
   int32_t mFOURCCFormat = 0;
-  mozilla::Maybe<mozilla::gfx::ColorDepth> mColorDepth;
 
   // Size of the actual content of each plane. Single plane surfaces
   // use the first entry only.
@@ -287,6 +311,11 @@ class BufferSurface {
   // mUID/mPID consistency. Also mPID may be zero in this case.
   // Applies to copied DMABuf surfaces for instance.
   bool mCanRecycle = true;
+
+  // Global refcount tracks surface usage by rendering process,
+  // it's used for surface recycle.
+  int mGlobalRefCountFd = 0;
+  mozilla::Mutex mGlobalRefCountLock MOZ_UNANNOTATED;
 };
 
 #endif

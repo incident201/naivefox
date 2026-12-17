@@ -31,6 +31,7 @@ const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
   BrowserUsageTelemetry: "resource:///modules/BrowserUsageTelemetry.sys.mjs",
+  CustomTitlebar: "moz-src:///browser/modules/CustomTitlebar.sys.mjs",
   DragPositionManager:
     "moz-src:///browser/components/customizableui/DragPositionManager.sys.mjs",
   URILoadingHelper: "resource:///modules/URILoadingHelper.sys.mjs",
@@ -231,6 +232,7 @@ export class CustomizeMode {
     "cmd_newNavigatorTabNoEvent",
     "cmd_close",
     "cmd_closeWindow",
+    "cmd_closeAllWindows",
     "cmd_maximizeWindow",
     "cmd_minimizeWindow",
     "cmd_restoreWindow",
@@ -2154,7 +2156,7 @@ export class CustomizeMode {
    * @returns {boolean}
    */
   #canDrawInTitlebar() {
-    return this.#window.CustomTitlebar.systemSupported;
+    return lazy.CustomTitlebar.forWindow(this.#window).systemSupported;
   }
 
   /**

@@ -4451,10 +4451,10 @@ static StyleAlignFlags GetAlignJustifyValue(StyleAlignFlags aAlignment,
     bool isStart = aWM.IsBidiLTR() == (aAlignment == StyleAlignFlags::LEFT);
     return isStart ? StyleAlignFlags::START : StyleAlignFlags::END;
   }
-  if (aAlignment == StyleAlignFlags::FLEX_START) {
+  if (aAlignment == StyleAlignFlags::FLOW_START) {
     return StyleAlignFlags::START;  // same as 'start' for Grid
   }
-  if (aAlignment == StyleAlignFlags::FLEX_END) {
+  if (aAlignment == StyleAlignFlags::FLOW_END) {
     return StyleAlignFlags::END;  // same as 'end' for Grid
   }
   return aAlignment;
@@ -6573,11 +6573,11 @@ void nsGridContainerFrame::Tracks::InitializeItemBaselines(
           }
 
           if (selfAlignment == StyleAlignFlags::START ||
-              selfAlignment == StyleAlignFlags::FLEX_START) {
+              selfAlignment == StyleAlignFlags::FLOW_START) {
             validCombo =
                 sameSide == (alignContent == StyleAlignFlags::BASELINE);
           } else if (selfAlignment == StyleAlignFlags::END ||
-                     selfAlignment == StyleAlignFlags::FLEX_END) {
+                     selfAlignment == StyleAlignFlags::FLOW_END) {
             validCombo =
                 sameSide == (alignContent == StyleAlignFlags::LAST_BASELINE);
           }
@@ -8236,7 +8236,7 @@ void nsGridContainerFrame::ReflowInFlowChild(
   LogicalPoint childPos = cb.Origin(wm).ConvertRectOriginTo(
       childWM, wm, childSize.PhysicalSize(), aContainerSize);
 
-  // Apply align/justify-self and reflow again if that affects the size.
+  // Apply align-self and justify-self to compute the item's position.
   if (MOZ_LIKELY(isGridItem)) {
     LogicalSize size = childSize.Size(childWM);  // from the ReflowChild()
     auto applyItemSelfAlignment = [&](LogicalAxis aAxis, nscoord aCBSize) {
@@ -8612,8 +8612,9 @@ nscoord nsGridContainerFrame::ReflowRowsInFragmentainer(
     // restart the loop.  We also restart the loop with |aEndRow = row|
     // (but without growing any row) for a InlineBreak::Before child if it spans
     // beyond the last row in this fragment.  This is to avoid fragmenting it.
-    // We only restart the loop once.
-    aFragmentainer.mIsTopOfPage = isRowTopOfPage && !rowCanGrow;
+    // We only restart the loop once, so after growing a row we can't honor
+    // InlineBreak::Before anymore, and set it to true.
+    aFragmentainer.mIsTopOfPage = didGrowRow || (isRowTopOfPage && !rowCanGrow);
     nsReflowStatus childStatus;
     // Pass along how much to stretch this fragment, in case it's needed.
     nscoord bSize =
@@ -8631,58 +8632,44 @@ nscoord nsGridContainerFrame::ReflowRowsInFragmentainer(
       MOZ_ASSERT(
           !child->GetPrevInFlow(),
           "continuations should never report InlineBreak::Before status");
-      MOZ_ASSERT(!aFragmentainer.mIsTopOfPage,
-                 "got IsInlineBreakBefore() at top of page");
-      if (!didGrowRow) {
-        if (rowCanGrow) {
-          // Grow this row and restart with the next row as |aEndRow|.
-          aGridRI.mRows.ResizeRow(row, maxRowSize);
-          if (aGridRI.mSharedGridData) {
-            aGridRI.mSharedGridData->mRows.ResizeRow(row, maxRowSize);
-          }
-          didGrowRow = true;
-          aEndRow = row + 1;  // growing this row makes the next one not fit
-          i = -1;             // i == 0 after the next loop increment
-          isRowTopOfPage = isStartRowTopOfPage;
-          overflowIncompleteItems.Clear();
-          incompleteItems.Clear();
-          nscoord bEndRow =
-              aGridRI.mRows.GridLineEdge(aEndRow, GridLineSide::BeforeGridGap);
-          aFragmentainer.mToFragmentainerEnd = bEndRow;
-          if (aFragmentainer.mIsAutoBSize) {
-            aBSize =
-                ClampToCSSMaxBSize(bEndRow, aGridRI.mReflowInput, &aStatus);
-          } else if (aStatus.IsIncomplete()) {
-            aBSize = aGridRI.mReflowInput->ApplyMinMaxBSize(
-                aGridRI.mReflowInput->ComputedBSize());
-            aBSize = std::min(bEndRow, aBSize);
-          }
-          continue;
+      MOZ_RELEASE_ASSERT(!aFragmentainer.mIsTopOfPage,
+                         "got IsInlineBreakBefore() at top of page");
+      MOZ_ASSERT(!didGrowRow);
+      if (rowCanGrow) {
+        // Grow this row and restart with the next row as |aEndRow|.
+        aGridRI.mRows.ResizeRow(row, maxRowSize);
+        if (aGridRI.mSharedGridData) {
+          aGridRI.mSharedGridData->mRows.ResizeRow(row, maxRowSize);
         }
-
-        if (!isRowTopOfPage) {
-          // We can break before this row - restart with it as the new end row.
-          aEndRow = row;
-          aBSize =
-              aGridRI.mRows.GridLineEdge(aEndRow, GridLineSide::BeforeGridGap);
-          i = -1;  // i == 0 after the next loop increment
-          isRowTopOfPage = isStartRowTopOfPage;
-          overflowIncompleteItems.Clear();
-          incompleteItems.Clear();
-          aStatus.SetIncomplete();
-          continue;
+        didGrowRow = true;
+        aEndRow = row + 1;  // growing this row makes the next one not fit
+        i = -1;             // i == 0 after the next loop increment
+        isRowTopOfPage = isStartRowTopOfPage;
+        overflowIncompleteItems.Clear();
+        incompleteItems.Clear();
+        nscoord bEndRow =
+            aGridRI.mRows.GridLineEdge(aEndRow, GridLineSide::BeforeGridGap);
+        aFragmentainer.mToFragmentainerEnd = bEndRow;
+        if (aFragmentainer.mIsAutoBSize) {
+          aBSize = ClampToCSSMaxBSize(bEndRow, aGridRI.mReflowInput, &aStatus);
+        } else if (aStatus.IsIncomplete()) {
+          aBSize = aGridRI.mReflowInput->ApplyMinMaxBSize(
+              aGridRI.mReflowInput->ComputedBSize());
+          aBSize = std::min(bEndRow, aBSize);
         }
-        NS_ERROR("got InlineBreak::Before at top-of-page");
-        childStatus.Reset();
-      } else {
-        // We got InlineBreak::Before again after growing the row - this can
-        // happen if the child isn't splittable, e.g. some form controls.
-        childStatus.Reset();
-        if (child->GetNextInFlow()) {
-          // The child already has a fragment, so we know it's splittable.
-          childStatus.SetIncomplete();
-        }  // else, report that it's complete
+        continue;
       }
+
+      MOZ_ASSERT(!isRowTopOfPage);
+      // We can break before this row - restart with it as the new end row.
+      aEndRow = row;
+      aBSize = aGridRI.mRows.GridLineEdge(aEndRow, GridLineSide::BeforeGridGap);
+      i = -1;  // i == 0 after the next loop increment
+      isRowTopOfPage = isStartRowTopOfPage;
+      overflowIncompleteItems.Clear();
+      incompleteItems.Clear();
+      aStatus.SetIncomplete();
+      continue;
     } else if (childStatus.IsInlineBreakAfter()) {
       MOZ_ASSERT_UNREACHABLE("unexpected child reflow status");
     }

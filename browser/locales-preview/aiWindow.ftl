@@ -2,365 +2,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-## Monitor Toolbar Button
-
-# Toolbar button that opens the panel where the user creates a monitor
-smartwindow-monitor-button =
-    .label = Tasks
-    .tooltiptext = Tasks
-
-# Title of the panel opened by the toolbar button above
-smartwindow-monitor-panel-title = Tasks
-
-# Label above tasks that newly met their condition since the panel was last opened
-smartwindow-monitor-panel-new-matches = New matches
-# Label above the list of tasks the user has running
-smartwindow-monitor-panel-watching = Recent
-smartwindow-monitor-panel-empty-title = Spend less time checking
-smartwindow-monitor-panel-empty-description = Describe a change to watch for on pages you choose. { -smart-window-brand-name } will notify you when it finds it.
-# Button in the empty panel that starts a task watching the current page.
-smartwindow-monitor-panel-empty-watch =
-    .label = Watch this page
-# Shown when the task's condition was met on its last check
-smartwindow-monitor-panel-result-match = Match
-smartwindow-monitor-panel-result-no-match = No match
-# Shown when the most recent check failed, so there is no match to report.
-smartwindow-monitor-panel-result-could-not-check = Couldn’t check
-smartwindow-monitor-panel-create = Create Task
-# Create button when the limit of active tasks has been reached. The tooltip
-# explains why the button is disabled. Paused tasks don’t count toward the limit.
-smartwindow-monitor-panel-create-at-limit = Create Task
-    .title = You’ve reached the limit of active tasks. Pause or delete one to add another.
-# Panel title while the user is filling in the create form
-smartwindow-monitor-panel-create-title = Create a task
-smartwindow-monitor-panel-manage = Manage Tasks
-
-## AI Tasks
-
-# Desktop notification shown when a AI Tasks fires. A "monitor" is
-# a user-created task in Smart Window that watches a web page and alerts the
-# user when a condition they described is met.
-# The user-facing name is not final.
-ai-tasks-monitor-notification-title = Match found
-# Variables:
-#   $pageCount (Number) - How many pages the monitor watches
-ai-tasks-monitor-notification-body =
-    { $pageCount ->
-        [one] { -smart-window-brand-name } found a match on a page you’re watching.
-       *[other] { -smart-window-brand-name } found a match on pages you’re watching.
-    }
-ai-tasks-monitor-notification-snooze = Snooze
-ai-tasks-monitor-notification-dismiss = Dismiss
-
-# Desktop notification shown right after the user creates a monitor, so they
-# know a match will be announced the same way. The notification title is the
-# monitor's name.
-# Variables:
-#   $site (String) - Hostname of the first page the monitor watches, e.g. "example.com"
-#   $extraCount (Number) - How many more pages the monitor watches besides $site
-ai-tasks-monitor-created-notification-body =
-    { $extraCount ->
-        [0] Now watching { $site }. You’ll get a notification like this one when there’s a match.
-        [one] Now watching { $site } and { $extraCount } other page. You’ll get a notification like this one when there’s a match.
-       *[other] Now watching { $site } and { $extraCount } other pages. You’ll get a notification like this one when there’s a match.
-    }
-
-# Desktop notification shown when a monitor pauses itself, either because it
-# went a long time without its condition being met or because it reached its
-# maximum lifetime. The notification title is the monitor's name.
-# Variables:
-#   $days (Number) - Number of days the monitor ran without a match
-ai-tasks-monitor-expired-notification-body-no-match = This task was automatically paused after { $days } days without a match. You can resume it anytime.
-# Variables:
-#   $days (Number) - Number of days the monitor has been running
-ai-tasks-monitor-expired-notification-body-max-age = This task was automatically paused after { $days } days. You can resume it anytime.
-ai-tasks-monitor-expired-notification-resume = Resume
-# Desktop notification shown when a task's check could not run at all, for
-# example because the page could not be loaded. The task's name is the
-# notification title, so the body does not repeat it.
-ai-tasks-monitor-error-notification-body = This task couldn’t run. Please check.
-
-# Smart Window Alerts
-# This file contains localized strings for the Smart Window alerts feature,
-# which allows users to create alerts to monitor webpages for changes.
-
-## Alert Creation Form - Strings used in the alert creation dialog and form fields
-
-ai-tasks-alert-name =
-  .label = Task name
-ai-tasks-alert-alert =
-  .label = Notify me when
-  .placeholder = Examples: New JBL Tune 670NC headphones under $50 (not refurbished). Lasagna recipe appears on blog home.
-  .description = Describe in detail the change you want to watch for.
-# Variables:
-#   $maxPages (number) - The maximum number of webpages that can be monitored
-ai-tasks-alert-pages =
-  .label = Pages to watch
-  .placeholder = https://www.example.com
-  .description = Add up to { $maxPages } pages.
-ai-tasks-alert-check-label = How often to check
-ai-tasks-alert-time-label = Time to check
-ai-tasks-alert-day-label = Day
-
-## Schedule Options - Strings for scheduling alert frequency
-
-ai-tasks-alert-schedule-daily =
-  .label = Daily
-ai-tasks-alert-schedule-weekly =
-  .label = Weekly
-
-## Day labels for dropdown list for weekly scheduling
-
-ai-tasks-alert-weekday-sunday =
-  .label = Sunday
-ai-tasks-alert-weekday-monday =
-  .label = Monday
-ai-tasks-alert-weekday-tuesday =
-  .label = Tuesday
-ai-tasks-alert-weekday-wednesday =
-  .label = Wednesday
-ai-tasks-alert-weekday-thursday =
-  .label = Thursday
-ai-tasks-alert-weekday-friday =
-  .label = Friday
-ai-tasks-alert-weekday-saturday =
-  .label = Saturday
-
-## Alert Actions - Button labels for alert management
-
-ai-tasks-alert-create-button = Create
-ai-tasks-alert-cancel-button = Cancel
-ai-tasks-alert-save-button = Save changes
-ai-tasks-alert-delete-button =
-  .aria-label = Delete task
-ai-tasks-alert-edit-button = Edit
-ai-tasks-alert-pause-button = Pause
-ai-tasks-alert-resume-button = Resume
-ai-tasks-alert-check-now-button =
-  .label = Check now
-# Button in the create form. Pressing it fills in the task name and the
-# "Notify me when" field with a suggestion, replacing what is there.
-ai-tasks-alert-suggest-button = Write it for me
-# Label of the "Write it for me" button while the suggestion is being written.
-# Screen readers also announce it when the writing starts.
-ai-tasks-alert-suggest-generating-button = Generating…
-# Label of the "Write it for me" button once it has filled in the form.
-# Pressing it again writes a new suggestion.
-ai-tasks-alert-suggest-retry-button = Retry
-
-## Dialog Headers - Titles for alert dialogs
-
-ai-tasks-alert-modal-title = Create task
-
-# Note shown at the bottom of the create form indicating required fields
-# The asterisk (*) marks form fields that must be filled in.
-ai-tasks-alert-required-note = * Required
-
-## Page Content - Strings displayed on the alerts page
-
-ai-tasks-page-title = Tasks
-ai-tasks-add-alert-button = Create task
-ai-task-page-description = { -smart-window-brand-name } can watch prices and content on pages you choose. You’ll get notified when it finds a match.
-ai-tasks-no-monitors-title = { -smart-window-brand-name } tasks aren’t available in your region
-ai-tasks-no-monitors-message = Learn more <a data-l10n-name="smart-window-link">about { -smart-window-brand-name }</a>.
-ai-tasks-blocked-title = { -smart-window-brand-name } tasks are blocked in AI controls
-ai-task-page-no-alerts = Create a task to track prices or content on pages you choose. You’ll get notified when { -smart-window-brand-name } finds a match.
-ai-task-page-no-alerts-title = Watch what matters
-# Headings for the groups of tasks on the Tasks page.
-ai-tasks-group-monitors-active = Monitors · Active
-ai-tasks-group-monitors-paused = Monitors · Paused
-# Shown next to a group heading.
-# Variables:
-#   $count (number) - The number of tasks in the group
-#   $limit (number) - The maximum number of tasks the group can hold
-ai-tasks-group-count-of-limit = { $count } of { $limit }
-# Shown next to a group heading.
-# Variables:
-#   $count (number) - The number of tasks in the group
-ai-tasks-group-count = { $count }
-# Button below a group of tasks that shows the rest of the group.
-# Variables:
-#   $count (number) - The number of tasks currently hidden
-ai-tasks-group-show-more = Show { $count } more
-# Button below an expanded group of tasks that hides all but the first few again.
-ai-tasks-group-show-less = Show less
-
-## Error Messages - Validation and error messages for alert creation
-
-# Shown under the task name field when it is left empty on submit
-ai-tasks-alert-error-name-required = Enter a name for this task.
-# Shown under the "Notify me when" field when it is left empty on submit
-ai-tasks-alert-error-condition-required = Enter what you want to watch for.
-# Shown under the page field for input that isn't a web address. A missing
-# scheme is filled in with https automatically
-ai-tasks-alert-error-invalid-url = Enter a valid URL.
-ai-tasks-alert-error-duplicate-url = This URL has already been added.
-# Shown under the page field when submitting with no pages added
-ai-tasks-alert-error-no-pages = Add at least one page to watch.
-# Variables:
-#   $maxUrls (number) - Maximum number of pages allowed per task
-ai-tasks-alert-error-max-urls = { $maxUrls ->
- *[other] You can watch up to { $maxUrls } pages. Delete one to add another.
-}
-# Shown when creating or resuming a task is refused because the limit of
-# active tasks has been reached. Paused tasks don’t count toward the limit.
-ai-tasks-alert-error-active-limit = You’ve reached the limit of active tasks. Pause or delete one to add or resume another.
-# Shown next to the "Write it for me" button when no suggestion could be written
-ai-tasks-alert-error-suggestion-failed = Couldn’t write a suggestion. Try again.
-
-## Accessibility - ARIA labels and accessibility text
-
-ai-tasks-alert-show-details =
-  .aria-label = Show task details
-ai-tasks-alert-add-url = Add page
-
-## Alert Display - Strings used when displaying alert details
-
-ai-tasks-alert-change-history = Result
-ai-tasks-alert-change-history-description = Results show what { -smart-window-brand-name } found at the time of each check. Open the page to confirm.
-ai-tasks-alert-on-this-page = Pages to watch
-# When viewing a monitor's details the user will see this string as a label for the box containing the prompt the user entered on monitor creation
-ai-tasks-alert-the-alert = Notify me when
-# Variables:
-#   $time (DateTime) - The time to be formatted based on locale
-ai-tasks-alert-schedule-daily-at = Check daily at { DATETIME($time, timeStyle: "short") }
-# Variables:
-#   $time (DateTime) - The time to be formatted based on locale
-ai-tasks-alert-schedule-weekly-sunday = Check weekly on Sunday at { DATETIME($time, timeStyle: "short") }
-# Variables:
-#   $time (DateTime) - The time to be formatted based on locale
-ai-tasks-alert-schedule-weekly-monday = Check weekly on Monday at { DATETIME($time, timeStyle: "short") }
-# Variables:
-#   $time (DateTime) - The time to be formatted based on locale
-ai-tasks-alert-schedule-weekly-tuesday = Check weekly on Tuesday at { DATETIME($time, timeStyle: "short") }
-# Variables:
-#   $time (DateTime) - The time to be formatted based on locale
-ai-tasks-alert-schedule-weekly-wednesday = Check weekly on Wednesday at { DATETIME($time, timeStyle: "short") }
-# Variables:
-#   $time (DateTime) - The time to be formatted based on locale
-ai-tasks-alert-schedule-weekly-thursday = Check weekly on Thursday at { DATETIME($time, timeStyle: "short") }
-# Variables:
-#   $time (DateTime) - The time to be formatted based on locale
-ai-tasks-alert-schedule-weekly-friday = Check weekly on Friday at { DATETIME($time, timeStyle: "short") }
-# Variables:
-#   $time (DateTime) - The time to be formatted based on locale
-ai-tasks-alert-schedule-weekly-saturday = Check weekly on Saturday at { DATETIME($time, timeStyle: "short") }
-ai-tasks-alert-status-watching = Active
-ai-tasks-alert-status-paused = Paused
-
-## AI Window Agent chat messages
-## Shown in the chat conversation while the Agent sets up or manages a monitor.
-
-# The <a data-l10n-name="tasks"> element links to the tasks page. Its text is
-# the page address; keep it and the element (with its name) unchanged.
-# Variables:
-#   $count (number) - The maximum number of watch tasks allowed
-smartwindow-agent-monitor-limit-reached =
-    { $count ->
-        [one] You’ve got { $count } active watch task, which is the current limit. To create a new task, go to <a data-l10n-name="tasks">about:smartwindowtasks</a> and delete one you no longer need.
-       *[other] You’ve got { $count } active watch tasks, which is the current limit. To create a new task, go to <a data-l10n-name="tasks">about:smartwindowtasks</a> and delete one you no longer need.
-    }
-
-smartwindow-agent-monitor-setup = Let’s create a task to watch this page. The more detail you include about what you’re looking for, the better.
-
-# Shown when the user runs the watch command from a page that has no address
-# to watch (for example an internal page or a blank tab).
-smartwindow-agent-monitor-page-not-watchable =
-    I can’t watch this page — watching works on regular web pages, not { -brand-product-name }’s own screens.<br/>
-    Open the page you want checked and type /watch there.
-
-# Fallback name used for $monitorName when the watched page has no title.
-smartwindow-agent-monitor-default-name = Page Watch
-
-# Task confirmation shown in chat after the user creates a task to watch a page.
-# The <a data-l10n-name="tasks"> element links to the tasks page. Its text is
-# the page address; keep it and the element (with its name) unchanged.
-# Variables:
-#   $monitorName (string) - The name of the page or target being watched
-#   $time (date) - The scheduled check time
-smartwindow-agent-monitor-watching-daily = I’ll check { $monitorName } daily at { DATETIME($time, hour: "numeric", minute: "2-digit") }. I’ll notify you when I find content matching your task. View or edit this task anytime at <a data-l10n-name="tasks">about:smartwindowtasks</a>.
-
-# Task confirmation shown in chat after the user creates a task to watch a page.
-# The <a data-l10n-name="tasks"> element links to the tasks page. Its text is
-# the page address; keep it and the element (with its name) unchanged.
-# Variables:
-#   $monitorName (string) - The name of the page or target being watched
-#   $time (date) - The scheduled check time, on the scheduled day of the week
-smartwindow-agent-monitor-watching-weekly = I’ll check { $monitorName } weekly on { DATETIME($time, weekday: "long") } at { DATETIME($time, hour: "numeric", minute: "2-digit") }. I’ll notify you when I find content matching your task. View or edit this task anytime at <a data-l10n-name="tasks">about:smartwindowtasks</a>.
-
-# Shown in place of the card when the user deletes a task from the chat.
-# Variables:
-#   $monitorName (string) - The name of the page or target that was being watched
-smartwindow-agent-monitor-deleted = I’ve stopped watching { $monitorName } and removed this task.
-
-# Shown in place of the card when the user cancels creating a task from the chat.
-smartwindow-agent-monitor-canceled = Canceled. Is there anything else I can assist you with?
-
-# Change-history row on a monitor card in chat when the check did not meet the task.
-smartwindow-agent-monitor-history-no-match = Checked, didn’t meet your task. Check again later.
-
-## Alert deletion confirmation
-
-ai-tasks-alert-delete-confirmation-title = Delete this task?
-
-ai-tasks-alert-delete-confirmation-message = { -smart-window-brand-name } won’t watch these pages anymore. To stop watching temporarily, pause instead.
-
-ai-tasks-alert-delete-confirm-button = Delete
-
-## Used in the header to show the last check result
-
-ai-tasks-alert-last-result-met = Match
-ai-tasks-alert-last-result-not-met = No match
-
-# Shown when the most recent check failed, so there is no match to report.
-ai-tasks-alert-last-result-could-not-check = Couldn’t check
-
-## Used in the history table as a simple status badge
-
-ai-tasks-alert-condition-met = Match
-ai-tasks-alert-condition-not-met = No match
-# Shown in place of Match / No match when the check itself failed to run.
-ai-tasks-alert-condition-could-not-check = Couldn’t check
-
-## Notes shown beside a Couldn’t check badge, explaining why a check failed.
-## One per failure the run can produce.
-
-ai-tasks-alert-history-error-network = { -smart-window-brand-name } couldn’t connect to this page, so nothing was compared. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-timeout = The page took too long to respond. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-budget = { -smart-window-brand-name } has reached its weekly check limit. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-rate-limit = { -smart-window-brand-name } has reached its request limit for now. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-too-large = There was too much page content to compare in one check. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-capacity = { -smart-window-brand-name } is at capacity. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-upstream-rate-limit = { -smart-window-brand-name } is temporarily handling too many requests. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-connection-blocked = { -smart-window-brand-name } temporarily blocked requests from your connection. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-request-blocked = { -smart-window-brand-name } blocked this request for security reasons. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-request = { -smart-window-brand-name } couldn’t process this request. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-service-budget = { -smart-window-brand-name } has reached its usage limit. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-auth = This page asked us to sign in, so there was nothing to compare. Open the page, sign in, and the next check should work.
-
-ai-tasks-alert-history-error-content-extraction = This page couldn’t be read — it may have moved or been deleted. Check the address saved on this task.
-
-ai-tasks-alert-history-error-canceled = You stopped this check before it finished, so nothing was compared.
-
-ai-tasks-alert-history-error-interrupted = { -brand-short-name } closed while this check was running, so nothing was compared. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-model = { -smart-window-brand-name } couldn’t reach the service that reads pages. Nothing was compared. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-prompt-load = { -smart-window-brand-name } couldn’t load the instructions for this check, so nothing was compared. This task will try again at its next scheduled time.
-
-ai-tasks-alert-history-error-unknown = Something went wrong on our side and this check didn’t run. Nothing was compared.
-
 ## Smart Page - A page generated from the content of the user's tabs
 
 # The feature name. It stays here rather than in brandings.ftl until the Smart
@@ -409,24 +50,56 @@ ai-tab-table-rating = { $value } / { $max }
 ## Smartbar command palette
 ## Slash commands shown in the smartbar when the user types "/".
 
-# Group header for the agent task commands (for example, /watch).
-smartbar-command-tasks-header = Tasks
-# Comma separated list of keywords that start the watch command, which creates
-# a task that watches a page for changes. The user types a keyword after "/",
-# for example "/watch". Each keyword must be a single word with no spaces and
-# no leading "/". The first keyword is shown in the command palette. The
-# English keyword "watch" always works in addition to these, and it's fine to
-# include it, for example in English locales.
-smartbar-command-watch-keywords = watch
-smartbar-command-watch-description = Get notified when pages change
-# Footer note shown at the bottom of the command palette, hinting that more
-# task command types will be added later.
-smartbar-command-coming-soon = More types of tasks are coming soon
 # Comma separated list of keywords that start the research command, which
 # researches a topic the user types after it. Follows the same rules as
 # smartbar-command-watch-keywords, with "research" as the English keyword.
 smartbar-command-research-keywords = research
 smartbar-command-research-description = Compare options and get a report with sources
+
+## Research in chat
+## Replies and the research card shown in the chat after the user runs the
+## research command.
+
+# Reply shown right after a research report starts, above the research card.
+smartwindow-research-chat-started = I’m researching this in the background and will put what I find in a report.
+
+# Reply shown when the user runs the research command without a topic.
+# Variables:
+#   $command (String) - The research command as the user types it, including
+#     the leading "/". It's the first keyword from
+#     smartbar-command-research-keywords, e.g. "/research".
+smartwindow-research-chat-no-topic = Type what you’d like researched after { $command }.
+
+# Reply shown when too many research reports are already running. The link
+# text is the page address; keep it and the element (with its name) unchanged.
+# Variables:
+#   $count (number) - The maximum number of research reports that can run at once
+smartwindow-research-chat-limit-reached =
+    { $count ->
+        [one] You’ve got { $count } research report running, which is the current limit. Try again once it finishes. You can check on it at <a data-l10n-name="tasks">about:smartwindowtasks</a>.
+       *[other] You’ve got { $count } research reports running, which is the current limit. Try again once one finishes. You can check on them at <a data-l10n-name="tasks">about:smartwindowtasks</a>.
+    }
+
+# Reply shown when a research report couldn't start for any other reason.
+smartwindow-research-chat-failed = The research report couldn’t start. Try again in a moment.
+
+# Label of the action log row in the research card, shown once a report has
+# started. Expanding the row lists the tab the report reads, if any.
+smartwindow-research-card-started-log = Started research report
+
+# Row in the research card's action log, above the tabs sent with the
+# research request.
+# Variables:
+#   $count (number) - Number of tabs sent
+smartwindow-research-card-tabs-log =
+    { $count ->
+        [1] Included this tab
+       *[other] Included { $count } tabs
+    }
+
+# Shown in the research card under the action log. The link text is the page
+# address; keep it and the element (with its name) unchanged.
+smartwindow-research-card-tasks-note = This chat can’t change the report once it starts. To check on it, go to <a data-l10n-name="tasks">about:smartwindowtasks</a>.
 
 ## Smart Page generated pages
 
@@ -488,6 +161,12 @@ smartwindow-aitab-ready-notification-open-current =
     .label = Open in this tab
 smartwindow-aitab-ready-notification-open-new =
     .label = Open in new tab
+# Displayed on the tab when the Smart Page could not be created.
+smartwindow-aitab-failed-notification =
+    .heading = Something went wrong
+    .message = Try again later
+smartwindow-aitab-failed-notification-dismiss =
+    .label = Dismiss
 
 smartwindow-aitab-response-card-title = Your { -smart-page-brand-name } is ready
 # Replaces the title above once the page has been deleted.
@@ -567,21 +246,222 @@ ai-clarifying-question-send =
 ai-clarifying-question-close =
     .title = Close questions
 
-## Smart actions toolbar
-## Suggestions for the current page, shown under the navigation toolbar.
+## Page Suggestions
+## Suggested next steps for the current page, shown above the webpage.
 
 smart-actions-toolbar =
-    .aria-label = Smart actions
-smart-actions-loading = Looking at this page…
+    .aria-label = Page Suggestions
 
-## Smart Window digest starter dismiss button
-## Shown on hover over a digest starter pill. Turns off the digest and
-## removes its pill from the starter row.
+## Page actions that start a task watching the page for changes. Each
+## -condition message fills in what the task's form watches for.
 ## Variables:
-##   $text (String) - The label of the pill, which is the digest's title, for example "Morning News"
+##   $price (String) - The page's price in the user's locale, like "$129"
 
-aiwindow-starter-digest-dismiss =
-    .aria-label = Dismiss { $text }
+smart-actions-watch-product =
+    .label = Watch this product
+    .tooltiptext = Create a task that checks this product for changes, like a lower price
+smart-actions-watch-product-condition = The price drops
+smart-actions-watch-price =
+    .label = Watch for a drop below { $price }
+    .tooltiptext = Create a task that checks this product for a lower price
+smart-actions-watch-price-condition = The price drops below { $price }
+smart-actions-watch-restock =
+    .label = Tell me when it’s back
+    .tooltiptext = Create a task that checks this product for when it’s back in stock
+smart-actions-watch-restock-condition = It’s back in stock
+smart-actions-watch-trip-price =
+    .label = Watch for a drop below { $price }
+    .tooltiptext = Create a task that checks this trip for a lower price or new dates
+smart-actions-watch-trip-price-condition = The price drops below { $price } or new dates open
+smart-actions-watch-stay =
+    .label = Watch this stay
+    .tooltiptext = Create a task that checks this place to stay for a lower price
+smart-actions-watch-stay-condition = The price for these dates drops
+smart-actions-watch-event =
+    .label = Watch this event
+    .tooltiptext = Create a task that checks this event for changes, like new dates or tickets
+smart-actions-watch-event-condition = The dates, tickets or place change
+smart-actions-watch-live =
+    .label = Watch for updates
+    .tooltiptext = Create a task that checks this story for new updates
+smart-actions-watch-live-condition = There’s a new update
+smart-actions-watch-profile =
+    .label = Watch for new activity
+    .tooltiptext = Create a task that checks this profile for new posts or projects
+smart-actions-watch-profile-condition = They post or publish something new
+# Variables:
+#   $version (String) - The app's version as its page declares it, like "2.4.1"
+smart-actions-watch-release =
+    .label = Watch for a version after { $version }
+    .tooltiptext = Create a task that checks this app for a new version
+# Variables:
+#   $version (String) - The app's version as its page declares it, like "2.4.1"
+smart-actions-watch-release-condition = A version newer than { $version } is released
+
+## Page actions that create a Smart Page.
+
+# Variables:
+#   $count (Number) - Number of open tabs about the same kind of thing, like
+#   products or recipes, that the page compares, at least 2
+smart-actions-compare =
+    .label =
+        { $count ->
+           *[other] Compare { $count } similar tabs
+        }
+    .tooltiptext = Create a { -smart-page-brand-name } comparing your open tabs like this one
+# Shown with exactly one other open tab like this one.
+# Variables:
+#   $name (String) - That tab's brand as its page declares it, like "Gazelle".
+#   Otherwise the first word of the other product's name, like "Ultimate", or
+#   its site, like "amazon.com".
+smart-actions-compare-with =
+    .label = Compare with { $name }
+    .tooltiptext = Create a { -smart-page-brand-name } comparing this page with your { $name } tab
+smart-actions-smart-page-recipe =
+    .label = Make a recipe { -smart-page-brand-name }
+    .tooltiptext = Create a { -smart-page-brand-name } from this recipe
+smart-actions-smart-page-recipe-focus = A clear version of this recipe
+
+## The one Smart Page a page's declared details make most useful. Each -focus
+## message isn't shown on the button: it's sent to the assistant as what to
+## make, and can show as the page's title.
+## Variables:
+##   $brand (String) - A product's brand
+##   $count (Number) - How many steps or stops the page lists
+##   $hours (Number) - How many hours it takes, rounded to the half hour, like
+##     1.5 or 2, or 0 when it's under an hour and a half
+##   $minutes (Number) - Minutes the recipe says it takes
+##   $org (String) - Who is hiring, like "Mozilla"
+##   $os (String) - This device's platform: macosx, win or linux
+##   $servings (Number) - How many the recipe serves
+##   $venue (String) - Where an event happens, like "Red Rocks"
+
+smart-actions-smart-page-cook-along =
+    .label =
+        { $hours ->
+            [0] Cook-along: ready in { $minutes } min
+           *[other] Cook-along: ready in { $hours } hours
+        }
+    .tooltiptext = Create a { -smart-page-brand-name } that walks you through cooking this, step by step
+smart-actions-smart-page-cook-along-focus =
+    { $minutes ->
+       *[other] A cook-along of this recipe, one step at a time with timers, ready in { $minutes } minutes
+    }
+smart-actions-smart-page-scale =
+    .label = Halve or double: serves { $servings }
+    .tooltiptext = Create a { -smart-page-brand-name } with this recipe for fewer or more people
+smart-actions-smart-page-scale-focus =
+    { $servings ->
+       *[other] This recipe’s amounts for half and double its { $servings } servings
+    }
+smart-actions-smart-page-step-by-step =
+    .label =
+        { $count ->
+           *[other] Step by step: { $count } steps
+        }
+    .tooltiptext = Create a { -smart-page-brand-name } with one step at a time
+smart-actions-smart-page-step-by-step-focus =
+    { $count ->
+       *[other] The { $count } steps, one at a time, each with what to watch out for
+    }
+smart-actions-smart-page-day-by-day =
+    .label =
+        { $count ->
+           *[other] Day by day: { $count } stops
+        }
+    .tooltiptext = Create a { -smart-page-brand-name } with this trip’s stops, day by day
+smart-actions-smart-page-day-by-day-focus =
+    { $count ->
+       *[other] The trip’s { $count } stops, day by day, with what to see at each
+    }
+smart-actions-smart-page-packing-list =
+    .label = Packing list for this trip
+    .tooltiptext = Create a { -smart-page-brand-name } with what to pack
+smart-actions-smart-page-packing-list-focus = A packing list for this trip’s activities and places
+smart-actions-smart-page-night-out =
+    .label = Plan your night at { $venue }
+    .tooltiptext = Create a { -smart-page-brand-name } planning this event
+smart-actions-smart-page-night-out-focus = A plan for the evening at { $venue }: when to arrive, food nearby and getting home
+smart-actions-smart-page-day-out =
+    .label = Plan your day at { $venue }
+    .tooltiptext = Create a { -smart-page-brand-name } planning this event
+smart-actions-smart-page-day-out-focus = A plan for the day at { $venue }: when to arrive, food nearby and getting home
+smart-actions-smart-page-interview =
+    .label = Interview prep for { $org }
+    .tooltiptext = Create a { -smart-page-brand-name } to prepare for this job’s interview
+smart-actions-smart-page-interview-focus = Interview preparation for this role at { $org }: likely questions and what to brush up on
+smart-actions-smart-page-setup =
+    .label =
+        { $os ->
+            [macosx] Setup steps for macOS
+            [win] Setup steps for Windows
+           *[other] Setup steps for Linux
+        }
+    .tooltiptext = Create a { -smart-page-brand-name } with setup steps for this device
+smart-actions-smart-page-setup-focus =
+    { $os ->
+        [macosx] Steps to install and set this up on macOS
+        [win] Steps to install and set this up on Windows
+       *[other] Steps to install and set this up on Linux
+    }
+smart-actions-smart-page-spec-sheet-brand =
+    .label = { $brand } spec sheet
+    .tooltiptext = Create a { -smart-page-brand-name } with this product’s specs
+smart-actions-smart-page-spec-sheet-brand-focus = A spec sheet for this { $brand } product, with what each spec means
+smart-actions-smart-page-spec-sheet =
+    .label = Spec sheet
+    .tooltiptext = Create a { -smart-page-brand-name } with this product’s specs
+smart-actions-smart-page-spec-sheet-focus = A spec sheet for this product, with what each spec means
+
+## Grouping the open tabs about the same kind of thing as the current page.
+
+# Variables:
+#   $name (String) - What all the tabs' pages declare, like the product line
+#     "Tarmac" or the brand "Specialized"
+smart-actions-group-named =
+    .label = Group my { $name } tabs
+    .tooltiptext = Create a tab group with this page and related tabs
+smart-actions-group-recipes =
+    .label = Group my recipes
+    .tooltiptext = { smart-actions-group-named.tooltiptext }
+smart-actions-group-trips =
+    .label = Group my trips
+    .tooltiptext = { smart-actions-group-named.tooltiptext }
+smart-actions-group-stays =
+    .label = Group my places to stay
+    .tooltiptext = { smart-actions-group-named.tooltiptext }
+smart-actions-group-products =
+    .label = Group my products
+    .tooltiptext = { smart-actions-group-named.tooltiptext }
+# The group's name when the assistant gives it none.
+smart-actions-group-name = Related tabs
+
+## Page actions that move around the page or its history.
+
+smart-actions-jump-recipe =
+    .label = Jump to the recipe
+    .tooltiptext = Scroll to the recipe
+smart-actions-jump-steps =
+    .label = Jump to the steps
+    .tooltiptext = Scroll to the first step
+smart-actions-back-to-results =
+    .label = Back to results
+    .tooltiptext = Go back to the search results this page came from
+
+## Labels and tooltips for the button asking for page suggestions, which
+## changes in place as the request state changes.
+
+smart-actions-suggest =
+    .label = Suggest next steps
+    .tooltiptext = Ask { -smart-window-brand-name } what to do next on this page
+smart-actions-suggest-loading =
+    .label = Preparing suggestions…
+smart-actions-suggest-error =
+    .label = Couldn’t get suggestions, try again
+    .tooltiptext = Ask { -smart-window-brand-name } again
+smart-actions-suggest-empty =
+    .label = No suggestions for this page
+    .tooltiptext = Ask { -smart-window-brand-name } again
 
 ## Smart Window digest modal
 ## The dialog that holds the digest form.
@@ -609,6 +489,27 @@ smartwindow-digest-delete-message = This deletes the digest’s content, stops a
 smartwindow-digest-delete-confirm =
     .label = Delete
 
+## Smart Window digest delete button
+## The trash button shown on hover of a digest's prompt. Its
+## accessible name depends on whether the digest is suggested or enabled.
+## Variables:
+##   $text (String) - The label of the prompt, which is the digest's title, for example "Morning News"
+
+# For a suggested digest. Dismisses the digest and removes its prompt right away.
+aiwindow-digest-dismiss =
+    .aria-label = Dismiss { $text }
+# For an enabled digest. Asks for confirmation before deleting the digest.
+aiwindow-digest-delete =
+    .aria-label = Delete { $text }
+
+## Smart Window digest prompt menu
+## Opened by right-clicking a digest's prompt. An enabled digest offers
+## Edit and Delete; a suggested digest offers Dismiss, which turns it off.
+
+smartwindow-digest-prompt-menu-edit = Edit
+smartwindow-digest-prompt-menu-dismiss = Dismiss
+smartwindow-digest-prompt-menu-delete = Delete
+
 ## Smart Window digest toast
 ## Shown after the user creates a digest. Variables:
 ##   $title (String) - The digest's topic, for example "Nutrition research".
@@ -625,13 +526,16 @@ smartwindow-digest-toast-created =
 smartwindow-digest-toast-view =
     .label = View digest
 
-## Shown when creating or editing a digest fails.
+## Shown when creating, editing or deleting a digest fails.
 
 smartwindow-digest-toast-error-create =
     .heading = Couldn’t create digest
     .message = Something went wrong. Try again.
 smartwindow-digest-toast-error-edit =
     .heading = Couldn’t save changes
+    .message = Something went wrong. Try again.
+smartwindow-digest-toast-error-delete =
+    .heading = Couldn’t delete digest
     .message = Something went wrong. Try again.
 
 # Confirmation shown below the toolbar after the user saves changes to a digest.

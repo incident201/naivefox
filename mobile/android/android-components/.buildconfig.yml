@@ -200,6 +200,7 @@ projects:
     upstream_dependencies:
     - components:concept-base
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-storage
     - components:concept-storage-bookmarks
     - components:concept-sync
@@ -302,6 +303,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-menu
     - components:concept-storage
     - components:concept-storage-bookmarks
@@ -569,6 +571,12 @@ projects:
     publish: true
     upstream_dependencies:
     - components:tooling-lint
+  components:concept-firefox-accounts:
+    description: API contracts for Firefox Accounts.
+    path: components/concept/firefox-accounts
+    publish: true
+    upstream_dependencies:
+    - components:tooling-lint
   components:concept-integrity:
     description: A concept for verifying the integrity of an installation
     path: components/concept/integrity
@@ -632,6 +640,7 @@ projects:
     upstream_dependencies:
     - components:concept-base
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:support-base
     - components:tooling-lint
   components:concept-tabstray:
@@ -680,6 +689,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-menu
     - components:concept-storage
     - components:concept-storage-bookmarks
@@ -714,6 +724,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-push
     - components:concept-storage
     - components:concept-storage-bookmarks
@@ -841,6 +852,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-menu
     - components:concept-storage
     - components:concept-storage-bookmarks
@@ -1011,6 +1023,29 @@ projects:
     - components:tooling-lint
     - components:ui-icons
     - components:ui-widgets
+  components:feature-enterprise:
+    description: Enterprise features, with a prototype of the enterprise SSO sign-in
+      flow.
+    path: components/feature/enterprise
+    publish: false
+    upstream_dependencies:
+    - components:browser-state
+    - components:compose-base
+    - components:concept-awesomebar
+    - components:concept-base
+    - components:concept-engine
+    - components:concept-fetch
+    - components:concept-storage
+    - components:concept-storage-bookmarks
+    - components:lib-publicsuffixlist
+    - components:lib-state
+    - components:support-base
+    - components:support-ktx
+    - components:support-utils
+    - components:support-webextensions
+    - components:tooling-lint
+    - components:ui-colors
+    - components:ui-icons
   components:feature-example:
     description: A sample feature component demonstrating module structure and conventions.
     path: components/feature/example
@@ -1060,6 +1095,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-menu
     - components:concept-storage
     - components:concept-storage-bookmarks
@@ -1168,6 +1204,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-integrity
     - components:concept-menu
     - components:concept-storage
@@ -1713,6 +1750,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-storage
     - components:concept-storage-bookmarks
     - components:concept-sync
@@ -1877,6 +1915,7 @@ projects:
     - components:browser-storage-sync
     - components:concept-base
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-storage
     - components:concept-storage-bookmarks
     - components:concept-sync
@@ -2298,6 +2337,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-menu
     - components:concept-storage
     - components:concept-storage-bookmarks
@@ -2378,6 +2418,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-menu
     - components:concept-storage
     - components:concept-storage-bookmarks
@@ -2450,6 +2491,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-storage
     - components:concept-storage-bookmarks
     - components:concept-sync
@@ -2476,6 +2518,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-storage
     - components:concept-storage-bookmarks
     - components:concept-sync
@@ -2537,6 +2580,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-storage
     - components:concept-storage-bookmarks
     - components:concept-sync
@@ -2562,6 +2606,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-storage
     - components:concept-storage-bookmarks
     - components:concept-sync
@@ -2633,6 +2678,7 @@ projects:
     - components:concept-base
     - components:concept-engine
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-storage
     - components:concept-storage-bookmarks
     - components:concept-sync
@@ -2654,6 +2700,7 @@ projects:
     - components:compose-base
     - components:concept-base
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-storage
     - components:concept-storage-bookmarks
     - components:concept-sync
@@ -2706,6 +2753,7 @@ projects:
     - components:browser-storage-sync
     - components:concept-base
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-storage
     - components:concept-storage-bookmarks
     - components:concept-sync
@@ -2803,6 +2851,7 @@ projects:
     upstream_dependencies:
     - components:concept-base
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-storage
     - components:concept-storage-bookmarks
     - components:concept-sync
@@ -2820,6 +2869,7 @@ projects:
     upstream_dependencies:
     - components:concept-base
     - components:concept-fetch
+    - components:concept-firefox-accounts
     - components:concept-storage
     - components:concept-storage-bookmarks
     - components:concept-sync

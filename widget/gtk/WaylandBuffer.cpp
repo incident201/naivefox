@@ -7,6 +7,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <libdrm/drm_fourcc.h>
 #include <sys/mman.h>
 
 #include "SHMBufSurface.h"
@@ -160,7 +161,7 @@ RefPtr<WaylandBuffer> WaylandBuffer::CreateSHM(
   LOGWAYLAND("WaylandBuffer::CreateSHM() [%p] [%d x %d]", (void*)buffer,
              aSize.width, aSize.height);
 
-  int32_t FOURCCFormat = aFormat ? aFormat->GetFormat() : GBM_FORMAT_ARGB8888;
+  int32_t FOURCCFormat = aFormat ? aFormat->GetFormat() : DRM_FORMAT_ARGB8888;
   buffer->mBufferSurface =
       SHMBufSurfaceRGBA::Create(aSize.ToUnknownSize(), FOURCCFormat);
   if (!buffer->mBufferSurface) {
@@ -170,26 +171,6 @@ RefPtr<WaylandBuffer> WaylandBuffer::CreateSHM(
 
   LOGWAYLAND("  created [%p]\n", buffer.get());
   return buffer;
-}
-
-/* static */
-already_AddRefed<WaylandBuffer> WaylandBuffer::CreateMappableDMABuf(
-    const LayoutDeviceIntSize& aSize, RefPtr<DRMFormat> aFormat) {
-  RefPtr<WaylandBuffer> buffer = new WaylandBuffer(aSize);
-
-  LOGWAYLAND("WaylandBuffer::CreateMappableDMABuf() [%p] [%d x %d]",
-             (void*)buffer, aSize.width, aSize.height);
-
-  buffer->mBufferSurface = DMABufSurfaceRGBA::CreateDMABufSurface(
-      nullptr, aSize.width, aSize.height, DMABUF_ALPHA | DMABUF_CPU_ACCESS,
-      aFormat);
-  if (!buffer->mBufferSurface) {
-    LOGWAYLAND("  failed to create DMABufSurface");
-    return nullptr;
-  }
-
-  LOGWAYLAND("  created [%p]\n", buffer.get());
-  return buffer.forget();
 }
 
 /* static */

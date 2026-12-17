@@ -41,7 +41,7 @@ NON_FIREFOX_BROWSERS_MOBILE = ("chrome-m", "cstm-car-m")
 class PerftestResultsHandler(metaclass=ABCMeta):
     """Abstract base class to handle perftest results"""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         gecko_profile=False,
         live_sites=False,
@@ -593,9 +593,17 @@ class BrowsertimeResultsHandler(PerftestResultsHandler):
         LOG.info(test)
         if test.get("interactive", False):
             tags.append("interactive")
+        if (
+            self.gecko_profile
+            or self.etw_profile
+            or self.samply_profile
+            or self.perf_profile
+            or self.simpleperf
+        ):
+            tags.append("profiling")
         return tags
 
-    def parse_browsertime_json(
+    def parse_browsertime_json(  # noqa: PLR0913
         self,
         raw_btresults,
         page_cycles,
@@ -950,7 +958,7 @@ class BrowsertimeResultsHandler(PerftestResultsHandler):
 
                 result_data["files"][filetype][idx] = str(pathlib.Path(*parts[:]))
 
-    def summarize(self, test_config, tests, test_names):
+    def summarize(self, test_config, tests, test_names):  # noqa: PLR0915
         """
         Retrieve, and process the browsertime test results (pageload, benchmark,
         power and custom data).

@@ -299,6 +299,7 @@ treeherder:
         'concept-fetch': 'concept-fetch'
         'concept-file-importer': 'concept-file-importer'
         'concept-file-parser': 'concept-file-parser'
+        'concept-firefox-accounts': 'concept-firefox-accounts'
         'concept-llm': 'concept-llm'
         'concept-menu': 'concept-menu'
         'concept-push': 'concept-push'
@@ -318,6 +319,7 @@ treeherder:
         'feature-contextmenu': 'feature-contextmenu'
         'feature-customtabs': 'feature-customtabs'
         'feature-downloads': 'feature-downloads'
+        'feature-enterprise': 'feature-enterprise'
         'feature-example': 'feature-example'
         'feature-findinpage': 'feature-findinpage'
         'feature-fxsuggest': 'feature-fxsuggest'
@@ -505,7 +507,7 @@ release-promotion:
             partial-updates: true
         promote_firefox_partner_repack:
             product: firefox
-            rebuild-kinds:
+            required-rebuild-kinds:
                 - release-partner-repack
                 - release-partner-repack-chunking-dummy
                 - release-partner-repack-mac-signing
@@ -513,13 +515,18 @@ release-promotion:
                 - release-partner-repack-repackage
                 - release-partner-repack-repackage-signing
                 - release-partner-repack-beetmover
-            target-tasks-method: promote_desktop
+            target-tasks-method: promote_partner
         promote_firefox_partner_attribution:
             product: firefox
-            rebuild-kinds:
+            required-rebuild-kinds:
                 - release-partner-attribution
                 - release-partner-attribution-beetmover
-            target-tasks-method: promote_desktop
+            target-tasks-method: promote_partner
+        push_firefox_partner:
+            product: firefox
+            target-tasks-method: push_partner
+            required-rebuild-kinds:
+                - release-beetmover-push-to-release
         push_devedition:
             product: devedition
             target-tasks-method: push_desktop

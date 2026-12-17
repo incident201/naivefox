@@ -710,9 +710,9 @@ nsresult BasePrincipal::CheckMayLoadHelper(nsIURI* aURI,
   if (aReport) {
     // FIXME: Once bug 1900706 is complete, reporting can be updated to work
     // off-main-thread.
-    nsScriptSecurityManager::ReportError("CheckSameOriginError", prinURI, aURI,
-                                         mOriginAttributes.IsPrivateBrowsing(),
-                                         aInnerWindowID);
+    nsScriptSecurityManager::ReportError(
+        "security-check-same-origin-error"_ns, prinURI, aURI,
+        mOriginAttributes.IsPrivateBrowsing(), aInnerWindowID);
   }
 
   return NS_ERROR_DOM_BAD_URI;
@@ -834,6 +834,13 @@ BasePrincipal::IsL10nAllowed(nsIURI* aURI, bool* aRes) {
   NS_ENSURE_SUCCESS(rv, NS_OK);
 
   if (!uri) {
+    return NS_OK;
+  }
+
+  // ai: documents render AITab content with components localized through
+  // Fluent. Bug 2101510 should restrict this to a dedicated set of resources.
+  if (uri->SchemeIs("ai")) {
+    *aRes = true;
     return NS_OK;
   }
 

@@ -16,7 +16,15 @@
 const IBUS_IGNORED_MASK = 1 << 25;
 
 const input = document.querySelector("input");
-const emulator = new GtkIMContextEmulatorBase();
+// This is set to true when gtk_im_context_reset is called, and
+// back to false at the start of every task.
+let didResetIME = false;
+
+const emulator = new class extends GtkIMContextEmulatorBase {
+  onReset() {
+    didResetIME = true;
+  }
+}();
 let events = [];
 
 for (const type of ["compositionstart", "compositionupdate", "compositionend", "keydown",  "keyup", "input"]) {
@@ -62,6 +70,7 @@ function checkEvents(expected, description) {
   is(events.map(stringifyEvent).join(),
      expected.map(stringifyEvent).join(),
      `DOM events are correct for ${description}`);
+  events = [];
 }
 
 SimpleTest.registerTaskCleanupFunction(() => {
@@ -69,6 +78,7 @@ SimpleTest.registerTaskCleanupFunction(() => {
   emulator.setContextID("");
   events = [];
   input.focus();
+  didResetIME = false;
 });
 emulator.attachForTestTo(window);
 input.focus();
@@ -327,6 +337,106 @@ add_task(async function test_bug1097238() {
     {type:"input", data:"foo"},
     {type:"keyup", key:"b"},
   ], "Test for bug 1097238");
+});
+
+// On changing the selection we should reset the IME if
+// there is a composition or the surrounding text has been retrieved
+// (bug 1138159). However, we should never reset the IME if the
+// selection is changed to somewhere inside the composition.
+add_task(async function test_selection_change_resetting_IME() {
+  input.value = "foo";
+  input.selectionStart = input.selectionEnd = 1;
+  // Wait for selection change notification to be delivered
+  await new Promise(r => SimpleTest.executeSoon(r));
+  is(didResetIME, false, "Should not reset IME if surrounding text was not retrieved and there is no composition.");
+
+  emulator.sendRetrieveSurroundingSignal();
+  didResetIME = false;
+  input.selectionStart = input.selectionEnd = 2;
+  // Wait for selection change notification to be delivered
+  await new Promise(r => SimpleTest.executeSoon(r));
+  ok(didResetIME, "Should reset IME if surrounding text was retrieved and there is no composition.");
+
+  emulator.sendPreeditStartSignal();
+  emulator.sendPreeditChangedSignal("abc", 0);
+  didResetIME = false;
+  input.selectionStart = input.selectionEnd = 0;
+  // Wait for selection change notification to be delivered
+  await new Promise(r => SimpleTest.executeSoon(r));
+  ok(didResetIME, "Should reset IME if surrounding text was not retrieved and there is a composition.");
+  emulator.sendPreeditEndSignal();
+
+  input.value = "foo";
+  input.selectionStart = input.selectionEnd = 3;
+  emulator.sendPreeditStartSignal();
+  emulator.sendPreeditChangedSignal("abc", 0);
+  didResetIME = false;
+  input.selectionStart = input.selectionEnd = 4;
+  // Wait for selection change notification to be delivered
+  await new Promise(r => SimpleTest.executeSoon(r));
+  is(didResetIME, false, "Should not reset IME if the new selection range is inside the composition string.");
+  emulator.sendPreeditEndSignal();
+});
+
+// IME should not be reset if selection change is caused by delete-surrounding signal
+add_task(async function test_bug1140832() {
+  input.value = "foo";
+  input.selectionStart = input.selectionEnd = 3;
+  // Wait for selection change notification to be delivered
+  await new Promise(r => SimpleTest.executeSoon(r));
+  emulator.sendRetrieveSurroundingSignal();
+  didResetIME = false;
+  const result = emulator.sendDeleteSurroundingSignal(-1, 1);
+  ok(result, "Delete surrounding should succeed");
+  is(input.value, "fo", "Surrounding text should be deleted.");
+  // Wait for selection change notification to be delivered
+  await new Promise(r => SimpleTest.executeSoon(r));
+  is(didResetIME, false, "Should not reset IME if the selection change is due to a delete-surrounding signal.");
+});
+
+// Test that intl.ime.hack.uim.using_key_snooper pref controls
+// whether UIM is expected to use key snooping.
+add_task(async function test_bug1444572() {
+  for (const prefValue of [false, true]) {
+    await using _pref = await SpecialPowers.prefEnv({
+      set: [["intl.ime.hack.uim.using_key_snooper", prefValue]]
+    });
+    emulator.setContextID("uim");
+    emulator.sendCommitSignal("abc");
+    checkEvents(prefValue
+        ? [{type:"keydown", key:"Process"}, {type:"input", data:"abc"}]
+        : [{type:"input", data:"abc"}],
+      `UIM committing text with using_key_snooper=${prefValue}`);
+  }
+});
+
+// Sometimes IBus synthesizes asynchronous IBUS_IGNORED_MASK key events during
+// a dead key sequence.
+// In these cases, we shouldn't fire a duplicate keydown event.
+add_task(function test_bug1505147() {
+  emulator.setContextID("ibus");
+
+  emulator.sendKeyPress(GDK_KEY_dead_macron, true);
+  emulator.sendKeyPress({keyval: GDK_KEY_dead_macron, state: IBUS_IGNORED_MASK}, false);
+  emulator.sendKeyRelease("'", true);
+  emulator.sendKeyRelease({keyval: "'", state: IBUS_IGNORED_MASK}, false);
+
+  emulator.sendKeyPress("x", true);
+  emulator.sendKeyPress({keyval: "x", state: IBUS_IGNORED_MASK}, () => {
+    emulator.sendCommitSignal("x");
+    return true;
+  });
+  emulator.sendKeyRelease("x", true);
+  emulator.sendKeyRelease({keyval: "x", state: IBUS_IGNORED_MASK}, false);
+
+  is(input.value, "x", "Final value is correct.");
+  checkEvents([
+    {type:"keydown", key:"Dead"},
+    {type:"keyup", key:"'"},
+    {type:"keydown", key:"x"},
+    {type:"input", data:"x"},
+    {type:"keyup", key:"x"}
+  ], "IBus dead key with unexpected asynchronous event");
 });
 </script>
 </body>

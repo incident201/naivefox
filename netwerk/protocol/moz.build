@@ -2,10 +2,18 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-DIRS += ["http", "res", "websocket"]
+DIRS += [
+    "http",
+    "res",
+    "websocket",
+]
 
 if not CONFIG["MOZ_NAIVEFOX"]:
-    DIRS += ["data", "file"]
-
-if not CONFIG["MOZ_NAIVEFOX"]:
-    DIRS += ["about", "viewsource", "webtransport"]
+    DIRS += [
+        "about",
+        "ai",
+        "data",
+        "file",
+        "viewsource",
+        "webtransport",
+    ]

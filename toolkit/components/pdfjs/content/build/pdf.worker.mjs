@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 7.0.393
- * pdfjsBuild = 07b82fec0
+ * pdfjsVersion = 7.0.463
+ * pdfjsBuild = 79cabe365
  */
 /******/ var __webpack_modules__ = ({
 
@@ -570,7 +570,19 @@ class ColorConverters {
 }
 const DateFormats = ["m/d", "m/d/yy", "mm/dd/yy", "mm/yy", "d-mmm", "d-mmm-yy", "dd-mmm-yy", "yy-mm-dd", "mmm-yy", "mmmm-yy", "mmm d, yyyy", "mmmm d, yyyy", "m/d/yy h:MM tt", "m/d/yy HH:MM"];
 const TimeFormats = ["HH:MM", "h:MM tt", "HH:MM:ss", "h:MM:ss tt"];
-
+function getOptionIndices(exportValues, values, preferred = []) {
+  const remaining = [].concat(values ?? []);
+  const indices = new Set();
+  for (const i of [...preferred, ...exportValues.keys()]) {
+    const j = remaining.indexOf(exportValues[i]);
+    if (j !== -1 && !indices.has(i)) {
+      remaining.splice(j, 1);
+      indices.add(i);
+    }
+  }
+  return [...indices].sort((a, b) => a - b);
+}
+;
 // EXTERNAL MODULE: ./src/core/base_stream.js
 var base_stream = __webpack_require__(1834);
 // EXTERNAL MODULE: ./src/core/bidi.js + 1 modules
@@ -597,8 +609,8 @@ var object_loader = __webpack_require__(3047);
 var operator_list = __webpack_require__(8857);
 // EXTERNAL MODULE: ./src/core/evaluator_utils.js
 var evaluator_utils = __webpack_require__(5275);
-// EXTERNAL MODULE: ./src/core/text_extraction.js + 1 modules
-var text_extraction = __webpack_require__(3488);
+// EXTERNAL MODULE: ./src/core/text_extraction.js + 2 modules
+var text_extraction = __webpack_require__(2139);
 // EXTERNAL MODULE: ./src/core/encodings.js
 var encodings = /*#__PURE__*/__webpack_require__(8294);
 ;// ./src/core/annotation.js
@@ -2002,6 +2014,9 @@ class WidgetAnnotation extends Annotation {
     }
   }
   amendSavedDict(annotationStorage, dict) {}
+  _isFieldValue(value, annotationStorage) {
+    return Array.isArray(value) && Array.isArray(this.data.fieldValue) && (0,util.isArrayEqual)(value, this.data.fieldValue);
+  }
   setValue(dict, value, xref, changes) {
     const {
       dict: parentDict,
@@ -2030,7 +2045,7 @@ class WidgetAnnotation extends Annotation {
       }
       value ||= this.data.fieldValue;
     }
-    if (rotation === undefined && !this._hasValueFromXFA && Array.isArray(value) && Array.isArray(this.data.fieldValue) && (0,util.isArrayEqual)(value, this.data.fieldValue) && flags === undefined) {
+    if (rotation === undefined && !this._hasValueFromXFA && this._isFieldValue(value, annotationStorage) && flags === undefined) {
       return;
     }
     if (rotation === undefined) {
@@ -2151,10 +2166,11 @@ class WidgetAnnotation extends Annotation {
     ;(0,util.assert)(typeof value === "string", "Expected `value` to be a string.");
     value = value.trimEnd();
     if (this.data.combo) {
-      const option = this.data.options.find(({
-        exportValue
-      }) => value === exportValue);
-      value = option?.displayValue || value;
+      const [index] = this._getSelectedIndices(annotationStorage);
+      const option = this.data.options[index];
+      if (option?.exportValue === value) {
+        value = option.displayValue || value;
+      }
     }
     if (value === "") {
       return `/Tx BMC q ${colors}Q EMC`;
@@ -3157,8 +3173,12 @@ class ChoiceWidgetAnnotation extends WidgetAnnotation {
       dict,
       xref
     } = params;
-    this.indices = dict.getArray("I");
-    this.hasIndices = Array.isArray(this.indices) && this.indices.length > 0;
+    const indices = (0,core_utils.getInheritableProperty)({
+      dict,
+      key: "I",
+      getArray: true
+    });
+    this.hasIndices = Array.isArray(indices) && indices.length > 0;
     this.data.options = [];
     const options = (0,core_utils.getInheritableProperty)({
       dict,
@@ -3181,13 +3201,9 @@ class ChoiceWidgetAnnotation extends WidgetAnnotation {
         this.data.fieldValue ||= [];
       }
     } else {
-      this.data.fieldValue = [];
       const ii = this.data.options.length;
-      for (const i of this.indices) {
-        if (Number.isInteger(i) && i >= 0 && i < ii) {
-          this.data.fieldValue.push(this.data.options[i].exportValue);
-        }
-      }
+      this.data.selectedIndices = indices.filter(i => Number.isInteger(i) && i >= 0 && i < ii);
+      this.data.fieldValue = this.data.selectedIndices.map(i => this.data.options[i].exportValue);
     }
     if (this.data.options.length === 0 && this.data.fieldValue.length > 0) {
       this.data.options = this.data.fieldValue.map(value => ({
@@ -3195,9 +3211,25 @@ class ChoiceWidgetAnnotation extends WidgetAnnotation {
         displayValue: value
       }));
     }
+    this.data.selectedIndices ??= this.#getIndices(this.data.fieldValue);
     this.data.combo = this.hasFieldFlag(util.AnnotationFieldFlag.COMBO);
     this.data.multiSelect = this.hasFieldFlag(util.AnnotationFieldFlag.MULTISELECT);
     this._hasText = true;
+  }
+  #getIndices(values, preferred = []) {
+    return getOptionIndices(this.data.options.map(({
+      exportValue
+    }) => exportValue), values, preferred);
+  }
+  _getSelectedIndices(annotationStorage) {
+    const {
+      indices,
+      value
+    } = annotationStorage?.get(this.data.id) ?? {};
+    return value === undefined ? this.data.selectedIndices : this.#getIndices(value, indices);
+  }
+  _isFieldValue(value, annotationStorage) {
+    return super._isFieldValue(value) && (0,util.isArrayEqual)(this._getSelectedIndices(annotationStorage), this.data.selectedIndices);
   }
   getFieldObject() {
     const type = this.data.combo ? "combobox" : "listbox";
@@ -3210,6 +3242,7 @@ class ChoiceWidgetAnnotation extends WidgetAnnotation {
       name: this.data.fieldName,
       rect: this.data.rect,
       numItems: this.data.fieldValue.length,
+      currentValueIndices: this.data.multiSelect ? this.data.selectedIndices : this.data.selectedIndices[0] ?? -1,
       multipleSelection: this.data.multiSelect,
       hidden: this.data.hidden,
       actions: this.data.actions,
@@ -3222,24 +3255,13 @@ class ChoiceWidgetAnnotation extends WidgetAnnotation {
     };
   }
   amendSavedDict(annotationStorage, dict) {
-    if (!this.hasIndices) {
-      return;
-    }
-    let values = annotationStorage?.get(this.data.id)?.value;
-    if (!Array.isArray(values)) {
-      values = [values];
-    }
-    const indices = [];
+    const indices = this._getSelectedIndices(annotationStorage);
     const {
-      options
-    } = this.data;
-    for (let i = 0, j = 0, ii = options.length; i < ii; i++) {
-      if (options[i].exportValue === values[j]) {
-        indices.push(i);
-        j += 1;
-      }
+      value = this.data.fieldValue
+    } = annotationStorage?.get(this.data.id) ?? {};
+    if (this.hasIndices || !(0,util.isArrayEqual)(indices, this.#getIndices(value))) {
+      dict.set("I", indices);
     }
-    dict.set("I", indices);
   }
   async _getAppearance(evaluator, task, intent, annotationStorage) {
     if (this.data.combo) {
@@ -3254,11 +3276,6 @@ class ChoiceWidgetAnnotation extends WidgetAnnotation {
     if (rotation === undefined && exportedValue === undefined && !this._needAppearances) {
       return null;
     }
-    if (exportedValue === undefined) {
-      exportedValue = this.data.fieldValue;
-    } else if (!Array.isArray(exportedValue)) {
-      exportedValue = [exportedValue];
-    }
     const defaultPadding = 1;
     const defaultHPadding = 2;
     let {
@@ -3269,15 +3286,7 @@ class ChoiceWidgetAnnotation extends WidgetAnnotation {
       [totalWidth, totalHeight] = [totalHeight, totalWidth];
     }
     const lineCount = this.data.options.length;
-    const valueIndices = [];
-    for (let i = 0; i < lineCount; i++) {
-      const {
-        exportValue
-      } = this.data.options[i];
-      if (exportedValue.includes(exportValue)) {
-        valueIndices.push(i);
-      }
-    }
+    const valueIndices = this._getSelectedIndices(annotationStorage);
     this._ensureDefaultAppearance();
     const font = await WidgetAnnotation._getFontData(evaluator, task, this.data.defaultAppearanceData, this._fieldResources.mergedResources);
     let defaultAppearance;
@@ -3780,12 +3789,7 @@ class SquareAnnotation extends MarkupAnnotation {
           const y = points[5] + this.borderStyle.width / 2;
           const width = points[6] - points[4] - this.borderStyle.width;
           const height = points[3] - points[7] - this.borderStyle.width;
-          buffer.push(`${x} ${y} ${width} ${height} re`);
-          if (fillColor) {
-            buffer.push("B");
-          } else {
-            buffer.push("S");
-          }
+          buffer.push(`${x} ${y} ${width} ${height} re`, fillColor ? "B" : "S");
           return [points[0], points[7], points[2], points[3]];
         }
       });
@@ -3824,12 +3828,7 @@ class CircleAnnotation extends MarkupAnnotation {
           const yMid = y0 + (y1 - y0) / 2;
           const xOffset = (x1 - x0) / 2 * controlPointsDistance;
           const yOffset = (y1 - y0) / 2 * controlPointsDistance;
-          buffer.push(`${xMid} ${y1} m`, `${xMid + xOffset} ${y1} ${x1} ${yMid + yOffset} ${x1} ${yMid} c`, `${x1} ${yMid - yOffset} ${xMid + xOffset} ${y0} ${xMid} ${y0} c`, `${xMid - xOffset} ${y0} ${x0} ${yMid - yOffset} ${x0} ${yMid} c`, `${x0} ${yMid + yOffset} ${xMid - xOffset} ${y1} ${xMid} ${y1} c`, "h");
-          if (fillColor) {
-            buffer.push("B");
-          } else {
-            buffer.push("S");
-          }
+          buffer.push(`${xMid} ${y1} m`, `${xMid + xOffset} ${y1} ${x1} ${yMid + yOffset} ${x1} ${yMid} c`, `${x1} ${yMid - yOffset} ${xMid + xOffset} ${y0} ${xMid} ${y0} c`, `${xMid - xOffset} ${y0} ${x0} ${yMid - yOffset} ${x0} ${yMid} c`, `${x0} ${yMid + yOffset} ${xMid - xOffset} ${y1} ${xMid} ${y1} c`, "h", fillColor ? "B" : "S");
           return [points[0], points[7], points[2], points[3]];
         }
       });
@@ -5023,7 +5022,12 @@ function mirrorCharacters(levels, start, end) {
 const chars = [];
 const charTypes = [];
 const glyphTexts = [];
-function bidi(text, startLevel = -1, vertical = false, onMirror = null, returnPositions = false, returnMixedTypes = false) {
+function bidi(text, startLevel = -1, vertical = false, {
+  onMirror = null,
+  returnPositions = false,
+  returnMixedTypes = false,
+  rtlOverride = false
+} = {}) {
   const glyphs = Array.isArray(text) ? text : null;
   let str = text;
   if (glyphs) {
@@ -5035,7 +5039,7 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null, returnPo
     str = glyphTexts.join("");
   }
   const strLength = str.length;
-  if (vertical || !strLength || startLevel !== 1 && /^\p{ASCII}+$/u.test(str)) {
+  if (vertical || !strLength || startLevel !== 1 && !rtlOverride && /^\p{ASCII}+$/u.test(str)) {
     return returnPositions ? null : {
       str,
       dir: vertical ? "ttb" : "ltr"
@@ -5050,7 +5054,7 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null, returnPo
   }
   for (let i = 0; i < strLength; ++i) {
     const charCode = str.codePointAt(i);
-    const charType = getBidiClass(charCode);
+    const charType = rtlOverride ? "R" : getBidiClass(charCode);
     if (isRtlClass(charType)) {
       numBidi++;
     }
@@ -5070,7 +5074,7 @@ function bidi(text, startLevel = -1, vertical = false, onMirror = null, returnPo
       dir: "ltr"
     };
   }
-  const mixed = returnMixedTypes && glyphs && numBidi ? getMixedGlyphTypes() : null;
+  const mixed = returnMixedTypes && glyphs && numBidi && !rtlOverride ? getMixedGlyphTypes() : null;
   const contextual = mixed?.bidiContext.hasRTL ?? false;
   if (startLevel === -1) {
     startLevel = contextual ? getLineBaseLevel(mixed.bidiContext) : Number(numChars <= 4 || numBidi / numChars >= 0.3 || glyphs && !charTypes.includes("L") && charTypes.some(isStrongRtlType));
@@ -5286,7 +5290,9 @@ function reorderByLevel(values, levels) {
 }
 function getVisualPositions(text) {
   const startLevel = getLogicalDirection(text) === "rtl" ? 1 : 0;
-  return bidi(text, startLevel, false, null, true);
+  return bidi(text, startLevel, false, {
+    returnPositions: true
+  });
 }
 function getLogicalDirection(text) {
   for (const char of text) {
@@ -5375,9 +5381,9 @@ function getLineBaseLevel({
 }) {
   return firstStrong !== "L" && lastStrong !== "L" ? 1 : 0;
 }
-function reorderBidiRuns(runs, rtlBase = false) {
+function reorderBidiRuns(runs, rtlBase = false, splitAlone = false) {
   const context = getBidiRunContext(runs);
-  if ((!context.hasRTL || runs.length === 1) && !rtlBase) {
+  if ((!context.hasRTL || runs.length === 1 && !splitAlone) && !rtlBase) {
     for (const run of runs) {
       run.group &&= reorderBidiRuns(run.group);
     }
@@ -5412,10 +5418,12 @@ function reorderBidiRuns(runs, rtlBase = false) {
       entryLevels = [];
     let parents, parent;
     function append(entry, level) {
-      if (entry.item.str === " ") {
-        entry.item.dir = isOdd(level) ? "rtl" : "ltr";
-      } else if (isOdd(level)) {
-        entry.reverse?.();
+      if (!entry.group && !isStrongBidiType(entry.type)) {
+        const rtl = isOdd(level);
+        if (rtl) {
+          entry.reverse?.();
+        }
+        entry.item.dir = rtl ? "rtl" : "ltr";
       }
       ordered.push(entry);
       entryLevels.push(level);
@@ -11540,8 +11548,8 @@ var decode_stream = __webpack_require__(4563);
 var string_utils = __webpack_require__(5389);
 // EXTERNAL MODULE: ./src/core/struct_tree.js
 var struct_tree = __webpack_require__(8802);
-// EXTERNAL MODULE: ./src/core/text_extraction.js + 1 modules
-var text_extraction = __webpack_require__(3488);
+// EXTERNAL MODULE: ./src/core/text_extraction.js + 2 modules
+var text_extraction = __webpack_require__(2139);
 // EXTERNAL MODULE: ./src/core/wasm_image.js
 var wasm_image = __webpack_require__(5412);
 ;// ./src/core/xref.js
@@ -14878,10 +14886,14 @@ var fonts_utils = __webpack_require__(720);
 var wasm_loader = __webpack_require__(3070);
 // EXTERNAL MODULE: ./src/core/fonts.js + 8 modules
 var fonts = __webpack_require__(837);
+// EXTERNAL MODULE: ./src/core/text_extraction.js + 2 modules
+var text_extraction = __webpack_require__(2139);
 // EXTERNAL MODULE: ./src/core/pattern.js
 var core_pattern = __webpack_require__(918);
 // EXTERNAL MODULE: ./src/core/encodings.js
 var encodings = /*#__PURE__*/__webpack_require__(8294);
+// EXTERNAL MODULE: ./src/core/unicode.js
+var core_unicode = __webpack_require__(115);
 // EXTERNAL MODULE: ./src/core/evaluator_utils.js
 var evaluator_utils = __webpack_require__(5275);
 // EXTERNAL MODULE: ./src/core/standard_fonts.js
@@ -15257,12 +15269,8 @@ function getFontSubstitution(systemFontCache, idFactory, baseFontName, standardF
   return substitutionInfo;
 }
 ;
-// EXTERNAL MODULE: ./src/core/glyphlist.js
-var glyphlist = __webpack_require__(8270);
 // EXTERNAL MODULE: ./src/core/metrics.js
 var metrics = __webpack_require__(629);
-// EXTERNAL MODULE: ./src/core/unicode.js
-var core_unicode = __webpack_require__(115);
 ;// ./external/hellbox/hellbox.js
 function font_data_files(family, bold, italic, weight, stem_v, italic_angle) {
   try {
@@ -15867,10 +15875,7 @@ var murmurhash3 = /*#__PURE__*/__webpack_require__(7651);
 var core_image = __webpack_require__(8545);
 // EXTERNAL MODULE: ./src/core/string_utils.js
 var string_utils = __webpack_require__(5389);
-// EXTERNAL MODULE: ./src/core/text_extraction.js + 1 modules
-var text_extraction = __webpack_require__(3488);
 ;// ./src/core/evaluator.js
-
 
 
 
@@ -15923,6 +15928,7 @@ const PatternType = {
   SHADING: 2
 };
 const NO_TEXT_RISE = Object.freeze([0, 0]);
+const ARABIC_PRESENTATION_FORMS_REGEXP = /[\ufb50-\ufdff\ufe80-\ufefc]/u;
 const deferred = Promise.resolve();
 const argIsDict = arg => arg instanceof primitives.Dict;
 function normalizeBlendMode(value, parsingArray = false) {
@@ -17587,9 +17593,12 @@ class PartialEvaluator {
     const itemActualText = loadStructActualText && Number.isInteger(structParent) ? await loadStructActualText("getActualText", structParent) : null;
     resources ||= primitives.Dict.empty;
     stateManager ||= new StateManager(new TextState());
-    let markedContentLevel = 0;
+    const markedContentStack = [];
     let textMarkedContentLevel = null;
-    let actualText = textExtraction.createActualText(itemActualText?.text, 0, enableNormalization, itemActualText);
+    let reversedCharsLevel = 0;
+    let actualText = null;
+    let formatOnlyLevel = null;
+    beginActualText(itemActualText?.text, 0, itemActualText);
     const textContent = {
       items: [],
       styles: Object.create(null),
@@ -17668,6 +17677,7 @@ class PartialEvaluator {
     function resetTextMatrix() {
       textState.setTextMatrix(textState.textLineMatrix);
       textRuns.resetTracking();
+      actualText?.drawnRuns?.resetTracking();
     }
     function moveText(x, y) {
       textState.translateTextLineMatrix(x, y);
@@ -17717,6 +17727,7 @@ class PartialEvaluator {
       const wordSpacing = vertical ? -textState.wordSpacing : textState.wordSpacing;
       const charSpacingUnits = 1000 * charSpacing / fontSize * axisSign;
       const replacement = actualText?.text;
+      const drawnRuns = actualText ? actualText.drawnRuns : textRuns;
       const keepGlyphWhitespace = keepWhiteSpace || !!actualText;
       let rise = null;
       for (let i = 0, ii = glyphs.length; i < ii; i++) {
@@ -17730,15 +17741,17 @@ class PartialEvaluator {
         const spacing = charSpacing + (glyph.isSpace ? wordSpacing : 0) + (i + 1 === ii ? extraSpacing : 0);
         if (isWhitespace && !keepGlyphWhitespace) {
           textLayerFonts?.addGlyph(font, " ", extent);
-          textRuns.addSpace();
+          if (formatOnlyLevel === null) {
+            textRuns.addSpace();
+          }
         } else if (actualText ? replacement : !isInvisibleFormatMark) {
+          let unicode = drawnRuns && (enableNormalization ? glyph.normalizedUnicode : glyph.unicode);
           const transform = getCurrentTextTransform(glyphTransform);
           const x = transform[4],
             y = transform[5];
           const endX = x + (vertical ? -transform[2] : transform[0]) * advance / 1000;
           const endY = y + (vertical ? -transform[3] : transform[1]) * advance / 1000;
-          const unicode = replacement ?? (enableNormalization ? glyph.normalizedUnicode : glyph.unicode);
-          if (unicode && Math.max(x, endX) >= viewBox[0] && Math.min(x, endX) <= viewBox[2] && Math.max(y, endY) >= viewBox[1] && Math.min(y, endY) <= viewBox[3]) {
+          if ((replacement ?? unicode) && Math.max(x, endX) >= viewBox[0] && Math.min(x, endX) <= viewBox[2] && Math.max(y, endY) >= viewBox[1] && Math.min(y, endY) <= viewBox[3]) {
             ensureTextStyle();
             rise ??= getTextRiseOffset(transform);
             if (axisSign < 0) {
@@ -17747,35 +17760,62 @@ class PartialEvaluator {
             }
             if (actualText) {
               actualText.addGlyph(loadedName, transform, rise, extent, charSpacingUnits, spaceWidth, vertical, isWhitespace);
-            } else {
-              textRuns.addGlyph(loadedName, transform, rise, unicode, glyph.isUnicodeVisual, extent, charSpacingUnits, spaceWidth, vertical);
-              textLayerFonts?.addGlyph(font, unicode, extent);
+            }
+            if (unicode) {
+              const space = actualText && isWhitespace;
+              if (space) {
+                drawnRuns.addSpace();
+              } else {
+                if (actualText && ARABIC_PRESENTATION_FORMS_REGEXP.test(glyph.unicode)) {
+                  unicode = glyph.unicode.normalize("NFKC");
+                }
+                drawnRuns.addGlyph(loadedName, transform, rise, unicode, glyph.isUnicodeVisual, extent, charSpacingUnits, spaceWidth, vertical);
+              }
+              textLayerFonts?.addGlyph(font, space ? " " : unicode, extent);
             }
           }
         }
         advanceTextMatrix(advance * fontSize / 1000 + spacing, vertical);
       }
     }
+    function beginActualText(replacement, level, entry) {
+      const result = textExtraction.createActualText(replacement, level, enableNormalization, entry);
+      if (result === text_extraction.FORMAT_ONLY_ACTUAL_TEXT) {
+        formatOnlyLevel ??= level;
+      } else {
+        actualText = result;
+      }
+    }
     function closeMarkedContent(level = 0) {
-      textRuns.flush();
-      for (; markedContentLevel > level; markedContentLevel--) {
-        if (actualText?.level === markedContentLevel) {
+      while (markedContentStack.length > level) {
+        const depth = markedContentStack.length;
+        if (actualText?.level === depth) {
           actualText.emit(textRuns);
           actualText = null;
         }
-        if (enableMarkedContent) {
+        if (reversedCharsLevel === depth) {
+          reversedCharsLevel = 0;
+          textRuns.rtlOverride = false;
+        }
+        if (formatOnlyLevel === depth) {
+          formatOnlyLevel = null;
+        }
+        const marker = markedContentStack.pop();
+        if (marker) {
+          textRuns.flush();
           textContent.items.push({
             type: "endMarkedContent"
           });
+          if (marker.tag === "Artifact") {
+            textRuns.artifactDepth--;
+          }
         }
       }
     }
     function closeContent() {
       closeMarkedContent();
-      if (actualText) {
-        actualText.emit(textRuns);
-        textRuns.flush();
-      }
+      actualText?.emit(textRuns);
+      textRuns.flush();
     }
     function collectTextContent() {
       if (textContent.items.length === 0) {
@@ -17853,10 +17893,10 @@ class PartialEvaluator {
           case util.OPS.beginText:
             textState.setTextLineMatrix(core_utils.IDENTITY_MATRIX);
             resetTextMatrix();
-            textMarkedContentLevel = markedContentLevel;
+            textMarkedContentLevel = markedContentStack.length;
             break;
           case util.OPS.endText:
-            if (textMarkedContentLevel !== null && markedContentLevel > textMarkedContentLevel) {
+            if (textMarkedContentLevel !== null) {
               closeMarkedContent(textMarkedContentLevel);
             }
             textMarkedContentLevel = null;
@@ -18029,34 +18069,43 @@ class PartialEvaluator {
           case util.OPS.beginMarkedContent:
           case util.OPS.beginMarkedContentProps:
             {
-              textRuns.flush();
-              markedContentLevel++;
               const hasProps = fn === util.OPS.beginMarkedContentProps;
               const props = hasProps && (!actualText || enableMarkedContent) ? (0,evaluator_utils.getMarkedContentProps)(args[1], resources) : null;
               const mcid = enableMarkedContent || structActualTexts ? props?.get("MCID") : null;
+              const tag = args[0] instanceof primitives.Name ? args[0].name : null;
+              const hasMcid = Number.isInteger(mcid);
+              const isArtifact = tag === "Artifact";
+              const emitMarkedContent = enableMarkedContent && (hasMcid || isArtifact);
+              const level = markedContentStack.length + 1;
               if (!actualText) {
                 const entry = structActualTexts?.get(mcid);
-                actualText = textExtraction.createActualText(entry?.text ?? props?.get("ActualText"), markedContentLevel, enableNormalization, entry);
+                beginActualText(entry?.text ?? props?.get("ActualText"), level, entry);
               }
-              if (enableMarkedContent) {
-                const tag = args[0] instanceof primitives.Name ? args[0].name : null;
-                if (hasProps) {
-                  textContent.items.push({
-                    type: "beginMarkedContentProps",
-                    id: Number.isInteger(mcid) ? `${self.idFactory.getPageObjId()}${markedContentScope}_mc${mcid}` : null,
-                    tag
-                  });
-                } else {
-                  textContent.items.push({
-                    type: "beginMarkedContent",
-                    tag
-                  });
+              let marker = null;
+              if (emitMarkedContent) {
+                textRuns.flush();
+                if (isArtifact) {
+                  textRuns.artifactDepth++;
                 }
+                marker = hasProps ? {
+                  type: "beginMarkedContentProps",
+                  id: hasMcid ? `${self.idFactory.getPageObjId()}${markedContentScope}_mc${mcid}` : null,
+                  tag
+                } : {
+                  type: "beginMarkedContent",
+                  tag
+                };
+                textContent.items.push(marker);
+              }
+              markedContentStack.push(marker);
+              if (tag === "ReversedChars" && !reversedCharsLevel) {
+                reversedCharsLevel = level;
+                textRuns.rtlOverride = true;
               }
               break;
             }
           case util.OPS.endMarkedContent:
-            closeMarkedContent(Math.max(0, markedContentLevel - 1));
+            closeMarkedContent(Math.max(0, markedContentStack.length - 1));
             break;
         }
       }
@@ -18213,68 +18262,72 @@ class PartialEvaluator {
       }
       encoding[charCode] = glyphName;
     }
-    const glyphsUnicodeMap = (0,glyphlist.getGlyphsUnicode)();
-    for (const charcode in encoding) {
-      let glyphName = encoding[charcode];
+    const glyphsUnicodeMap = (0,core_unicode.getGlyphsUnicodeForText)(properties.name);
+    for (const key in encoding) {
+      const charCode = +key;
+      const glyphName = encoding[charCode];
       if (glyphName === "") {
         continue;
       }
-      let unicode = glyphsUnicodeMap[glyphName];
+      const glyphBaseName = glyphName.split(".", 1)[0];
+      const unicode = glyphsUnicodeMap[glyphName] ?? glyphsUnicodeMap[glyphBaseName];
       if (unicode !== undefined) {
-        toUnicode.set(+charcode, String.fromCharCode(unicode));
+        toUnicode.set(charCode, (0,core_unicode.glyphUnicodeToString)(unicode));
         continue;
       }
       let code = 0;
-      switch (glyphName[0]) {
-        case "G":
-          if (glyphName.length === 3) {
-            code = parseInt(glyphName.substring(1), 16);
-          }
-          break;
-        case "g":
-          if (glyphName.length === 5) {
-            code = parseInt(glyphName.substring(1), 16);
-          }
-          break;
-        case "C":
-        case "c":
-          if (glyphName.length >= 3 && glyphName.length <= 4) {
-            const codeStr = glyphName.substring(1);
-            if (forceGlyphs) {
-              code = parseInt(codeStr, 16);
-              break;
+      for (const name of [glyphName, glyphBaseName]) {
+        switch (name[0]) {
+          case "G":
+            if (name.length === 3) {
+              code = parseInt(name.substring(1), 16);
             }
-            code = +codeStr;
-            if (Number.isNaN(code) && Number.isInteger(parseInt(codeStr, 16))) {
-              return this._simpleFontToUnicode(properties, true);
+            break;
+          case "g":
+            if (name.length === 5) {
+              code = parseInt(name.substring(1), 16);
             }
-          }
+            break;
+          case "C":
+          case "c":
+            if (name.length >= 3 && name.length <= 4) {
+              const codeStr = name.substring(1);
+              if (forceGlyphs) {
+                code = parseInt(codeStr, 16);
+                break;
+              }
+              code = +codeStr;
+              if (Number.isNaN(code) && Number.isInteger(parseInt(codeStr, 16))) {
+                return this._simpleFontToUnicode(properties, true);
+              }
+            }
+            break;
+          case "u":
+            code = (0,core_unicode.getUnicodeForGlyph)(name, glyphsUnicodeMap);
+            break;
+          default:
+            switch (name) {
+              case "f_h":
+              case "f_t":
+              case "T_h":
+                toUnicode.set(charCode, name.replaceAll("_", ""));
+                code = Infinity;
+            }
+            break;
+        }
+        if (code > 0) {
           break;
-        case "u":
-          unicode = (0,core_unicode.getUnicodeForGlyph)(glyphName, glyphsUnicodeMap);
-          if (unicode !== -1) {
-            code = unicode;
-          }
-          break;
-        default:
-          switch (glyphName) {
-            case "f_h":
-            case "f_t":
-            case "T_h":
-              toUnicode.set(+charcode, glyphName.replaceAll("_", ""));
-              continue;
-          }
-          break;
+        }
       }
       if (code > 0 && code <= 0x10ffff && Number.isInteger(code)) {
-        if (baseEncodingName && code === +charcode) {
-          const baseEncoding = (0,encodings.getEncoding)(baseEncodingName);
-          if (baseEncoding && (glyphName = baseEncoding[charcode])) {
-            toUnicode.set(+charcode, String.fromCharCode(glyphsUnicodeMap[glyphName]));
+        if (baseEncodingName && code === charCode) {
+          const baseGlyphName = (0,encodings.getEncoding)(baseEncodingName)?.[charCode];
+          if (baseGlyphName) {
+            toUnicode.set(charCode, (0,core_unicode.glyphUnicodeToString)(glyphsUnicodeMap[baseGlyphName] ?? 0));
             continue;
           }
         }
-        toUnicode.set(+charcode, String.fromCodePoint(code));
+        toUnicode.set(charCode, String.fromCodePoint(code));
       }
     }
     return toUnicode;
@@ -23008,10 +23061,7 @@ class Type1Parser {
     return token;
   }
   readCharStrings(bytes, lenIV) {
-    if (lenIV === -1) {
-      return bytes;
-    }
-    return decrypt(bytes, CHAR_STRS_ENCRYPT_KEY, lenIV);
+    return lenIV === -1 ? bytes : decrypt(bytes, CHAR_STRS_ENCRYPT_KEY, lenIV);
   }
   extractFontProgram(properties) {
     const stream = this.stream;
@@ -23742,7 +23792,8 @@ class Type1Font {
 
 
 
-const PRIVATE_USE_AREAS = [[0xe000, 0xf8ff], [0x100000, 0x10fffd]];
+const SUPPLEMENTARY_PRIVATE_USE_AREA_B = 0x100000;
+const PRIVATE_USE_AREAS = [[0xe000, 0xf8ff], [SUPPLEMENTARY_PRIVATE_USE_AREA_B, 0x10fffd]];
 const PDF_GLYPH_SPACE_UNITS = 1000;
 const EXPORT_DATA_PROPERTIES = ["bbox", "black", "bold", "cssFontInfo", "data", "disableFontFace", "fallbackName", "fontExtraProperties", "fontMatrix", "generatedFontName", "isInvalidPDFjsFont", "isType3Font", "italic", "loadedName", "missingFile", "remeasure", "systemFontInfo", "vertical"];
 const EXPORT_DATA_EXTRA_PROPERTIES = ["ascent", "composite", "defaultEncoding", "defaultVMetrics", "defaultWidth", "descent", "differences", "isMonospace", "isSerifFont", "isSymbolicFont", "name", "seacMap", "subtype", "toFontChar", "type", "vmetrics", "widths"];
@@ -23783,7 +23834,7 @@ function adjustTrueTypeToUnicode(properties, isSymbolicFont, nameRecords) {
   }
   const encoding = encodings.WinAnsiEncoding;
   const toUnicode = new char_code_map.CharCodeMap(),
-    glyphsUnicodeMap = (0,glyphlist.getGlyphsUnicode)();
+    glyphsUnicodeMap = (0,core_unicode.getGlyphsUnicodeForText)(properties.name);
   for (const charCode in encoding) {
     const glyphName = encoding[charCode];
     if (glyphName === "") {
@@ -23793,7 +23844,7 @@ function adjustTrueTypeToUnicode(properties, isSymbolicFont, nameRecords) {
     if (unicode === undefined) {
       continue;
     }
-    toUnicode.set(+charCode, String.fromCharCode(unicode));
+    toUnicode.set(+charCode, (0,core_unicode.glyphUnicodeToString)(unicode));
   }
   properties.toUnicode.amend(toUnicode);
 }
@@ -23808,7 +23859,7 @@ function adjustType1ToUnicode(properties, builtInEncoding) {
     return;
   }
   const toUnicode = new char_code_map.CharCodeMap(),
-    glyphsUnicodeMap = (0,glyphlist.getGlyphsUnicode)();
+    glyphsUnicodeMap = (0,core_unicode.getGlyphsUnicodeForText)(properties.name);
   for (const charCode in builtInEncoding) {
     if (properties.hasEncoding) {
       if (properties.baseEncodingName || properties.differences.has(+charCode)) {
@@ -23816,12 +23867,32 @@ function adjustType1ToUnicode(properties, builtInEncoding) {
       }
     }
     const glyphName = builtInEncoding[charCode];
-    const unicode = (0,core_unicode.getUnicodeForGlyph)(glyphName, glyphsUnicodeMap);
+    let unicode = (0,core_unicode.getUnicodeForGlyph)(glyphName, glyphsUnicodeMap);
+    if (unicode === -1) {
+      unicode = getUnicodeForGlyphBaseName(glyphName, glyphsUnicodeMap);
+    }
     if (unicode !== -1) {
-      toUnicode.set(+charCode, String.fromCharCode(unicode));
+      toUnicode.set(+charCode, (0,core_unicode.glyphUnicodeToString)(unicode));
     }
   }
   properties.toUnicode.amend(toUnicode);
+}
+function getUnicodeForGlyphBaseName(glyphName, glyphsUnicodeMap) {
+  return (0,core_unicode.getUnicodeForGlyph)(glyphName?.split(".", 1)[0], glyphsUnicodeMap);
+}
+function fillToUnicodeFromGlyphNames(toUnicode, charCodeToGlyphId, glyphNames, hasGlyph, fontName) {
+  const map = new char_code_map.CharCodeMap(),
+    glyphsUnicodeMap = (0,core_unicode.getGlyphsUnicodeForText)(fontName);
+  for (const [charCode, glyphId] of charCodeToGlyphId) {
+    if (toUnicode.has(charCode) || !hasGlyph(glyphId)) {
+      continue;
+    }
+    const unicode = getUnicodeForGlyphBaseName(glyphNames[glyphId], glyphsUnicodeMap);
+    if (unicode !== -1 && unicode !== 0) {
+      map.set(charCode, (0,core_unicode.glyphUnicodeToString)(unicode));
+    }
+  }
+  toUnicode.amend(map);
 }
 function amendFallbackToUnicode(properties) {
   if (!properties.fallbackToUnicode || properties.toUnicode instanceof to_unicode_map.IdentityToUnicodeMap) {
@@ -23836,7 +23907,7 @@ function amendFallbackToUnicode(properties) {
   });
   properties.toUnicode.amend(toUnicode);
 }
-function getMirroredGlyphShapes(charCodeToGlyphId, toUnicode, glyphNames, getUnicodeCmap) {
+function getMirroredGlyphShapes(charCodeToGlyphId, toUnicode, glyphNames, getUnicodeCmap = null) {
   let shapes = null,
     glyphsUnicodeMap,
     glyphIdToUnicode;
@@ -23845,9 +23916,8 @@ function getMirroredGlyphShapes(charCodeToGlyphId, toUnicode, glyphNames, getUni
     if (!unicode || !(0,bidi.getMirroredChar)(unicode)) {
       continue;
     }
-    const glyphName = glyphNames?.[glyphId];
-    let shape = glyphName && (0,core_unicode.getUnicodeForGlyph)(glyphName, glyphsUnicodeMap ??= (0,glyphlist.getGlyphsUnicode)());
-    if (!(shape > 0)) {
+    let shape = getUnicodeForGlyphBaseName(glyphNames?.[glyphId], glyphsUnicodeMap ??= (0,glyphlist.getGlyphsUnicode)());
+    if (shape <= 0 && getUnicodeCmap) {
       glyphIdToUnicode ??= getUnicodeCmap();
       shape = glyphIdToUnicode.get(glyphId);
     }
@@ -24534,6 +24604,7 @@ class Font {
     this.toUnicode = properties.toUnicode;
     this.#encodingToUnicode = properties.encodingToUnicode ?? null;
     this.#hasIncludedToUnicodeMap = !!properties.hasIncludedToUnicodeMap;
+    this.vertical = !!properties.vertical;
     if (properties.type === "Type3") {
       for (let charCode = 0; charCode < 256; charCode++) {
         this.toFontChar.set(charCode, this.differences.get(charCode) || properties.defaultEncoding[charCode]);
@@ -24541,7 +24612,6 @@ class Font {
       return;
     }
     this.cidEncoding = properties.cidEncoding || "";
-    this.vertical = !!properties.vertical;
     if (this.vertical) {
       this.vmetrics = properties.vmetrics;
       this.defaultVMetrics = properties.defaultVMetrics;
@@ -26179,14 +26249,21 @@ class Font {
     }
     const glyphZeroId = font instanceof CFFFont ? font.glyphZeroId : 1;
     const mapping = font.getGlyphMapping(properties);
+    const hasGlyph = font.hasGlyphId.bind(font);
     let newMapping = null;
     let newCharCodeToGlyphId = mapping;
     let toUnicodeExtraMap = null;
+    let charset = null;
     if (!properties.cssFontInfo) {
-      newMapping = adjustMapping(mapping, font.hasGlyphId.bind(font), glyphZeroId, this.toUnicode);
+      newMapping = adjustMapping(mapping, hasGlyph, glyphZeroId, this.toUnicode);
       this.toFontChar = newMapping.toFontChar;
       newCharCodeToGlyphId = newMapping.charCodeToGlyphId;
       toUnicodeExtraMap = newMapping.toUnicodeExtraMap;
+    }
+    if (properties.hasIncludedToUnicodeMap && !properties.composite && this.toUnicode instanceof to_unicode_map.ToUnicodeMap) {
+      charset = font.getCharset();
+      fillToUnicodeFromGlyphNames(this.toUnicode, mapping, charset, hasGlyph, properties.name);
+      this.#glyphShapes = getMirroredGlyphShapes(mapping, this.toUnicode, charset);
     }
     const {
       numGlyphs,
@@ -26212,7 +26289,7 @@ class Font {
     }
     if (newMapping && (/* inlined export .SEAC_ANALYSIS_ENABLED */true) && seacs?.size) {
       const matrix = properties.fontMatrix || util.FONT_IDENTITY_MATRIX;
-      const charset = font.getCharset();
+      charset ??= font.getCharset();
       const seacMap = new Map();
       for (const [glyphId, seac] of seacs) {
         const baseGlyphName = encodings.StandardEncoding[seac[2]];
@@ -26379,9 +26456,18 @@ class Font {
       const [w1y,, vy] = this.defaultVMetrics;
       vmetric = [w1y, width * 0.5, vy];
     }
-    let unicode = this.toUnicode.get(charcode) || charcode;
+    const mappedUnicode = this.toUnicode.get(charcode);
+    let unicode = mappedUnicode || charcode;
     if (typeof unicode === "number") {
       unicode = String.fromCharCode(unicode);
+    } else if (unicode.length > 1) {
+      unicode = unicode.split(/[\n\v\f\r\u0085\p{Zl}\p{Zp}]+/u).filter(Boolean).join(" ") || unicode;
+    }
+    if (/^\p{Cc}$/u.test(unicode)) {
+      const isMappedWhitespace = this.#hasIncludedToUnicodeMap && this.toUnicode instanceof to_unicode_map.ToUnicodeMap && /^\s$/.test(mappedUnicode);
+      if (!isMappedWhitespace) {
+        unicode = String.fromCodePoint(SUPPLEMENTARY_PRIVATE_USE_AREA_B + unicode.charCodeAt(0));
+      }
     }
     let isInFont = this.toFontChar.has(charcode);
     fontCharCode = this.toFontChar.get(charcode) || charcode;
@@ -27176,6 +27262,10 @@ function isPDFFunction(v) {
 /***/ 8270
 (__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {
 
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   addAMSGlyphsUnicode: () => (/* binding */ addAMSGlyphsUnicode),
+/* harmony export */   addGlyphsUnicodeSequences: () => (/* binding */ addGlyphsUnicodeSequences)
+/* harmony export */ });
 /* harmony import */ var _core_utils_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(5399);
 
 const getGlyphsUnicode = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_0__.getLookupTableFactory)(function (t) {
@@ -31399,6 +31489,8 @@ const getGlyphsUnicode = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_0__.getLooku
   t.angbracketrightbig = 0x232a;
   t.angbracketrightBigg = 0x232a;
   t.angbracketrightbigg = 0x232a;
+  t.arrowbothv = 0x2195;
+  t.arrowdblbothv = 0x21d5;
   t.arrowhookleft = 0x21aa;
   t.arrowhookright = 0x21a9;
   t.arrowlefttophalf = 0x21bc;
@@ -31434,52 +31526,83 @@ const getGlyphsUnicode = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_0__.getLooku
   t.bracketrightbig = 0x005d;
   t.bracketrightbigg = 0x005d;
   t.bracketrightBigg = 0x005d;
+  t.ceilingleft = 0x2308;
   t.ceilingleftbig = 0x2308;
   t.ceilingleftBig = 0x2308;
   t.ceilingleftBigg = 0x2308;
   t.ceilingleftbigg = 0x2308;
+  t.ceilingright = 0x2309;
   t.ceilingrightbig = 0x2309;
   t.ceilingrightBig = 0x2309;
   t.ceilingrightbigg = 0x2309;
   t.ceilingrightBigg = 0x2309;
+  t.circledivide = 0x2298;
+  t.circledot = 0x2299;
   t.circledotdisplay = 0x2299;
   t.circledottext = 0x2299;
+  t.circleminus = 0x2296;
   t.circlemultiplydisplay = 0x2297;
   t.circlemultiplytext = 0x2297;
   t.circleplusdisplay = 0x2295;
   t.circleplustext = 0x2295;
   t.contintegraldisplay = 0x222e;
   t.contintegraltext = 0x222e;
+  t.coproduct = 0x2a3f;
   t.coproductdisplay = 0x2210;
   t.coproducttext = 0x2210;
+  t.diamondmath = 0x22c4;
+  t.epsilon1 = 0x03f5;
+  t.equivasymptotic = 0x224d;
+  t.flat = 0x266d;
+  t.floorleft = 0x230a;
   t.floorleftBig = 0x230a;
   t.floorleftbig = 0x230a;
   t.floorleftbigg = 0x230a;
   t.floorleftBigg = 0x230a;
+  t.floorright = 0x230b;
   t.floorrightbig = 0x230b;
   t.floorrightBig = 0x230b;
   t.floorrightBigg = 0x230b;
   t.floorrightbigg = 0x230b;
+  t.follows = 0x227b;
+  t.followsequal = 0x2ab0;
+  t.greatermuch = 0x226b;
   t.hatwide = 0x0302;
   t.hatwider = 0x0302;
   t.hatwidest = 0x0302;
-  t.intercal = 0x1d40;
+  t.Ifractur = 0x2111;
+  t.intercal = 0x22ba;
   t.integraldisplay = 0x222b;
   t.integraltext = 0x222b;
   t.intersectiondisplay = 0x22c2;
+  t.intersectionsq = 0x2293;
   t.intersectiontext = 0x22c2;
+  t.latticetop = 0x22a4;
+  t.lessmuch = 0x226a;
   t.logicalanddisplay = 0x2227;
   t.logicalandtext = 0x2227;
   t.logicalordisplay = 0x2228;
   t.logicalortext = 0x2228;
+  t.lscript = 0x2113;
+  t.natural = 0x266e;
+  t.negationslash = 0x0338;
+  t.owner = 0x220b;
   t.parenleftBig = 0x0028;
   t.parenleftbig = 0x0028;
   t.parenleftBigg = 0x0028;
   t.parenleftbigg = 0x0028;
+  t.parenleftbtA = 0x239d;
+  t.parenleftexA = 0x239c;
+  t.parenlefttpA = 0x239b;
   t.parenrightBig = 0x0029;
   t.parenrightbig = 0x0029;
   t.parenrightBigg = 0x0029;
   t.parenrightbigg = 0x0029;
+  t.parenrightbtA = 0x23a0;
+  t.parenrightexA = 0x239f;
+  t.parenrighttpA = 0x239e;
+  t.pi1 = 0x03d6;
+  t.precedesequal = 0x2aaf;
   t.prime = 0x2032;
   t.productdisplay = 0x220f;
   t.producttext = 0x220f;
@@ -31490,24 +31613,334 @@ const getGlyphsUnicode = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_0__.getLooku
   t.radicalbt = 0x221a;
   t.radicaltp = 0x221a;
   t.radicalvertex = 0x221a;
+  t.Rfractur = 0x211c;
+  t.rho1 = 0x03f1;
+  t.sharp = 0x266f;
+  t.similarequal = 0x2243;
   t.slashbig = 0x002f;
   t.slashBig = 0x002f;
   t.slashBigg = 0x002f;
   t.slashbigg = 0x002f;
+  t.slurabove = 0x2322;
+  t.slurbelow = 0x2323;
+  t.star = 0x22c6;
+  t.subsetsqequal = 0x2291;
   t.summationdisplay = 0x2211;
   t.summationtext = 0x2211;
+  t.supersetsqequal = 0x2292;
   t.tildewide = 0x02dc;
   t.tildewider = 0x02dc;
   t.tildewidest = 0x02dc;
+  t.triangle = 0x25b3;
+  t.triangleinv = 0x25bd;
+  t.triangleleft = 0x25c1;
+  t.triangleright = 0x25b7;
+  t.turnstileleft = 0x22a2;
+  t.turnstileright = 0x22a3;
   t.uniondisplay = 0x22c3;
+  t.unionmulti = 0x228e;
   t.unionmultidisplay = 0x228e;
   t.unionmultitext = 0x228e;
+  t.unionsq = 0x2294;
   t.unionsqdisplay = 0x2294;
   t.unionsqtext = 0x2294;
   t.uniontext = 0x22c3;
+  t.vector = 0x20d7;
   t.vextenddouble = 0x2225;
   t.vextendsingle = 0x2223;
+  t.wreathproduct = 0x2240;
 });
+function addAMSGlyphsUnicode(t) {
+  t.anticlockwise = 0x27f2;
+  t.approxorequal = 0x224a;
+  t.archleftdown = 0x21b6;
+  t.archrightdown = 0x21b7;
+  t.arrowaxisleft = 0x2190;
+  t.arrowaxisright = 0x2192;
+  t.arrowparrleftright = 0x21c6;
+  t.arrowparrrightleft = 0x21c4;
+  t.arrowtailleft = 0x21a2;
+  t.arrowtailright = 0x21a3;
+  t.arrowtripleleft = 0x21da;
+  t.arrowtripleright = 0x21db;
+  t.axisshort = 0x2212;
+  t.barshort = 0x2223;
+  t.beth = 0x2136;
+  t.between = 0x226c;
+  t.check = 0x2713;
+  t.circleasterisk = 0x229b;
+  t.circleequal = 0x229c;
+  t.circleR = 0x00ae;
+  t.circlering = 0x229a;
+  t.circleS = 0x24c8;
+  t.clockwise = 0x27f3;
+  t.complement = 0x2201;
+  t.curlyleft = 0x21ab;
+  t.curlyright = 0x21ac;
+  t.daleth = 0x2138;
+  t.dblarrowdwn = 0x21ca;
+  t.dblarrowheadleft = 0x219e;
+  t.dblarrowheadright = 0x21a0;
+  t.dblarrowup = 0x21c8;
+  t.defines = 0x225c;
+  t.diamondsolid = 0x2666;
+  t.difference = 0x224f;
+  t.Digamma = 0x03dd;
+  t.dividemultiply = 0x22c7;
+  t.dotplus = 0x2214;
+  t.downfall = 0x22ce;
+  t.downslope = 0x29f9;
+  t.epsiloninv = 0x03f6;
+  t.equaldotleftright = 0x2252;
+  t.equaldotrightleft = 0x2253;
+  t.equalorfollows = 0x22df;
+  t.equalorgreater = 0x2a96;
+  t.equalorless = 0x2a95;
+  t.equalorprecedes = 0x22de;
+  t.equalorsimilar = 0x2242;
+  t.equalsdots = 0x2251;
+  t.Finv = 0x2132;
+  t.follownotdbleqv = 0x2aba;
+  t.follownotslnteql = 0x2ab6;
+  t.followornoteqvlnt = 0x22e9;
+  t.followsorcurly = 0x227d;
+  t.followsorequal = 0x227f;
+  t.forces = 0x22a9;
+  t.forcesbar = 0x22aa;
+  t.fork = 0x22d4;
+  t.frown = 0x2322;
+  t.geomequivalent = 0x224e;
+  t.Gmir = 0x2141;
+  t.greaterdbleqlless = 0x2a8c;
+  t.greaterdblequal = 0x2267;
+  t.greaterdot = 0x22d7;
+  t.greaterlessequal = 0x22db;
+  t.greaternotdblequal = 0x2a8a;
+  t.greaternotequal = 0x2a88;
+  t.greaterorapproxeql = 0x2a86;
+  t.greaterorequalslant = 0x2a7e;
+  t.greaterornotdbleql = 0x2269;
+  t.greaterornotequal = 0x2269;
+  t.greaterornotsimilar = 0x22e7;
+  t.greaterorsimilar = 0x2273;
+  t.harpoondownleft = 0x21c3;
+  t.harpoondownright = 0x21c2;
+  t.harpoonleftright = 0x21cc;
+  t.harpoonrightleft = 0x21cb;
+  t.harpoonupleft = 0x21bf;
+  t.harpoonupright = 0x21be;
+  t.integerdivide = 0x2216;
+  t.intersectiondbl = 0x22d2;
+  t.lessdbleqlgreater = 0x2a8b;
+  t.lessdblequal = 0x2266;
+  t.lessdot = 0x22d6;
+  t.lessequalgreater = 0x22da;
+  t.lessnotdblequal = 0x2a89;
+  t.lessnotequal = 0x2a87;
+  t.lessorapproxeql = 0x2a85;
+  t.lessorequalslant = 0x2a7d;
+  t.lessornotdbleql = 0x2268;
+  t.lessornotequal = 0x2268;
+  t.lessornotsimilar = 0x22e6;
+  t.lessorsimilar = 0x2272;
+  t.maltesecross = 0x2720;
+  t.measuredangle = 0x2221;
+  t.multicloseleft = 0x22c9;
+  t.multicloseright = 0x22ca;
+  t.multimap = 0x22b8;
+  t.multiopenleft = 0x22cb;
+  t.multiopenright = 0x22cc;
+  t.nand = 0x22bc;
+  t.notapproxequal = 0x2247;
+  t.notarrowboth = 0x21ae;
+  t.notarrowleft = 0x219a;
+  t.notarrowright = 0x219b;
+  t.notbar = 0x2224;
+  t.notdblarrowboth = 0x21ce;
+  t.notdblarrowleft = 0x21cd;
+  t.notdblarrowright = 0x21cf;
+  t.notexistential = 0x2204;
+  t.notfollows = 0x2281;
+  t.notforces = 0x22ae;
+  t.notforcesextra = 0x22af;
+  t.notgreaterequal = 0x2271;
+  t.notlessequal = 0x2270;
+  t.notsatisfies = 0x22ad;
+  t.notshortbar = 0x2224;
+  t.notshortparallel = 0x2226;
+  t.notsimilar = 0x2241;
+  t.notsubseteql = 0x2288;
+  t.notsubsetoreql = 0x228a;
+  t.notsuperseteql = 0x2289;
+  t.notsupersetoreql = 0x228b;
+  t.nottriangeqlleft = 0x22ec;
+  t.nottriangeqlright = 0x22ed;
+  t.nottriangleleft = 0x22ea;
+  t.nottriangleright = 0x22eb;
+  t.notturnstile = 0x22ac;
+  t.Omegainv = 0x2127;
+  t.orunderscore = 0x22bb;
+  t.parallelshort = 0x2225;
+  t.perpcorrespond = 0x2a5e;
+  t.precedenotdbleqv = 0x2ab9;
+  t.precedenotslnteql = 0x2ab5;
+  t.precedeornoteqvlnt = 0x22e8;
+  t.precedesorcurly = 0x227c;
+  t.precedesorequal = 0x227e;
+  t.primereverse = 0x2035;
+  t.revasymptequal = 0x22cd;
+  t.revsimilar = 0x223d;
+  t.rightanglene = 0x231d;
+  t.rightanglenw = 0x231c;
+  t.rightanglese = 0x231f;
+  t.rightanglesw = 0x231e;
+  t.ringinequal = 0x2256;
+  t.satisfies = 0x22a8;
+  t.shiftleft = 0x21b0;
+  t.shiftright = 0x21b1;
+  t.smile = 0x2323;
+  t.sphericalangle = 0x2222;
+  t.square = 0x25a1;
+  t.squaredot = 0x22a1;
+  t.squareimage = 0x228f;
+  t.squareminus = 0x229f;
+  t.squaremultiply = 0x22a0;
+  t.squareoriginal = 0x2290;
+  t.squareplus = 0x229e;
+  t.squaresmallsolid = 0x00b7;
+  t.squaresolid = 0x25a0;
+  t.squiggleleftright = 0x21ad;
+  t.squiggleright = 0x21dd;
+  t.subsetdbl = 0x22d0;
+  t.subsetdblequal = 0x2ac5;
+  t.subsetnoteql = 0x228a;
+  t.subsetornotdbleql = 0x2acb;
+  t.subsetornoteql = 0x2acb;
+  t.supersetdbl = 0x22d1;
+  t.supersetdblequal = 0x2ac6;
+  t.supersetnoteql = 0x228b;
+  t.supersetornotdbleql = 0x2acc;
+  t.supersetornoteql = 0x2acc;
+  t.triangledownsld = 0x25bc;
+  t.triangleleftequal = 0x22b4;
+  t.triangleleftsld = 0x25c0;
+  t.trianglerightequal = 0x22b5;
+  t.trianglerightsld = 0x25b6;
+  t.trianglesolid = 0x25b2;
+  t.uniondbl = 0x22d3;
+  t.uprise = 0x22cf;
+  t.upslope = 0x29f8;
+  t.Yen = 0x00a5;
+  t.notlessorslnteql = "⩽\u0338";
+  t.notgreaterorslnteql = "⩾\u0338";
+  t.notprecedesoreql = "⪯\u0338";
+  t.notfollowsoreql = "⪰\u0338";
+  t.notlessdblequal = "≦\u0338";
+  t.notgreaterdblequal = "≧\u0338";
+  t.notsubsetordbleql = "⫅\u0338";
+  t.notsupersetordbleql = "⫆\u0338";
+}
+function addGlyphsUnicodeSequences(t) {
+  t.FFIsmall = "ffi";
+  t.FFLsmall = "ffl";
+  t.FFsmall = "ff";
+  t.FIsmall = "fi";
+  t.FLsmall = "fl";
+  t.Germandbls = "SS";
+  t.Germandblssmall = "ss";
+  t.LL = "LL";
+  t.SS = "SS";
+  t.SSsmall = "ss";
+  t.ct = "ct";
+  t.dalethatafpatah = "\u05d3\u05b2";
+  t.dalethatafpatahhebrew = "\u05d3\u05b2";
+  t.dalethatafsegol = "\u05d3\u05b1";
+  t.dalethatafsegolhebrew = "\u05d3\u05b1";
+  t.dalethiriq = "\u05d3\u05b4";
+  t.dalethiriqhebrew = "\u05d3\u05b4";
+  t.daletholam = "\u05d3\u05b9";
+  t.daletholamhebrew = "\u05d3\u05b9";
+  t.daletpatah = "\u05d3\u05b7";
+  t.daletpatahhebrew = "\u05d3\u05b7";
+  t.daletqamats = "\u05d3\u05b8";
+  t.daletqamatshebrew = "\u05d3\u05b8";
+  t.daletqubuts = "\u05d3\u05bb";
+  t.daletqubutshebrew = "\u05d3\u05bb";
+  t.daletsegol = "\u05d3\u05b6";
+  t.daletsegolhebrew = "\u05d3\u05b6";
+  t.daletsheva = "\u05d3\u05b0";
+  t.daletshevahebrew = "\u05d3\u05b0";
+  t.dalettsere = "\u05d3\u05b5";
+  t.dalettserehebrew = "\u05d3\u05b5";
+  t.finalkafqamats = "\u05da\u05b8";
+  t.finalkafqamatshebrew = "\u05da\u05b8";
+  t.finalkafsheva = "\u05da\u05b0";
+  t.finalkafshevahebrew = "\u05da\u05b0";
+  t.hamzadammaarabic = "\u0621\u064f";
+  t.hamzadammatanarabic = "\u0621\u064c";
+  t.hamzafathaarabic = "\u0621\u064e";
+  t.hamzafathatanarabic = "\u0621\u064b";
+  t.hamzalowkasraarabic = "\u0621\u0650";
+  t.hamzalowkasratanarabic = "\u0621\u064d";
+  t.hamzasukunarabic = "\u0621\u0652";
+  t.lamedholam = "\u05dc\u05b9";
+  t.lamedholamdagesh = "\u05dc\u05b9\u05bc";
+  t.lamedholamdageshhebrew = "\u05dc\u05b9\u05bc";
+  t.lamedholamhebrew = "\u05dc\u05b9";
+  t.lammeemjeeminitialarabic = "\ufedf\ufee4\ufea0";
+  t.lammeemkhahinitialarabic = "\ufedf\ufee4\ufea8";
+  t.ll = "ll";
+  t.longdbls = "ſſ";
+  t.longsh = "ſh";
+  t.longsi = "ſi";
+  t.longsl = "ſl";
+  t.longst = "ſt";
+  t.noonhehinitialarabic = "\ufee7\ufeec";
+  t.qofhatafpatah = "\u05e7\u05b2";
+  t.qofhatafpatahhebrew = "\u05e7\u05b2";
+  t.qofhatafsegol = "\u05e7\u05b1";
+  t.qofhatafsegolhebrew = "\u05e7\u05b1";
+  t.qofhiriq = "\u05e7\u05b4";
+  t.qofhiriqhebrew = "\u05e7\u05b4";
+  t.qofholam = "\u05e7\u05b9";
+  t.qofholamhebrew = "\u05e7\u05b9";
+  t.qofpatah = "\u05e7\u05b7";
+  t.qofpatahhebrew = "\u05e7\u05b7";
+  t.qofqamats = "\u05e7\u05b8";
+  t.qofqamatshebrew = "\u05e7\u05b8";
+  t.qofqubuts = "\u05e7\u05bb";
+  t.qofqubutshebrew = "\u05e7\u05bb";
+  t.qofsegol = "\u05e7\u05b6";
+  t.qofsegolhebrew = "\u05e7\u05b6";
+  t.qofsheva = "\u05e7\u05b0";
+  t.qofshevahebrew = "\u05e7\u05b0";
+  t.qoftsere = "\u05e7\u05b5";
+  t.qoftserehebrew = "\u05e7\u05b5";
+  t.rehyehaleflamarabic = "\u0631\ufef3\ufe8e\u0644";
+  t.reshhatafpatah = "\u05e8\u05b2";
+  t.reshhatafpatahhebrew = "\u05e8\u05b2";
+  t.reshhatafsegol = "\u05e8\u05b1";
+  t.reshhatafsegolhebrew = "\u05e8\u05b1";
+  t.reshhiriq = "\u05e8\u05b4";
+  t.reshhiriqhebrew = "\u05e8\u05b4";
+  t.reshholam = "\u05e8\u05b9";
+  t.reshholamhebrew = "\u05e8\u05b9";
+  t.reshpatah = "\u05e8\u05b7";
+  t.reshpatahhebrew = "\u05e8\u05b7";
+  t.reshqamats = "\u05e8\u05b8";
+  t.reshqamatshebrew = "\u05e8\u05b8";
+  t.reshqubuts = "\u05e8\u05bb";
+  t.reshqubutshebrew = "\u05e8\u05bb";
+  t.reshsegol = "\u05e8\u05b6";
+  t.reshsegolhebrew = "\u05e8\u05b6";
+  t.reshsheva = "\u05e8\u05b0";
+  t.reshshevahebrew = "\u05e8\u05b0";
+  t.reshtsere = "\u05e8\u05b5";
+  t.reshtserehebrew = "\u05e8\u05b5";
+  t.shaddafathatanarabic = "\u0651\u064b";
+  t.st = "st";
+  t.tchehmeeminitialarabic = "\ufb7c\ufee4";
+}
 const getDingbatsGlyphsUnicode = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_0__.getLookupTableFactory)(function (t) {
   t.space = 0x0020;
   t.a1 = 0x2701;
@@ -44344,12 +44777,13 @@ class StructTreePage {
 
 /***/ },
 
-/***/ 3488
+/***/ 2139
 (__unused_webpack___webpack_module__, __webpack_exports__, __webpack_require__) {
 
 
 // EXPORTS
 __webpack_require__.d(__webpack_exports__, {
+  FORMAT_ONLY_ACTUAL_TEXT: () => (/* binding */ FORMAT_ONLY_ACTUAL_TEXT),
   TextExtraction: () => (/* binding */ TextExtraction),
   TextRuns: () => (/* binding */ TextRuns)
 });
@@ -44484,6 +44918,59 @@ function getTextAdvance(text, metrics, codePoints) {
   }
   return width;
 }
+function mergeTextAdvances(target, source, glyphs) {
+  if (target === source) {
+    return true;
+  }
+  const {
+    advances,
+    pdfAdvances,
+    advanceScale
+  } = target;
+  const tolerance = 1 + 1000 / UNITS_PER_EM;
+  const added = new Map();
+  let previous;
+  for (const {
+    unicode,
+    space
+  } of glyphs) {
+    if (space) {
+      previous = undefined;
+    }
+    for (const char of unicode) {
+      const codePoint = getAdvanceCodePoint(char);
+      if (!isZeroWidth(char)) {
+        if (previous !== undefined) {
+          const pair = getKerningKey(previous, codePoint);
+          if (Math.abs((target.kerning.get(pair) ?? 0) - (source.kerning.get(pair) ?? 0)) > tolerance) {
+            return false;
+          }
+        }
+        previous = codePoint;
+      }
+      if (added.has(codePoint)) {
+        continue;
+      }
+      const advance = source.pdfAdvances.get(codePoint);
+      if (advance === undefined || source.joining?.codePoints.has(codePoint) || target.joining?.codePoints.has(codePoint)) {
+        return false;
+      }
+      const current = advances.get(codePoint);
+      const width = current ?? quantizeAdvance(advance, advanceScale);
+      if (width > MAX_ADVANCE * advanceScale || !width && advance > 0 || Math.abs((pdfAdvances.get(codePoint) ?? advance) - advance) > 1 + 1e-6) {
+        return false;
+      }
+      if (current === undefined) {
+        added.set(codePoint, width);
+      }
+    }
+  }
+  for (const [codePoint, width] of added) {
+    advances.set(codePoint, width);
+    pdfAdvances.set(codePoint, source.pdfAdvances.get(codePoint));
+  }
+  return true;
+}
 function getJoiningData(parts) {
   const codePoints = [],
     starts = [];
@@ -44608,19 +45095,45 @@ function addKerningSample(samples, key, advance) {
     samples.set(key, null);
   }
 }
+function isKerningCandidate(value, count, minCount) {
+  const magnitude = Math.abs(value);
+  return (magnitude >= GAP_STEP / 2 && magnitude <= 1000 && (count >= 2 || value < 0 && value >= -MAX_SINGLE_KERNING) && count >= minCount
+  );
+}
+function getKerningCandidate(counts) {
+  const minCount = MIN_KERNING_SHARE * Math.sumPrecise(counts.values());
+  const mode = getMostFrequent(counts);
+  const modeCount = counts.get(mode);
+  if (isKerningCandidate(mode, modeCount, minCount)) {
+    return {
+      value: mode,
+      count: modeCount
+    };
+  }
+  let value = NaN,
+    count = 0;
+  for (const [bin, binCount] of counts) {
+    const nextBin = bin + GAP_STEP;
+    const nextCount = counts.get(nextBin) ?? 0;
+    const total = binCount + nextCount;
+    if (total > count) {
+      value = (bin * binCount + nextBin * nextCount) / total;
+      count = total;
+    }
+  }
+  return isKerningCandidate(value, count, minCount) ? {
+    value,
+    count
+  } : null;
+}
 function selectKerningPairs(samples) {
   const candidates = [];
   for (const [key, counts] of samples) {
-    if (!counts) {
-      continue;
-    }
-    const value = getMostFrequent(counts);
-    const count = counts.get(value);
-    if (value && Math.abs(value) <= 1000 && (count >= 2 || value < 0 && value >= -MAX_SINGLE_KERNING) && count >= MIN_KERNING_SHARE * Math.sumPrecise(counts.values())) {
+    const candidate = counts && getKerningCandidate(counts);
+    if (candidate) {
       candidates.push({
         key,
-        value,
-        count
+        ...candidate
       });
     }
   }
@@ -45238,7 +45751,7 @@ class TextLayerFonts {
     return this.#advanceCodePoints.getOrInsertComputed(text, getAdvanceCodePoints);
   }
   addGlyph(font, unicode, advance) {
-    if (!unicode) {
+    if (!unicode || advance < 0) {
       return;
     }
     const {
@@ -45333,6 +45846,7 @@ class TextLayerFonts {
       }
     }
     advances.getOrInsert(0x20, Math.max(DEFAULT_SPACE_ADVANCE, advanceScale * 1000 / UNITS_PER_EM));
+    const pdfAdvances = new Map(advances);
     for (const widths of advanceMaps) {
       for (const [key, value] of widths) {
         const advance = quantizeAdvance(value, advanceScale);
@@ -45351,8 +45865,11 @@ class TextLayerFonts {
         kerning.set(key, quantizeAdvance(value, advanceScale));
       }
     }
+    const ascent = font.vertical ? 0.5 : getAscentRatio(font, this.#heightScaled.has(font));
     return {
+      ascent,
       advances,
+      pdfAdvances,
       kerning,
       advanceScale,
       spaceAdvance: advances.get(0x20),
@@ -45364,8 +45881,8 @@ class TextLayerFonts {
     if (!metrics) {
       return null;
     }
-    const ascent = font.vertical ? 0.5 : getAscentRatio(font, this.#heightScaled.has(font));
     const {
+      ascent,
       advances,
       kerning,
       advanceScale,
@@ -45387,9 +45904,13 @@ class TextLayerFonts {
 ;
 // EXTERNAL MODULE: ./src/core/core_utils.js
 var core_utils = __webpack_require__(5399);
+;// ./src/core/accent_tables.js
+const SpacingAccents = new Map([["\u005e", ["\u0302", true]], ["\u0060", ["\u0300", true]], ["\u00a8", ["\u0308", true]], ["\u00af", ["\u0304", true]], ["\u00b4", ["\u0301", true]], ["\u00b8", ["\u0327", false]], ["\u02c6", ["\u0302", true]], ["\u02c7", ["\u030c", true]], ["\u02c9", ["\u0304", true]], ["\u02ca", ["\u0301", true]], ["\u02cb", ["\u0300", true]], ["\u02d8", ["\u0306", true]], ["\u02d9", ["\u0307", true]], ["\u02da", ["\u030a", true]], ["\u02db", ["\u0328", false]], ["\u02dc", ["\u0303", true]], ["\u02dd", ["\u030b", true]], ["\u037a", ["\u0345", false]], ["\u0384", ["\u0301", true]], ["\u0385", ["\u0308\u0301", true]], ["\u1fbd", ["\u0313", true]], ["\u1fbf", ["\u0313", true]], ["\u1fc0", ["\u0342", true]], ["\u1fc1", ["\u0308\u0342", true]], ["\u1fcd", ["\u0313\u0300", true]], ["\u1fce", ["\u0313\u0301", true]], ["\u1fcf", ["\u0313\u0342", true]], ["\u1fdd", ["\u0314\u0300", true]], ["\u1fde", ["\u0314\u0301", true]], ["\u1fdf", ["\u0314\u0342", true]], ["\u1fed", ["\u0308\u0300", true]], ["\u1fee", ["\u0308\u0301", true]], ["\u1fef", ["\u0300", true]], ["\u1ffd", ["\u0301", true]], ["\u1ffe", ["\u0314", true]], ["\u2017", ["\u0333", false]], ["\u203e", ["\u0305", true]], ["\u2e2f", ["\u033e", true]], ["\u309b", ["\u3099", false]], ["\u309c", ["\u309a", false]], ["\ua67f", ["\ua67d", true]], ["\ufc5e", ["\u064c\u0651", false]], ["\ufc5f", ["\u064d\u0651", false]], ["\ufc60", ["\u064e\u0651", false]], ["\ufc61", ["\u064f\u0651", false]], ["\ufc62", ["\u0650\u0651", false]], ["\ufc63", ["\u0651\u0670", false]], ["\ufe49", ["\u0305", true]], ["\ufe4a", ["\u0305", true]], ["\ufe4b", ["\u0305", true]], ["\ufe4c", ["\u0305", true]], ["\ufe70", ["\u064b", false]], ["\ufe72", ["\u064c", false]], ["\ufe74", ["\u064d", false]], ["\ufe76", ["\u064e", false]], ["\ufe78", ["\u064f", false]], ["\ufe7a", ["\u0650", false]], ["\ufe7c", ["\u0651", false]], ["\ufe7e", ["\u0652", false]], ["\uff3e", ["\u0302", true]], ["\uff40", ["\u0300", true]], ["\uffe3", ["\u0304", true]]]);
+
 // EXTERNAL MODULE: ./src/core/string_utils.js
 var string_utils = __webpack_require__(5389);
 ;// ./src/core/text_extraction.js
+
 
 
 
@@ -45399,13 +45920,16 @@ const SIMPLE_ASCII = /^[\x20-\x7e]+$/;
 const SIMPLE_TEXT = /^[[ \p{scx=Latin}\p{scx=Greek}\p{scx=Cyrillic}\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}[\p{scx=Common}&&[\p{L}\p{N}]]\p{Mn}\p{P}\p{S}]--[\p{Emoji_Presentation}\p{Variation_Selector}]]+$/v;
 const SIMPLE_RTL_TEXT = /^[[ \p{sc=Hebr}\p{sc=Arab}\p{Mn}\p{P}]--[\p{Nd}\p{Cf}]]+$/v;
 const CURSIVE_REGEXP = /[[\p{sc=Arabic}&&\p{L}]--[\ufb50-\ufdff\ufe70-\ufefc]]/v;
-const MIN_SPACE_GAP = 30;
+const FORMAT_ONLY_ACTUAL_TEXT = Symbol("format-only ActualText");
 const MIN_CSS_SPACING = 1 / 160;
 const MAX_GLYPH_OVERLAP = 200;
 const MAX_INLINE_SPACE = 600;
 const MAX_LINE_GAP = 2;
 const MAX_LINE_RUNS = 32;
 const NON_SPACING_MARK = /^\p{Mn}+$/u;
+const ACCENT_BASE = /^(?!\p{Lm})\p{L}\p{M}*$/u;
+const MAX_ACCENT_SLANT = 0.5;
+const MAX_OVERPRINT_SHIFT = 100;
 const LINE_END = Symbol("line end");
 const MAX_LINE_GROUP_DEPTH = 8;
 const MAX_ZERO_ADVANCE_SHIFT = 2000;
@@ -45414,6 +45938,7 @@ const MIN_SPACE_THRESHOLD = 102;
 const MAX_SPACE_WIDTH = 333;
 const TYPE3_SPACE_FACTOR = 0.25;
 const EDGE_TOLERANCE = 1e-3;
+const MAX_ASCENT_SHIFT = 1 / 9;
 function transformAt(transform, offset, vertical) {
   const result = new Float32Array(transform);
   result[4] += (vertical ? -transform[2] : transform[0]) * offset / 1000;
@@ -45443,11 +45968,12 @@ function getSpaceThreshold(spaceWidth, leftAdvance, rightAdvance) {
   }
   return Math.max(MIN_SPACE_THRESHOLD, Math.min(spaceWidth || 0, MAX_SPACE_WIDTH) / 2);
 }
-function isVisibleSpace(gap, charSpacing) {
-  return charSpacing >= 0 || gap > MIN_SPACE_THRESHOLD;
-}
-function isSpaceGap(gap, spacing, explicit, spaceWidth, left, right) {
-  return explicit && gap > MIN_SPACE_GAP || gap - spacing > getSpaceThreshold(spaceWidth, left, right) && isVisibleSpace(gap, spacing);
+function isSpaceGap(gap, charSpacing, explicit, spaceWidth, leftAdvance, rightAdvance, tracking = 0) {
+  if (explicit) {
+    return true;
+  }
+  const threshold = (tracking > 0 ? 0.8 : 1) * getSpaceThreshold(spaceWidth, leftAdvance, rightAdvance);
+  return gap - charSpacing - tracking > threshold && (charSpacing >= 0 || gap > MIN_SPACE_THRESHOLD);
 }
 function hasSameAxes(left, right) {
   return left[0] === right[0] && left[1] === right[1] && left[2] === right[2] && left[3] === right[3];
@@ -45459,17 +45985,20 @@ function hasReflectedBaseline({
   const d = transform[3];
   return !vertical && d > 0 && transform[0] * d - transform[1] * transform[2] < 0;
 }
-function getBaselineDistance(from, to, tolerance, length) {
-  const a = from[0],
-    b = from[1];
-  const dot = a * to[0] + b * to[1];
-  if (dot <= 0 || Math.abs(a * to[1] - b * to[0]) > 1e-6 * dot) {
+function getBaselineDistance(from, to, tolerance, length, vertical = false) {
+  const axis = vertical ? 2 : 0;
+  const a = from[axis],
+    b = from[axis + 1],
+    c = to[axis],
+    d = to[axis + 1];
+  const dot = a * c + b * d;
+  if (dot <= 0 || Math.abs(a * d - b * c) > 1e-6 * dot) {
     return NaN;
   }
   const dx = to[4] - from[4],
     dy = to[5] - from[5];
   length ??= b === 0 ? Math.abs(a) : Math.hypot(a, b);
-  return Math.abs(a * dy - b * dx) <= length * tolerance ? (a * dx + b * dy) / length : NaN;
+  return Math.abs(a * dy - b * dx) <= length * tolerance ? (a * dx + b * dy) / (vertical ? -length : length) : NaN;
 }
 function createGlyph(unicode, isUnicodeVisual, offset, advance, charSpacing, space, trackingStart) {
   return {
@@ -45557,11 +46086,12 @@ function createActualTextState() {
 class ActualText {
   #first = null;
   #firstIsWhitespace = false;
+  #glyphCount = 0;
   #positions;
   #start = 0;
   #end = 0;
   #state;
-  constructor(text, level, collectCenters, state = null) {
+  constructor(text, level, collectCenters, state = null, drawnRuns = null) {
     this.text = text;
     this.level = level;
     this.#state = state;
@@ -45569,6 +46099,7 @@ class ActualText {
       chars: [...text],
       centers: []
     } : null;
+    this.drawnRuns = drawnRuns;
   }
   addGlyph(fontName, transform, rise, advance, charSpacing, spaceWidth, vertical, isWhitespace) {
     const axis = vertical ? 2 : 0;
@@ -45578,6 +46109,7 @@ class ActualText {
     if (!a && !b || !Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(advance)) {
       return;
     }
+    this.#glyphCount++;
     if (this.#positions?.centers) {
       const {
         chars,
@@ -45624,13 +46156,14 @@ class ActualText {
     }
   }
   emit(textRuns) {
+    this.drawnRuns?.flush();
     if (!this.#first || this.#state?.emitted) {
       return;
     }
     if (/^\s+$/.test(this.text)) {
       textRuns.addSpace();
     } else {
-      textRuns.addActualText(this.#first, this.text, this.#start, this.#end - this.#start, this.#positions);
+      textRuns.addActualText(this.#first, this.text, this.#start, this.#end - this.#start, this.#positions, this.#glyphCount === 1 && /^.$/su.test(this.text));
     }
     if (this.#state) {
       this.#state.emitted = true;
@@ -45650,6 +46183,9 @@ class TextRuns {
   #pendingBreak = null;
   #lineRuns = [];
   #zeroAdvance = [];
+  #overprinted = null;
+  rtlOverride = false;
+  artifactDepth = 0;
   constructor(emit, textExtraction) {
     this.#emit = emit;
     this.#textExtraction = textExtraction;
@@ -45667,12 +46203,19 @@ class TextRuns {
     charSpacing,
     spaceWidth,
     vertical
-  }, unicode, start, advance, positions) {
-    this.#replayZeroAdvance();
-    this.addGlyph(fontName, start ? transformAt(transform, start, vertical) : transform, rise, unicode, false, advance, charSpacing, spaceWidth, vertical, false);
+  }, unicode, start, advance, positions, singleGlyph) {
+    if (!singleGlyph) {
+      this.flush();
+    }
+    const joined = !this.#space && !!this.#prevRun?.isActualText;
+    this.#textExtraction.addReplacementGlyph(fontName, unicode, advance);
+    this.addGlyph(fontName, start ? transformAt(transform, start, vertical) : transform, rise, unicode, false, advance, charSpacing, spaceWidth, vertical, singleGlyph, true);
     const run = this.#run;
-    if (run) {
+    if (run && !singleGlyph) {
       run.isActualText = true;
+      if (joined) {
+        run.leadingSpace = run.spaceOnRight = null;
+      }
       if (positions) {
         run.actualTextPositions = positions;
       }
@@ -45680,7 +46223,7 @@ class TextRuns {
       this.flush();
     }
   }
-  #handleZeroAdvance(fontName, transform, textRise, unicode, isUnicodeVisual, advance, charSpacing, spaceWidth, vertical) {
+  #handleZeroAdvance(fontName, transform, textRise, unicode, isUnicodeVisual, advance, charSpacing, spaceWidth, vertical, isActualText) {
     const held = this.#zeroAdvance;
     const zeroAdvance = !vertical && advance === 0 && transform[0] * transform[3] - transform[1] * transform[2] > 0;
     const holdLetter = zeroAdvance && (0,bidi.isRtlGlyph)(unicode);
@@ -45721,6 +46264,7 @@ class TextRuns {
       textRise,
       unicode,
       isUnicodeVisual,
+      isActualText,
       charSpacing,
       spaceWidth,
       space: this.#space,
@@ -45764,15 +46308,19 @@ class TextRuns {
     for (const zero of held) {
       this.#space = zero.space;
       this.#trackingStart = zero.trackingStart;
-      this.addGlyph(zero.fontName, zero.transform, zero.textRise, zero.unicode, zero.isUnicodeVisual, 0, zero.charSpacing, zero.spaceWidth, false, false);
+      this.addGlyph(zero.fontName, zero.transform, zero.textRise, zero.unicode, zero.isUnicodeVisual, 0, zero.charSpacing, zero.spaceWidth, false, false, zero.isActualText);
     }
     this.#space ||= space;
     this.#trackingStart ||= trackingStart;
   }
-  addGlyph(fontName, transform, textRise, unicode, isUnicodeVisual, advance, charSpacing, spaceWidth, vertical, lookAhead = true) {
+  addGlyph(fontName, transform, textRise, unicode, isUnicodeVisual, advance, charSpacing, spaceWidth, vertical, lookAhead = true, isActualText = false) {
+    const overprinted = this.#overprinted;
+    if (overprinted && advance === 0 && !isActualText && isZeroWidth(unicode) && overprinted.run.glyphs[overprinted.index].unicode.includes(unicode)) {
+      return;
+    }
     let held;
     if ((this.#zeroAdvance.length || !vertical && advance === 0) && lookAhead) {
-      held = this.#handleZeroAdvance(fontName, transform, textRise, unicode, isUnicodeVisual, advance, charSpacing, spaceWidth, vertical);
+      held = this.#handleZeroAdvance(fontName, transform, textRise, unicode, isUnicodeVisual, advance, charSpacing, spaceWidth, vertical, isActualText);
       if (held === false) {
         return;
       }
@@ -45807,21 +46355,30 @@ class TextRuns {
         pb = sign * prevTransform[axis + 1];
       const baselineLength = 1000 * prevScale;
       const along = ((x - prevTransform[4]) * pa + (y - prevTransform[5]) * pb) / baselineLength;
+      const movesBack = along < -POSITION_TOLERANCE;
+      this.#overprinted = !held && !isActualText && advance > 0 ? this.#findOverprint(fontName, transform, unicode, advance, movesBack) : null;
+      if (this.#overprinted) {
+        this.#space = this.#trackingStart = false;
+        return;
+      }
       const lineShift = getLineShift(prevTransform, this.#prevTextRise, transform, textRise, pa, pb, baselineLength);
       const shift = Math.abs(lineShift);
       const run = this.#run;
       const sameFontAndAxes = prevFontName === fontName && sameAxes;
-      if (run && sameFontAndAxes && !this.#space && shift <= height && isZeroWidth(unicode)) {
+      const canAttach = run && sameFontAndAxes && !this.#space;
+      if (canAttach && shift <= height && isZeroWidth(unicode)) {
         base.unicode += unicode;
         base.advance += advance;
         base.charSpacing += charSpacing;
+        return;
+      }
+      if (canAttach && !vertical && !held && !isActualText && !base.isActualText && this.#composeSpacingAccent(transform, textRise, unicode, isUnicodeVisual, advance, charSpacing, along)) {
         return;
       }
       const rtl = along < 0 && !vertical && sameAxes && a * transform[3] - b * transform[2] > 0 && (0,bidi.isRtlGlyph)(unicode) && (0,bidi.isRtlGlyph)(base.unicode);
       const leftAdvance = rtl ? advance : base.advance;
       const leftSpacing = rtl ? charSpacing : base.charSpacing;
       const gap = (rtl ? -along : along) / prevScale - leftAdvance;
-      const movesBack = along < -POSITION_TOLERANCE;
       const overlaps = gap + 1e-6 < Math.min(leftSpacing, 0) - MAX_GLYPH_OVERLAP;
       const pending = this.#pendingBreak;
       const returnsToLine = pending && Math.abs(getLineShift(pending.transform, pending.textRise, transform, textRise, pending.transform[0], pending.transform[1], 1000 * pending.before.scale)) < pending.tolerance;
@@ -45832,13 +46389,13 @@ class TextRuns {
       const farRTL = rtl && gap > MAX_INLINE_SPACE;
       if (!returnsToLine && shift > height * (movesBack || overlaps ? 0.5 : 1)) {
         this.#flushRun(true);
-      } else if (!run || !sameFontAndAxes || run.glyphs.length > 1 && run.logicalRTL !== rtl || farRTL || backwards || Math.abs((y - run.transform[5]) * pa - (x - run.transform[4]) * pb) > baselineLength * 0.25) {
+      } else if (!run || !sameFontAndAxes || run.rtlOverride !== (this.rtlOverride && !vertical) || run.glyphs.length > 1 && run.logicalRTL !== rtl || farRTL || backwards || Math.abs((y - run.transform[5]) * pa - (x - run.transform[4]) * pb) > baselineLength * 0.25) {
         this.#flushRun();
         if (!vertical && !returnsToLine && !backwards && !prevRun.hasEOL && lineShift * (pa * prevTransform[3] - pb * prevTransform[2]) < 0 && shift > Math.hypot(transform[2], transform[3])) {
           this.settlePendingBreak();
           pendingTolerance = shift / 2;
         }
-        if (!backwards && !farRTL && a * pa + b * pb > 0 && isSpaceGap(gap, leftSpacing, this.#space, prevSpaceWidth, base.advance, advance)) {
+        if ((!backwards || this.#space && !rtl && !movesBack) && !farRTL && a * pa + b * pb > 0 && isSpaceGap(gap, leftSpacing, this.#space, prevSpaceWidth, base.advance, advance)) {
           leadingSpace = makeSpaceItem(rtl ? transform : prevTransform, leftAdvance, gap * prevScale, rtl ? fontName : prevFontName, vertical ? "ttb" : "ltr");
         } else if ((backwards || farRTL) && !vertical) {
           spaceOnRight = this.#space;
@@ -45854,6 +46411,8 @@ class TextRuns {
       height: Math.hypot(transform[2 - axis], transform[3 - axis]),
       spaceWidth,
       vertical,
+      rtlOverride: this.rtlOverride && !vertical,
+      isArtifact: this.artifactDepth > 0,
       leadingSpace,
       spaceOnRight,
       glyphs: [],
@@ -45894,6 +46453,9 @@ class TextRuns {
       }
     }
     const glyph = createGlyph(unicode, isUnicodeVisual, offset, advance, charSpacing, space, trackingStart);
+    if (isActualText) {
+      glyph.isActualText = true;
+    }
     if (mark) {
       glyph.unicode += mark.unicode;
       glyph.charSpacing += mark.charSpacing;
@@ -45904,6 +46466,99 @@ class TextRuns {
     this.#prevGlyph = glyph;
     this.#prevTransform.set(transform);
     this.#prevTextRise = textRise;
+  }
+  #findOverprint(fontName, transform, unicode, advance, movesBack) {
+    const tolerance = Math.min(MAX_OVERPRINT_SHIFT, advance / 4);
+    const overprinted = this.#overprinted;
+    const match = (overprinted && this.#findOverprintInRun(overprinted.run, fontName, transform, unicode, advance, tolerance, overprinted.index)) ?? this.#findOverprintInRun(this.#run, fontName, transform, unicode, advance, tolerance);
+    if (match || !movesBack && this.#run) {
+      return match;
+    }
+    const lineRuns = this.#lineRuns;
+    for (let i = lineRuns.length - 1; i >= 0; i--) {
+      const original = this.#findOverprintInRun(lineRuns[i], fontName, transform, unicode, advance, tolerance);
+      if (original) {
+        return original;
+      }
+    }
+    return null;
+  }
+  #findOverprintInRun(run, fontName, transform, unicode, advance, tolerance, previousIndex) {
+    if (!run || run.fontName !== fontName || run.isActualText || run.isArtifact && this.artifactDepth === 0 || !hasSameAxes(run.transform, transform)) {
+      return null;
+    }
+    const {
+      glyphs,
+      scale
+    } = run;
+    const offset = getBaselineDistance(run.transform, transform, tolerance * scale, 1000 * scale, run.vertical) / scale;
+    const first = glyphs[0].offset;
+    const last = glyphs.at(-1).offset;
+    if (Number.isNaN(offset) || offset < Math.min(first, last) - tolerance || offset > Math.max(first, last) + tolerance) {
+      return null;
+    }
+    let start = 0,
+      end = glyphs.length;
+    if (previousIndex !== undefined) {
+      start = Math.max(0, previousIndex - 1);
+      end = Math.min(end, previousIndex + 2);
+    }
+    for (let index = end - 1; index >= start; index--) {
+      const glyph = glyphs[index];
+      if (Math.abs(glyph.offset - offset) <= tolerance && Math.abs(glyph.advance - advance) < 1 && !glyph.isActualText && glyph.unicode.startsWith(unicode)) {
+        return {
+          run,
+          index
+        };
+      }
+    }
+    return null;
+  }
+  #composeSpacingAccent(transform, textRise, unicode, isUnicodeVisual, advance, charSpacing, along) {
+    const run = this.#run;
+    const previous = this.#prevGlyph;
+    const prevTransform = this.#prevTransform;
+    const previousAccent = SpacingAccents.get(previous.unicode);
+    const accent = previousAccent ?? SpacingAccents.get(unicode);
+    if (!accent) {
+      return false;
+    }
+    let letter = previousAccent ? unicode : previous.unicode;
+    if (!ACCENT_BASE.test(letter)) {
+      return false;
+    }
+    const origin = [transform[4], transform[5]];
+    util.Util.applyInverseTransform(origin, prevTransform);
+    const centerOffset = 1000 * origin[0] + (advance - previous.advance) / 2;
+    const rise = (previousAccent ? -1000 : 1000) * origin[1];
+    const letterAdvance = previousAccent ? advance : previous.advance;
+    const tolerance = letterAdvance / 4 + Math.max(0, rise) * MAX_ACCENT_SLANT;
+    if (!(Math.abs(rise) <= 500 && Math.abs(centerOffset) <= tolerance)) {
+      return false;
+    }
+    if (previousAccent) {
+      if (run.glyphs.length === 1) {
+        if (run.leadingSpace) {
+          run.leadingSpace.width = Math.max(0, run.leadingSpace.width + along);
+        }
+        run.transform.set(transform);
+      } else {
+        previous.offset += along / run.scale;
+      }
+      previous.advance = advance;
+      previous.charSpacing = charSpacing;
+      previous.isUnicodeVisual = isUnicodeVisual;
+      prevTransform.set(transform);
+      this.#prevTextRise = textRise;
+    }
+    this.#trackingStart = false;
+    const [marks, above] = accent;
+    if (above) {
+      letter = letter.replace("\u0131", "i").replace("\u0237", "j");
+    }
+    previous.unicode = (letter + marks).normalize("NFC");
+    this.#textExtraction.addReplacementGlyph(run.fontName, previous.unicode, previous.advance);
+    return true;
   }
   addEmptyText(transform, textRise, vertical) {
     this.#replayZeroAdvance();
@@ -45953,6 +46608,9 @@ class TextRuns {
           glyphs[i].trackingStart = glyphs[i + 1]?.trackingStart ?? false;
         }
         glyphs.reverse();
+        if (this.#overprinted?.run === run) {
+          this.#overprinted.index = glyphs.length - 1 - this.#overprinted.index;
+        }
       }
       if (run.spaceOnRight !== null) {
         run.leadingSpace = getSpaceOnRight(run, lineRuns);
@@ -45988,7 +46646,7 @@ class TextRuns {
   reset() {
     this.settlePendingBreak();
     this.flush();
-    this.#prevRun = this.#prevGlyph = null;
+    this.#prevRun = this.#prevGlyph = this.#overprinted = null;
     this.#lineRuns.length = 0;
     this.#space = false;
   }
@@ -46058,12 +46716,11 @@ function inferSpaces({
         right = glyphs[i];
       const gap = getGap(left, right);
       const pairTracking = i === start ? 0 : tracking;
-      const adjustedGap = gap - left.charSpacing - pairTracking;
-      const threshold = getSpaceThreshold(spaceWidth, left.advance, right.advance);
-      right.space = right.space ? gap > MIN_SPACE_GAP : adjustedGap > (pairTracking > 0 ? 0.8 : 1) * threshold && isVisibleSpace(gap, left.charSpacing);
+      right.space = isSpaceGap(gap, left.charSpacing, right.space, spaceWidth, left.advance, right.advance, pairTracking);
       if (!fonts) {
         continue;
       }
+      const adjustedGap = gap - left.charSpacing - pairTracking;
       if (right.space) {
         if (adjustedGap > 0) {
           fonts.addSpaceGap(font, adjustedGap);
@@ -46087,6 +46744,9 @@ function makeTextItem(run, first, last, str, dir = run.vertical ? "ttb" : "ltr")
   } = glyphs[last];
   const end = offset + advance;
   return makeItem(str, dir, transformAt(run.transform, start, run.vertical), Math.abs(end - start) * scale, fontName);
+}
+function isSimpleText(str, rtl) {
+  return rtl ? SIMPLE_RTL_TEXT.test(str) : SIMPLE_ASCII.test(str) || SIMPLE_TEXT.test(str);
 }
 function getSpanText(glyphs, first, last, rtl, fixedSpaces) {
   let text = glyphs[first].unicode;
@@ -46318,10 +46978,10 @@ function splitBidiRun(run, parts, unmirrored, fonts, font, levels, start, append
       continue;
     }
     const first = i++;
-    while (i < parts.length && parts[i] !== " " && levels[start + i] === level) {
+    while (i < parts.length && levels[start + i] === level && (parts[i] !== " " || i + 1 < parts.length && levels[start + i + 1] === level)) {
       i++;
     }
-    const slice = parts.slice(first, i);
+    const slice = parts.slice(first, i).filter(part => part !== " ");
     if (unmirrored) {
       slice.reverse();
     }
@@ -46340,20 +47000,21 @@ function splitBidiRun(run, parts, unmirrored, fonts, font, levels, start, append
 function getBidiRun(run, unmirrored, fonts, font) {
   const {
     glyphs,
-    vertical
+    vertical,
+    rtlOverride
   } = run;
   const item = makeTextItem(run, 0, glyphs.length - 1, "");
   if (unmirrored) {
     unmirrorTransform(item.transform, item.width);
   }
-  let type, types, split, reverse, bidiContext, bidiParts;
+  let type = rtlOverride ? "R" : undefined;
+  let types, split, reverse, bidiContext, bidiParts;
   if (run.isActualText) {
-    const {
-      unicode
-    } = glyphs[0];
-    item.str = unicode;
-    item.dir = vertical ? "ttb" : (0,bidi.getLogicalDirection)(unicode);
-    type = (0,bidi.getRunBidiType)(item);
+    item.str = glyphs[0].unicode;
+    if (!vertical) {
+      item.dir = rtlOverride ? "rtl" : (0,bidi.getLogicalDirection)(item.str);
+    }
+    type ??= (0,bidi.getRunBidiType)(item);
   } else {
     const parts = [];
     for (const glyph of glyphs) {
@@ -46370,7 +47031,11 @@ function getBidiRun(run, unmirrored, fonts, font) {
       str,
       dir,
       mixed
-    } = (0,bidi.bidi)(parts, -1, vertical, onMirror, false, !vertical && parts.length > 1);
+    } = (0,bidi.bidi)(parts, -1, vertical, {
+      onMirror,
+      returnMixedTypes: parts.length > 1,
+      rtlOverride
+    });
     item.str = str;
     item.dir = dir;
     if (fonts && dir === "rtl" && CURSIVE_REGEXP.test(str) && isReversedText(str, parts)) {
@@ -46378,20 +47043,24 @@ function getBidiRun(run, unmirrored, fonts, font) {
     }
     types = mixed?.types;
     bidiContext = mixed?.bidiContext;
-    type = (0,bidi.getRunBidiType)(item, !vertical && parts.length > 1);
+    type ??= (0,bidi.getRunBidiType)(item, !vertical && parts.length > 1);
     if (type === null) {
       types ??= parts.map(part => (0,bidi.getRunBidiType)({
         str: part.unicode ?? part,
         dir: "ltr"
       }));
-    } else if (!types && !vertical && parts.length > 1 && (0,bidi.isStrongBidiType)(type) && (0,bidi.hasBidiBoundaryTypes)(parts, type)) {
+    } else if (!types && !rtlOverride && !vertical && parts.length > 1 && (0,bidi.isStrongBidiType)(type) && (0,bidi.hasBidiBoundaryTypes)(parts, type)) {
       bidiParts = parts;
     }
     if (types || bidiParts) {
       split = (levels, start, append) => splitBidiRun(run, parts, unmirrored, fonts, font, levels, start, append);
     }
     if (!vertical && !(0,bidi.isStrongBidiType)(type) && type !== "EN" && type !== "AN" && (parts.length > 1 || /\p{Bidi_Mirrored}/u.test(item.str))) {
-      reverse = () => Object.assign(item, (0,bidi.bidi)(parts, 1, false, onMirror));
+      reverse = () => {
+        item.str = (0,bidi.bidi)(parts, 1, false, {
+          onMirror
+        }).str;
+      };
     }
   }
   return {
@@ -46435,6 +47104,19 @@ function layoutRun(entry, font, items) {
     layoutSpan(entry, font, items, 0, last, visualText);
     return;
   }
+  if (run.isActualText) {
+    const {
+      advance,
+      charSpacing
+    } = glyphs[0];
+    const codePoints = [];
+    const width = getTextAdvance(item.str, font, codePoints) + (codePoints.length - 1) * charSpacing;
+    if (Math.abs(width - advance) <= POSITION_TOLERANCE / run.scale) {
+      item.letterSpacing = charSpacing / 1000;
+      items.push(item);
+      return;
+    }
+  }
   let first = 0;
   for (let i = 0; i <= last; i++) {
     const glyph = glyphs[i];
@@ -46465,6 +47147,24 @@ function layoutRun(entry, font, items) {
     }, font, items, start, end, str);
   }
 }
+function* getCursiveParts(glyphs, start, last) {
+  let partStart = start,
+    cursive;
+  for (let first = start, end; first <= last; first = end) {
+    let wordCursive = false;
+    end = first;
+    do {
+      wordCursive ||= /\p{L}/u.test(glyphs[end].unicode);
+      end++;
+    } while (end <= last && !glyphs[end].space);
+    if (first > start && cursive !== wordCursive) {
+      yield [partStart, first - 1, cursive];
+      partStart = first;
+    }
+    cursive = wordCursive;
+  }
+  yield [partStart, last, cursive];
+}
 function layoutSpan({
   run,
   item: fullItem,
@@ -46472,7 +47172,6 @@ function layoutSpan({
 }, font, items, start, last, visualText) {
   const {
     glyphs,
-    scale,
     vertical
   } = run;
   const {
@@ -46480,22 +47179,40 @@ function layoutSpan({
     dir
   } = fullItem;
   const rtl = dir === "rtl";
-  const simpleOrder = rtl ? SIMPLE_RTL_TEXT.test(str) && str === getSpanText(glyphs, start, last, !unmirrored) : (SIMPLE_ASCII.test(str) || SIMPLE_TEXT.test(str)) && str === visualText;
+  const simpleOrder = isSimpleText(str, rtl) && str === (rtl ? getSpanText(glyphs, start, last, !unmirrored) : visualText);
   if (!simpleOrder) {
     appendTextItem(run, start, fullItem, items);
     return;
   }
-  const fontSize = vertical ? fullItem.width : fullItem.height;
-  if (unmirrored || vertical && !fontSize) {
+  if (unmirrored || vertical && !fullItem.width) {
     appendTextItem(run, start, widthFittedItem(fullItem, font, visualText), items);
     return;
   }
+  const firstItem = items.length;
+  const parts = rtl && CURSIVE_REGEXP.test(str) ? getCursiveParts(glyphs, start, last) : [[start, last, false]];
+  for (const [first, end, cursive] of parts) {
+    const item = first === start && end === last ? fullItem : makeTextItem(run, first, end, getSpanText(glyphs, first, end, rtl), dir);
+    fitSpan(run, item, font, items, first, end, cursive);
+  }
+  if (rtl) {
+    (0,core_utils.reverseRange)(items, firstItem);
+  }
+}
+function fitSpan(run, fullItem, font, items, start, last, cursive) {
+  const {
+    glyphs,
+    scale,
+    vertical
+  } = run;
+  const {
+    dir
+  } = fullItem;
+  const rtl = dir === "rtl";
+  const fontSize = vertical ? fullItem.width : fullItem.height;
   const tolerance = POSITION_TOLERANCE / scale;
-  const cursive = rtl && CURSIVE_REGEXP.test(str);
+  const minSpacing = 1000 * MIN_CSS_SPACING / fontSize;
   const joinedWidths = cursive && getVisualJoinedAdvances(glyphs, start, last, font);
   const fit = measureGlyphGaps(glyphs, start, last, font, tolerance, joinedWidths);
-  const firstItem = items.length;
-  const minSpacing = 1000 * MIN_CSS_SPACING / fontSize;
   const getSpacing = (first, end) => {
     const endDelta = cursive ? joinedWidths[end - start] - glyphs[end].advance : 0;
     return fitSpacing({
@@ -46580,7 +47297,7 @@ function layoutSpan({
     } else if (advance) {
       item.textLayerAdvance = advance;
     } else {
-      widthFittedItem(item, font, item === fullItem ? visualText : getSpanText(glyphs, first, end, false));
+      widthFittedItem(item, font, getSpanText(glyphs, first, end, false));
     }
     appendTextItem(run, first, item, items);
   }
@@ -46594,9 +47311,6 @@ function layoutSpan({
     }
   }
   append(first, last);
-  if (rtl) {
-    (0,core_utils.reverseRange)(items, firstItem);
-  }
 }
 function intersectRun(intersector, run) {
   const {
@@ -46905,6 +47619,120 @@ function markLineEnd(items) {
     }
   }
 }
+function canFitRun({
+  run,
+  item,
+  unmirrored
+}) {
+  const {
+    str,
+    dir
+  } = item;
+  const rtl = dir === "rtl";
+  return !run.vertical && !run.isActualText && !unmirrored && isSimpleText(str, rtl) && str === getSpanText(run.glyphs, 0, run.glyphs.length - 1, rtl);
+}
+function mergeEntries(previous, next, space, getMetrics) {
+  const previousRun = previous.run,
+    nextRun = next?.run;
+  const {
+    dir
+  } = previous.item;
+  if (!nextRun || dir !== next.item.dir || !hasSameAxes(previousRun.transform, nextRun.transform) || !canFitRun(previous) || !canFitRun(next)) {
+    return null;
+  }
+  const [first, second] = dir === "rtl" ? [nextRun, previousRun] : [previousRun, nextRun];
+  const {
+    transform,
+    scale
+  } = first;
+  const shift = getBaselineDistance(transform, second.transform, POSITION_TOLERANCE, 1000 * scale) / scale;
+  const left = first.glyphs.at(-1),
+    right = second.glyphs[0];
+  const gap = shift + getGap(left, right);
+  if (!(gap >= -left.advance) || gap > MAX_INLINE_SPACE || space && Math.abs(gap * scale - space.width) > POSITION_TOLERANCE) {
+    return null;
+  }
+  const previousMetrics = getMetrics(previousRun.fontName),
+    nextMetrics = getMetrics(nextRun.fontName);
+  if (!previousMetrics || !nextMetrics) {
+    return null;
+  }
+  const minAscent = Math.min(previousRun.minAscent ?? previousMetrics.ascent, nextRun.minAscent ?? nextMetrics.ascent);
+  const maxAscent = Math.max(previousRun.maxAscent ?? previousMetrics.ascent, nextRun.maxAscent ?? nextMetrics.ascent);
+  let pair;
+  if (!space) {
+    const last = getAdvanceCodePoints(left.unicode).at(-1);
+    const start = getAdvanceCodePoints(right.unicode)[0];
+    if (last !== undefined && start !== undefined) {
+      pair = getKerningKey(last, start);
+    }
+  }
+  const candidates = [[previousRun, previousMetrics, nextRun, nextMetrics], [nextRun, nextMetrics, previousRun, previousMetrics]];
+  if (nextRun.glyphs.length > previousRun.glyphs.length) {
+    candidates.reverse();
+  }
+  let fontName;
+  for (const [target, targetMetrics, source, sourceMetrics] of candidates) {
+    const {
+      ascent,
+      kerning
+    } = targetMetrics;
+    if (maxAscent - ascent > MAX_ASCENT_SHIFT || ascent - minAscent > MAX_ASCENT_SHIFT) {
+      continue;
+    }
+    const kern = kerning.get(pair) ?? 0;
+    const tolerance = kern ? POSITION_TOLERANCE / scale : MIN_SPACE_THRESHOLD;
+    if ((space || Math.abs(gap - left.charSpacing - kern) <= tolerance) && mergeTextAdvances(targetMetrics, sourceMetrics, source.glyphs)) {
+      fontName = target.fontName;
+      break;
+    }
+  }
+  if (!fontName) {
+    return null;
+  }
+  const glyphs = first.glyphs.concat(second.glyphs.map((glyph, i) => ({
+    ...glyph,
+    offset: glyph.offset + shift,
+    space: i === 0 ? !!space : glyph.space
+  })));
+  const run = {
+    ...first,
+    fontName,
+    glyphs,
+    minAscent,
+    maxAscent,
+    hasLigatures: first.hasLigatures || second.hasLigatures,
+    hasEOL: next.hasEOL
+  };
+  const str = previous.item.str + (space ? " " : "") + next.item.str;
+  return {
+    item: makeTextItem(run, 0, glyphs.length - 1, str, dir),
+    run,
+    leadingSpace: previous.leadingSpace,
+    hasEOL: next.hasEOL
+  };
+}
+function mergeRuns(entries, getMetrics, reordered = false) {
+  const merged = [];
+  for (let i = 0, ii = entries.length; i < ii; i++) {
+    const entry = entries[i];
+    const previous = merged.at(-1);
+    const spaceItem = entry.item ?? entry;
+    const separateSpace = reordered && !entry.run && spaceItem.str === " ";
+    const next = separateSpace ? entries[i + 1] : entry;
+    const space = reordered ? separateSpace && spaceItem : entry.leadingSpace;
+    const joined = previous?.run && (reordered || !previous.hasEOL) && mergeEntries(previous, next, space, getMetrics);
+    if (joined) {
+      merged[merged.length - 1] = joined;
+      if (separateSpace) {
+        i++;
+      }
+    } else {
+      merged.push(entry);
+    }
+  }
+  return merged;
+}
 function layoutBidiLines(entries, getMetrics) {
   const items = [];
   const ordered = getMetrics ? [] : null;
@@ -46936,7 +47764,7 @@ function layoutBidiLines(entries, getMetrics) {
     if (outOfOrder && line.some(hasRtlRun)) {
       sortRunsOnBaseline(line);
     }
-    for (const entry of (0,bidi.reorderBidiRuns)(line)) {
+    for (const entry of (0,bidi.reorderBidiRuns)(line, false, !!getMetrics)) {
       appendEntry(entry);
     }
     line.length = 0;
@@ -47004,7 +47832,7 @@ function layoutBidiLines(entries, getMetrics) {
   }
   flushLine();
   if (ordered) {
-    for (const entry of ordered) {
+    for (const entry of mergeRuns(ordered, getMetrics, true)) {
       emitItem(entry);
     }
   }
@@ -47123,13 +47951,32 @@ class TextExtraction {
       return new ActualText("", level, false);
     }
     const text = (0,string_utils.stringToPDFString)(replacement).replaceAll(/[\t\n\v\f\r\u0085\p{Zl}\p{Zp}]+/gu, " ").replaceAll(/\p{Cc}/gu, "");
-    return /^\p{Cf}+$/u.test(text) ? null : new ActualText(enableNormalization ? (0,util.normalizeUnicode)(text) : text, level, !!this.#intersector, state);
+    if (/^\p{Cf}+$/u.test(text)) {
+      return FORMAT_ONLY_ACTUAL_TEXT;
+    }
+    return new ActualText(enableNormalization ? (0,util.normalizeUnicode)(text) : text, level, !!this.#intersector, state, text && this.fonts ? new TextRuns(run => this.#prepareRun(run), this) : null);
   }
-  collect(chunk) {
-    this.chunkCount++;
+  #prepareRun(run, intersector = null) {
+    if (!run.glyphs) {
+      if (run.hasEOL) {
+        intersector?.addExtraChar("\n");
+      }
+      return null;
+    }
     const {
       fonts
     } = this;
+    const font = this.#fonts.get(run.fontName);
+    const unmirrored = hasReflectedBaseline(run);
+    inferSpaces(run, fonts, font, unmirrored);
+    if (intersector) {
+      intersectRun(intersector, run);
+      return null;
+    }
+    return getBidiRun(run, unmirrored, fonts, font);
+  }
+  collect(chunk) {
+    this.chunkCount++;
     const intersector = this.#intersector;
     const {
       items,
@@ -47138,30 +47985,12 @@ class TextExtraction {
     } = chunk;
     for (let i = 0, ii = items.length; i < ii; i++) {
       const run = items[i];
-      if (!run.glyphs) {
-        if (run.hasEOL) {
-          intersector?.addExtraChar("\n");
-        }
-        continue;
+      const entry = this.#prepareRun(run, intersector);
+      if (entry) {
+        run.bidiRun = entry;
+        items[i] = entry;
+        this.#hasRTL ||= entry.item.dir === "rtl" || entry.bidiContext?.hasRTL;
       }
-      const font = this.#fonts.get(run.fontName);
-      if (fonts && run.isActualText) {
-        const {
-          unicode,
-          advance
-        } = run.glyphs[0];
-        fonts.addGlyph(font, unicode, advance);
-      }
-      const unmirrored = hasReflectedBaseline(run);
-      inferSpaces(run, fonts, font, unmirrored);
-      if (intersector) {
-        intersectRun(intersector, run);
-        continue;
-      }
-      const entry = getBidiRun(run, unmirrored, fonts, font);
-      run.bidiRun = entry;
-      items[i] = entry;
-      this.#hasRTL ||= entry.item.dir === "rtl" || entry.bidiContext?.hasRTL;
     }
     if (intersector) {
       return;
@@ -47198,7 +48027,7 @@ class TextExtraction {
       return layoutBidiLines(entries, getMetrics);
     }
     const items = [];
-    for (const entry of entries) {
+    for (const entry of getMetrics ? mergeRuns(entries, getMetrics) : entries) {
       appendUnorderedItem(entry, getMetrics, items);
     }
     return items;
@@ -47208,6 +48037,9 @@ class TextExtraction {
     if (heightScaled) {
       this.fonts?.addHeightScaledFont(font);
     }
+  }
+  addReplacementGlyph(fontName, unicode, advance) {
+    this.fonts?.addGlyph(this.#fonts.get(fontName), unicode, advance);
   }
   send() {
     const content = this.#content;
@@ -47231,10 +48063,16 @@ class TextExtraction {
     compactSpaces(items, getMetrics);
     const textLayerFonts = new Map();
     const build = font => fonts.build(font, getFontMetrics(font));
-    for (const name of Object.keys(styles)) {
-      const textLayerFont = textLayerFonts.getOrInsertComputed(this.#fonts.get(name), build);
+    for (const {
+      str,
+      fontName
+    } of items) {
+      if (!str || styles[fontName].textLayerFont) {
+        continue;
+      }
+      const textLayerFont = textLayerFonts.getOrInsertComputed(this.#fonts.get(fontName), build);
       if (textLayerFont) {
-        styles[name].textLayerFont = textLayerFont;
+        styles[fontName].textLayerFont = textLayerFont;
       }
     }
     return items;
@@ -47318,48 +48156,212 @@ class IdentityToUnicodeMap {
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   clearUnicodeCaches: () => (/* binding */ clearUnicodeCaches),
 /* harmony export */   getCharUnicodeCategory: () => (/* binding */ getCharUnicodeCategory),
+/* harmony export */   getGlyphsUnicodeForText: () => (/* binding */ getGlyphsUnicodeForText),
 /* harmony export */   getUnicodeForGlyph: () => (/* binding */ getUnicodeForGlyph),
 /* harmony export */   getUnicodeRangeFor: () => (/* binding */ getUnicodeRangeFor),
+/* harmony export */   glyphUnicodeToString: () => (/* binding */ glyphUnicodeToString),
 /* harmony export */   mapSpecialUnicodeValues: () => (/* binding */ mapSpecialUnicodeValues)
 /* harmony export */ });
-/* harmony import */ var _core_utils_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(5399);
+/* harmony import */ var _glyphlist_js__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(8270);
+/* harmony import */ var _core_utils_js__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(5399);
 
-const getSpecialPUASymbols = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_0__.getLookupTableFactory)(function (t) {
-  t[63721] = 0x00a9;
-  t[63193] = 0x00a9;
-  t[63720] = 0x00ae;
-  t[63194] = 0x00ae;
-  t[63722] = 0x2122;
-  t[63195] = 0x2122;
-  t[63717] = 0x203e;
-  t[63718] = 0x23d0;
-  t[63719] = 0x23af;
-  t[63732] = 0x23aa;
-  t[63733] = 0x23ae;
-  t[63729] = 0x23a7;
-  t[63730] = 0x23a8;
-  t[63731] = 0x23a9;
-  t[63740] = 0x23ab;
-  t[63741] = 0x23ac;
-  t[63742] = 0x23ad;
-  t[63726] = 0x23a1;
-  t[63727] = 0x23a2;
-  t[63728] = 0x23a3;
-  t[63737] = 0x23a4;
-  t[63738] = 0x23a5;
-  t[63739] = 0x23a6;
-  t[63723] = 0x239b;
-  t[63724] = 0x239c;
-  t[63725] = 0x239d;
-  t[63734] = 0x239e;
-  t[63735] = 0x239f;
-  t[63736] = 0x23a0;
+
+const StandardGlyphsUnicode = {
+  dotlessj: 0x0237,
+  copyrightsans: 0x00a9,
+  copyrightserif: 0x00a9,
+  registersans: 0x00ae,
+  registerserif: 0x00ae,
+  trademarksans: 0x2122,
+  trademarkserif: 0x2122,
+  radicalex: 0x203e,
+  arrowvertex: 0x23d0,
+  arrowhorizex: 0x23af,
+  braceex: 0x23aa,
+  integralex: 0x23ae,
+  bracelefttp: 0x23a7,
+  braceleftmid: 0x23a8,
+  braceleftbt: 0x23a9,
+  bracerighttp: 0x23ab,
+  bracerightmid: 0x23ac,
+  bracerightbt: 0x23ad,
+  bracketlefttp: 0x23a1,
+  bracketleftex: 0x23a2,
+  bracketleftbt: 0x23a3,
+  bracketrighttp: 0x23a4,
+  bracketrightex: 0x23a5,
+  bracketrightbt: 0x23a6,
+  parenlefttp: 0x239b,
+  parenleftex: 0x239c,
+  parenleftbt: 0x239d,
+  parenrighttp: 0x239e,
+  parenrightex: 0x239f,
+  parenrightbt: 0x23a0,
+  AEsmall: 0x00e6,
+  Aacutesmall: 0x00e1,
+  Acircumflexsmall: 0x00e2,
+  Acute: 0x00b4,
+  Acutesmall: 0x00b4,
+  Adieresissmall: 0x00e4,
+  Agravesmall: 0x00e0,
+  Aringsmall: 0x00e5,
+  Asmall: 0x0061,
+  Atildesmall: 0x00e3,
+  Brevesmall: 0x02d8,
+  Bsmall: 0x0062,
+  Caron: 0x02c7,
+  Caronsmall: 0x02c7,
+  Ccedillasmall: 0x00e7,
+  Cedillasmall: 0x00b8,
+  Circumflexsmall: 0x02c6,
+  Csmall: 0x0063,
+  Dieresis: 0x00a8,
+  Dieresissmall: 0x00a8,
+  Dotaccentsmall: 0x02d9,
+  Dsmall: 0x0064,
+  Eacutesmall: 0x00e9,
+  Ecircumflexsmall: 0x00ea,
+  Edieresissmall: 0x00eb,
+  Egravesmall: 0x00e8,
+  Esmall: 0x0065,
+  Ethsmall: 0x00f0,
+  Fsmall: 0x0066,
+  Grave: 0x0060,
+  Gravesmall: 0x0060,
+  Gsmall: 0x0067,
+  Hsmall: 0x0068,
+  Hungarumlaut: 0x02dd,
+  Hungarumlautsmall: 0x02dd,
+  Iacutesmall: 0x00ed,
+  Icircumflexsmall: 0x00ee,
+  Idieresissmall: 0x00ef,
+  Igravesmall: 0x00ec,
+  Ismall: 0x0069,
+  Jsmall: 0x006a,
+  Ksmall: 0x006b,
+  Lslashsmall: 0x0142,
+  Lsmall: 0x006c,
+  Macron: 0x00af,
+  Macronsmall: 0x00af,
+  Msmall: 0x006d,
+  Nsmall: 0x006e,
+  Ntildesmall: 0x00f1,
+  OEsmall: 0x0153,
+  Oacutesmall: 0x00f3,
+  Ocircumflexsmall: 0x00f4,
+  Odieresissmall: 0x00f6,
+  Ogoneksmall: 0x02db,
+  Ogravesmall: 0x00f2,
+  Oslashsmall: 0x00f8,
+  Osmall: 0x006f,
+  Otildesmall: 0x00f5,
+  Psmall: 0x0070,
+  Qsmall: 0x0071,
+  Ringsmall: 0x02da,
+  Rsmall: 0x0072,
+  Scaronsmall: 0x0161,
+  Ssmall: 0x0073,
+  Thornsmall: 0x00fe,
+  Tildesmall: 0x02dc,
+  Tsmall: 0x0074,
+  Uacutesmall: 0x00fa,
+  Ucircumflexsmall: 0x00fb,
+  Udieresissmall: 0x00fc,
+  Ugravesmall: 0x00f9,
+  Usmall: 0x0075,
+  Vsmall: 0x0076,
+  Wsmall: 0x0077,
+  Xsmall: 0x0078,
+  Yacutesmall: 0x00fd,
+  Ydieresissmall: 0x00ff,
+  Ysmall: 0x0079,
+  Zcaronsmall: 0x017e,
+  Zsmall: 0x007a,
+  ampersandsmall: 0x0026,
+  asuperior: 0x0061,
+  bsuperior: 0x0062,
+  centinferior: 0x00a2,
+  centoldstyle: 0x00a2,
+  centsuperior: 0x00a2,
+  commainferior: 0x002c,
+  commasuperior: 0x002c,
+  cyrBreve: 0x02d8,
+  cyrbreve: 0x02d8,
+  dollarinferior: 0x0024,
+  dollaroldstyle: 0x0024,
+  dollarsuperior: 0x0024,
+  dsuperior: 0x0064,
+  eightoldstyle: 0x0038,
+  esuperior: 0x0065,
+  exclamdownsmall: 0x00a1,
+  exclamsmall: 0x0021,
+  fiveoldstyle: 0x0035,
+  fouroldstyle: 0x0034,
+  hypheninferior: 0x002d,
+  hyphensuperior: 0x002d,
+  isuperior: 0x0069,
+  lsuperior: 0x006c,
+  msuperior: 0x006d,
+  nineoldstyle: 0x0039,
+  onefitted: 0x0031,
+  oneoldstyle: 0x0031,
+  osuperior: 0x006f,
+  periodinferior: 0x002e,
+  periodsuperior: 0x002e,
+  questiondownsmall: 0x00bf,
+  questionsmall: 0x003f,
+  rsuperior: 0x0072,
+  rupiah: 0x20a8,
+  sevenoldstyle: 0x0037,
+  sixoldstyle: 0x0036,
+  ssuperior: 0x0073,
+  threeoldstyle: 0x0033,
+  tsuperior: 0x0074,
+  twooldstyle: 0x0032,
+  zerooldstyle: 0x0030
+};
+const FontSpecificGlyphsUnicode = [[/^(?:CMB?SY\d+|LMMathSymbols\d+-(?:Regular|Bold)|[pt]xb?sy)$/i, {
+  diamond: 0x2662,
+  heart: 0x2661
+}], [/^(?:MSAM\d+|[pt]xb?sya)$/i, {
+  diamond: 0x2662
+}], [/^MSBM\d+$/i, {
+  kappa: 0x03f0,
+  gimel: 0x2137
+}], [/Dingbats/i, _glyphlist_js__WEBPACK_IMPORTED_MODULE_0__.getDingbatsGlyphsUnicode]];
+let glyphsUnicodeForText;
+const fontSpecificGlyphsUnicodeForText = new Map();
+function getGlyphsUnicodeForText(fontName) {
+  if (!glyphsUnicodeForText) {
+    glyphsUnicodeForText = Object.create((0,_glyphlist_js__WEBPACK_IMPORTED_MODULE_0__.getGlyphsUnicode)());
+    (0,_glyphlist_js__WEBPACK_IMPORTED_MODULE_0__.addAMSGlyphsUnicode)(glyphsUnicodeForText);
+    (0,_glyphlist_js__WEBPACK_IMPORTED_MODULE_0__.addGlyphsUnicodeSequences)(glyphsUnicodeForText);
+    Object.assign(glyphsUnicodeForText, StandardGlyphsUnicode);
+  }
+  if (fontName) {
+    const name = fontName.replace(/^[A-Z]{6}\+/, "");
+    for (const [pattern, glyphsUnicode] of FontSpecificGlyphsUnicode) {
+      if (pattern.test(name)) {
+        return fontSpecificGlyphsUnicodeForText.getOrInsertComputed(glyphsUnicode, () => Object.assign(Object.create(glyphsUnicodeForText), typeof glyphsUnicode === "function" ? glyphsUnicode() : glyphsUnicode));
+      }
+    }
+  }
+  return glyphsUnicodeForText;
+}
+function glyphUnicodeToString(unicode) {
+  return typeof unicode === "string" ? unicode : String.fromCodePoint(unicode);
+}
+const getSpecialPUASymbols = (0,_core_utils_js__WEBPACK_IMPORTED_MODULE_1__.getLookupTableFactory)(t => {
+  const glyphsUnicode = (0,_glyphlist_js__WEBPACK_IMPORTED_MODULE_0__.getGlyphsUnicode)();
+  for (const [name, unicode] of Object.entries(StandardGlyphsUnicode)) {
+    t[glyphsUnicode[name]] = unicode;
+  }
 });
 function mapSpecialUnicodeValues(code) {
   if (code >= 0xfff0 && code <= 0xffff) {
     return 0;
   } else if (code >= 0xf600 && code <= 0xf8ff) {
-    return getSpecialPUASymbols()[code] || code;
+    return getSpecialPUASymbols()[code] ?? code;
   } else if (code === 0x00ad) {
     return 0x002d;
   }
@@ -47385,7 +48387,7 @@ function getUnicodeForGlyph(name, glyphsUnicodeMap) {
     }
     if (hexStr === hexStr.toUpperCase()) {
       unicode = parseInt(hexStr, 16);
-      if (unicode >= 0) {
+      if (unicode >= 0 && unicode <= 0x10ffff && (unicode < 0xd800 || unicode > 0xdfff)) {
         return unicode;
       }
     }
@@ -49857,13 +50859,10 @@ class PDFWorkerStreamReader extends BasePDFStreamReader {
       value,
       done
     } = await this._reader.read();
-    if (done) {
-      return {
-        value: undefined,
-        done: true
-      };
-    }
-    return {
+    return done ? {
+      value: undefined,
+      done: true
+    } : {
       value: value.buffer,
       done: false
     };
@@ -49960,7 +50959,7 @@ class WorkerMessageHandler {
       docId,
       apiVersion
     } = docParams;
-    const workerVersion = "7.0.393";
+    const workerVersion = "7.0.463";
     if (apiVersion !== workerVersion) {
       throw new Error(`The API version "${apiVersion}" does not match the Worker version "${workerVersion}".`);
     }

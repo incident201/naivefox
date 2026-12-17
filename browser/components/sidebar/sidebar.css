@@ -19,8 +19,18 @@
   height: 100%;
 
   --sidebar-panel-list-item-height: var(--size-item-large);
+  --sidebar-panel-list-item-gap: 4px;
   --sidebar-panel-subheading-min-height: auto;
   --sidebar-panel-subheading-padding-block: var(--space-medium);
+
+  &[lwt-sidebar-highlight] {
+    --lwt-sidebar-item-background-color-hover: color-mix(in srgb, var(--lwt-sidebar-highlight-background-color) 25%, transparent);
+    --lwt-sidebar-item-background-color-active: color-mix(in srgb, var(--lwt-sidebar-highlight-background-color) 40%, transparent);
+    --lwt-sidebar-item-background-color-selected: var(--lwt-sidebar-highlight-background-color);
+    --lwt-sidebar-item-text-color-hover: var(--sidebar-text-color);
+    --lwt-sidebar-item-text-color-active: var(--sidebar-text-color);
+    --lwt-sidebar-item-text-color-selected: var(--lwt-sidebar-highlight-text-color, var(--sidebar-text-color));
+  }
 
   &[uidensity="compact"] {
     --sidebar-panel-list-item-height: 28px;
@@ -75,6 +85,10 @@ moz-card {
 
   &:first-of-type {
     margin-block-start: 0;
+  }
+
+  > :is(sidebar-tab-list, sidebar-tab-group) + :is(sidebar-tab-list, sidebar-tab-group) {
+    margin-block-start: var(--sidebar-panel-list-item-gap);
   }
 }
 

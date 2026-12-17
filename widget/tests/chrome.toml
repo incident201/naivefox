@@ -4,7 +4,7 @@ support-files = [
   "clipboard_helper.js",
 ]
 tags = "os_integration"
-prefs = ["clipboard.readCrossOriginCustomFormats.enabled=true"]
+prefs = ["clipboard.readCrossOriginCustomFormats.enabled=true", "dom.editcontext.enabled=true"]
 
 ["test_alwaysontop_focus.xhtml"]
 
@@ -225,6 +225,11 @@ run-if = [
   "os == 'mac'", # Cocoa widget test
 ]
 support-files = ["window_native_menu_closed.xhtml"]
+
+["test_native_menu_open_from_popuphidden.xhtml"]
+run-if = [
+  "os == 'mac'", # Cocoa widget test
+]
 
 ["test_native_menus.xhtml"]
 run-if = [

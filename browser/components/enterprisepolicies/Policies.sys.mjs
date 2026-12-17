@@ -36,7 +36,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   EphemeralContainerWatcher:
     "resource:///modules/policies/EphemeralContainerWatcher.sys.mjs",
   WebsiteFilter: "resource:///modules/policies/WebsiteFilter.sys.mjs",
-  LaunchOnLogin: "resource://gre/modules/LaunchOnLogin.sys.mjs",
+  LaunchOnLogin:
+    "moz-src:///toolkit/modules/launchonlogin/LaunchOnLogin.sys.mjs",
 
   PoliciesUtils: "resource://gre/modules/PoliciesHelpers.sys.mjs",
   addAllowDenyPermissions: "resource://gre/modules/PoliciesHelpers.sys.mjs",
@@ -1979,6 +1980,7 @@ export var Policies = {
           if (
             addon.isSystem ||
             addon.isBuiltin ||
+            addon.signedState === lazy.AddonManager.SIGNEDSTATE_SYSTEM ||
             !(addon.scope & lazy.AddonManager.SCOPE_PROFILE)
           ) {
             continue;

@@ -125,6 +125,7 @@
 #include "mozilla/StaticPrefs_page_load.h"
 #include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/StaticPrefs_security.h"
+#include "mozilla/StaticPrefs_svg.h"
 #include "mozilla/StaticPrefs_widget.h"
 #include "mozilla/StaticPresData.h"
 #include "mozilla/StorageAccess.h"
@@ -9607,6 +9608,22 @@ already_AddRefed<Element> Document::CreateElementNS(
   return element.forget();
 }
 
+nsINode* Document::CreateElementAndAppendChildAt(
+    nsINode& aParentNode, const nsAString& aTagName,
+    const ElementCreationOptionsOrString& aOptions, ErrorResult& aRv) {
+  if (aParentNode.OwnerDoc() != this) {
+    aRv.Throw(NS_ERROR_INVALID_ARG);
+    return nullptr;
+  }
+
+  RefPtr<Element> element = CreateElement(aTagName, aOptions, aRv);
+  if (aRv.Failed()) {
+    return nullptr;
+  }
+
+  return aParentNode.AppendChild(*element, aRv);
+}
+
 already_AddRefed<Element> Document::CreateXULElement(
     const nsAString& aTagName, const ElementCreationOptionsOrString& aOptions,
     ErrorResult& aRv) {
@@ -10601,17 +10618,32 @@ nsIPermissionDelegateHandler* Document::PermDelegateHandler() {
   return GetPermissionDelegateHandler();
 }
 
+bool Document::CanLoadExternalResource(nsIURI* aURI) const {
+  if (!mDisplayDocument) {
+    // If we're not an external resource ourselves, then everything is fair.
+    return true;
+  }
+  if (aURI->SchemeIs("data")) {
+    // data: uris are always fine.
+    return true;
+  }
+  return !StaticPrefs::svg_external_resource_document_only_allow_data_urls();
+}
+
 Document* Document::RequestExternalResource(
     nsIURI* aURI, nsIReferrerInfo* aReferrerInfo, nsINode* aRequestingNode,
     ExternalResourceLoad** aPendingLoad) {
   MOZ_ASSERT(aURI, "Must have a URI");
   MOZ_ASSERT(aRequestingNode, "Must have a node");
   MOZ_ASSERT(aReferrerInfo, "Must have a referrerInfo");
+  if (!CanLoadExternalResource(aURI)) {
+    *aPendingLoad = nullptr;
+    return nullptr;
+  }
   if (const RefPtr<Document> displayDoc = mDisplayDocument) {
     return displayDoc->RequestExternalResource(aURI, aReferrerInfo,
                                                aRequestingNode, aPendingLoad);
   }
-
   return mExternalResourceMap.RequestResource(
       aURI, aReferrerInfo, aRequestingNode, this, aPendingLoad);
 }
@@ -14170,8 +14202,8 @@ bool Document::CanRewriteURL(nsIURI* aTargetURL, bool aReportErrors) const {
   // If the URI isn't allowed to change path with pushState, we know it doesn't
   // match (as we checked EqualsExceptRef above), so return immediately.
   if (scheme != "http"_ns && scheme != "https"_ns &&
-      scheme != "moz-extension"_ns && scheme != "chrome"_ns &&
-      scheme != "resource"_ns) {
+      scheme != "moz-extension"_ns && scheme != "ai"_ns &&
+      scheme != "chrome"_ns && scheme != "resource"_ns) {
     return false;
   }
 
@@ -14537,7 +14569,7 @@ void Document::ScrollToRef() {
       fragmentDirective->FindTextFragmentsInDocument();
   // 2. If ranges is non-empty, then:
   // 2.1 Let firstRange be the first item of ranges
-  const RefPtr<Range> textDirectiveToScroll =
+  const RefPtr<Range> firstRange =
       !textDirectives.IsEmpty() ? textDirectives[0] : nullptr;
   // 2.2 Visually indicate each range in ranges in an implementation-defined
   // way. The indication must not be observable from author script. See § 3.7
@@ -14556,7 +14588,7 @@ void Document::ScrollToRef() {
   }
   // 2. If fragment is the empty string and no text directives have been
   // scrolled to, then return the special value top of the document.
-  if (!textDirectiveToScroll && mScrollToRef.IsEmpty()) {
+  if (!firstRange && mScrollToRef.IsEmpty()) {
     return;
   }
 
@@ -14585,13 +14617,15 @@ void Document::ScrollToRef() {
     }
   }
 
-  const bool scrollToTextDirective =
-      textDirectiveToScroll
-          ? fragmentDirective->IsTextDirectiveAllowedToBeScrolledTo() && scroll
-          : scroll;
+  const RefPtr<Range> textDirectiveToScroll =
+      firstRange && fragmentDirective->IsTextDirectiveAllowedToBeScrolledTo()
+          ? firstRange
+          : nullptr;
+  if (!textDirectiveToScroll && ref.IsEmpty()) {
+    return;
+  }
 
-  auto rv =
-      presShell->GoToAnchor(ref, textDirectiveToScroll, scrollToTextDirective);
+  auto rv = presShell->GoToAnchor(ref, textDirectiveToScroll, scroll);
 
   // 4. If potentialIndicatedElement is not null, then return
   // potentialIndicatedElement.
@@ -17364,17 +17398,17 @@ static bool HasFullscreenSubDocument(Document& aDoc) {
 }
 
 // Returns nullptr if a request for Fullscreen API is currently enabled
-// in the given document. Returns a static string indicates the reason
+// in the given document. Returns the Fluent message identifier of the reason
 // why it is not enabled otherwise.
 const char* Document::GetFullscreenError(CallerType aCallerType) {
   if (!StaticPrefs::full_screen_api_enabled()) {
-    return "FullscreenDeniedDisabled";
+    return "dom-fullscreen-denied-disabled";
   }
 
   BrowsingContext* bc = GetBrowsingContext();
   // https://github.com/WICG/document-picture-in-picture/issues/133
   if (!bc || bc->Top()->GetIsDocumentPiP()) {
-    return "FullscreenDeniedPiP";
+    return "dom-fullscreen-denied-pip";
   }
 
   if (aCallerType == CallerType::System) {
@@ -17384,17 +17418,17 @@ const char* Document::GetFullscreenError(CallerType aCallerType) {
   }
 
   if (!IsVisible()) {
-    return "FullscreenDeniedHidden";
+    return "dom-fullscreen-denied-hidden";
   }
 
   if (!PermissionsPolicyUtils::IsFeatureAllowed(this, u"fullscreen"_ns)) {
-    return "FullscreenDeniedPermissionsPolicy";
+    return "dom-fullscreen-denied-permissions-policy";
   }
 
   // Ensure that all containing elements are <iframe> and have allowfullscreen
   // attribute set.
   if (!bc->FullscreenAllowed()) {
-    return "FullscreenDeniedContainerNotAllowed";
+    return "dom-fullscreen-denied-container-not-allowed";
   }
 
   return nullptr;
@@ -17457,19 +17491,19 @@ Document::ElementReadyCheckResult Document::FullscreenElementReadyCheck(
                : ElementReadyCheckResult::eKeyboardLockOnly;
   }
   if (!elem->IsInComposedDoc()) {
-    aRequest.Reject("FullscreenDeniedNotInDocument");
+    aRequest.Reject("dom-fullscreen-denied-not-in-document");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (elem->IsPopoverOpen()) {
-    aRequest.Reject("FullscreenDeniedPopoverOpen");
+    aRequest.Reject("dom-fullscreen-denied-popover-open");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (elem->OwnerDoc() != this) {
-    aRequest.Reject("FullscreenDeniedMovedDocument");
+    aRequest.Reject("dom-fullscreen-denied-moved-document");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (!GetWindow()) {
-    aRequest.Reject("FullscreenDeniedLostWindow");
+    aRequest.Reject("dom-fullscreen-denied-lost-window");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (const char* msg = GetFullscreenError(aRequest.mCallerType)) {
@@ -17477,15 +17511,15 @@ Document::ElementReadyCheckResult Document::FullscreenElementReadyCheck(
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (HasFullscreenSubDocument(*this)) {
-    aRequest.Reject("FullscreenDeniedSubDocFullScreen");
+    aRequest.Reject("dom-fullscreen-denied-subdocument-fullscreen");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (elem->IsHTMLElement(nsGkAtoms::dialog)) {
-    aRequest.Reject("FullscreenDeniedHTMLDialog");
+    aRequest.Reject("dom-fullscreen-denied-html-dialog");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (!nsContentUtils::IsChromeDoc(this) && !IsInFocusedTab(this)) {
-    aRequest.Reject("FullscreenDeniedNotFocusedTab");
+    aRequest.Reject("dom-fullscreen-denied-not-focused-tab");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   const bool isActiveDocumentChainConsistent = ([self = this]() {
@@ -17505,7 +17539,7 @@ Document::ElementReadyCheckResult Document::FullscreenElementReadyCheck(
     return true;
   })();
   if (!isActiveDocumentChainConsistent) {
-    aRequest.Reject("FullscreenDeniedHidden");
+    aRequest.Reject("dom-fullscreen-denied-hidden");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   return ElementReadyCheckResult::eOk;
@@ -17587,7 +17621,7 @@ void Document::RequestFullscreenInContentProcess(
     UniquePtr<FullscreenRequest> aRequest, bool aApplyFullscreenDirectly) {
   MOZ_ASSERT(XRE_IsContentProcess());
   if (!CheckFullscreenAllowedElementType(aRequest->Element())) {
-    aRequest->Reject("FullscreenDeniedNotHTMLSVGOrMathML");
+    aRequest->Reject("dom-fullscreen-denied-not-html-svg-or-mathml");
     return;
   }
 
@@ -17662,7 +17696,7 @@ void Document::RequestFullscreenInParentProcess(
   }
 
   if (!CheckFullscreenAllowedElementType(aRequest->Element())) {
-    aRequest->Reject("FullscreenDeniedNotHTMLSVGOrMathML");
+    aRequest->Reject("dom-fullscreen-denied-not-html-svg-or-mathml");
     return;
   }
 
@@ -18994,6 +19028,14 @@ bool Document::RecomputeResistFingerprinting(bool aForceRefreshRTPCallerType) {
   MOZ_LOG(nsContentUtils::ResistFingerprintingLog(), LogLevel::Debug,
           ("Finished RecomputeResistFingerprinting with result %x",
            mShouldResistFingerprinting));
+
+  nsAtom* previousLanguage = mLanguageFromCharset;
+  RecomputeLanguageFromCharset();
+  if (mLanguageFromCharset != previousLanguage) {
+    if (nsPresContext* presContext = GetPresContext()) {
+      presContext->ContentLanguageChanged();
+    }
+  }
 
   bool changed = previous != mShouldResistFingerprinting;
   if (changed || aForceRefreshRTPCallerType) {
@@ -21788,7 +21830,8 @@ const LangGroupFontPrefs* Document::GetFontPrefsForLang(
 }
 
 void Document::RecomputeLanguageFromCharset() {
-  nsAtom* language = mozilla::intl::EncodingToLang::Lookup(mCharacterSet);
+  nsAtom* language = mozilla::intl::EncodingToLang::Lookup(
+      mCharacterSet, ShouldResistFingerprinting(RFPTarget::JSLocale));
 
   if (language == mLanguageFromCharset) {
     return;

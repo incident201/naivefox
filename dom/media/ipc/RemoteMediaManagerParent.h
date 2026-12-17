@@ -40,10 +40,17 @@ class RemoteMediaManagerParent final : public PRemoteMediaManagerParent,
     MOZ_ASSERT_UNREACHABLE("Not usable from the parent");
     return nullptr;
   }
+  already_AddRefed<layers::Image> ReadbackYCbCr(
+      const SurfaceDescriptorGPUVideo& aSD) override {
+    MOZ_ASSERT_UNREACHABLE("Not usable from the parent");
+    return nullptr;
+  }
   already_AddRefed<layers::Image> TransferToImage(
       const SurfaceDescriptorGPUVideo& aSD, const gfx::IntSize& aSize,
-      const gfx::ColorDepth& aColorDepth, gfx::YUVColorSpace aYUVColorSpace,
-      gfx::ColorSpace2 aColorPrimaries, gfx::TransferFunction aTransferFunction,
+      const gfx::ColorDepth& aColorDepth,
+      const Maybe<gfx::ChromaSubsampling>& aChromaSubsampling,
+      gfx::YUVColorSpace aYUVColorSpace, gfx::ColorSpace2 aColorPrimaries,
+      gfx::TransferFunction aTransferFunction,
       gfx::ColorRange aColorRange) override;
   void DeallocateSurfaceDescriptor(
       const SurfaceDescriptorGPUVideo& aSD) override;
@@ -84,10 +91,16 @@ class RemoteMediaManagerParent final : public PRemoteMediaManagerParent,
 
   mozilla::ipc::IPCResult RecvReadback(const SurfaceDescriptorGPUVideo& aSD,
                                        SurfaceDescriptor* aResult);
+  mozilla::ipc::IPCResult RecvReadbackYCbCr(
+      const SurfaceDescriptorGPUVideo& aSD, SurfaceDescriptor* aResult);
   mozilla::ipc::IPCResult RecvDeallocateSurfaceDescriptorGPUVideo(
       const SurfaceDescriptorGPUVideo& aSD);
   mozilla::ipc::IPCResult RecvOnSetCurrent(
       const SurfaceDescriptorGPUVideo& aSD);
+  mozilla::ipc::IPCResult RecvCheckVideoDecodeSupport(
+      const VideoDecoderInfoIPDL& aInfo,
+      const CreateDecoderParams::OptionSet& aOptions,
+      CheckVideoDecodeSupportResolver&& aResolver);
 
   void ActorDestroy(mozilla::ipc::IProtocol::ActorDestroyReason) override;
 
@@ -98,12 +111,22 @@ class RemoteMediaManagerParent final : public PRemoteMediaManagerParent,
 
   void Open(Endpoint<PRemoteMediaManagerParent>&& aEndpoint);
 
+  // Reads the image stored for aSD into a shmem; null_t on failure, or if
+  // aFlags allows YCbCr and the image has no planes.
+  void ReadbackToShmem(const SurfaceDescriptorGPUVideo& aSD,
+                       layers::Image::BuildSdbFlags aFlags,
+                       SurfaceDescriptor* aResult);
+
   std::map<uint64_t, RefPtr<layers::Image>> mImageMap;
   std::map<uint64_t, RefPtr<layers::TextureClient>> mTextureMap;
 
   nsCOMPtr<nsISerialEventTarget> mThread;
   RefPtr<PDMFactory> mPDMFactory;
   dom::ContentParentId mContentId;
+  class CheckDecodeSupportPolicy;
+  // Lets this content process create one decoder at a time to check decode
+  // support, and none once the actor is destroyed.
+  const RefPtr<CheckDecodeSupportPolicy> mCheckDecodeSupportPolicy;
 };
 
 }  // namespace mozilla

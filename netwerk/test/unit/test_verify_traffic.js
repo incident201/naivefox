@@ -56,6 +56,9 @@ add_task(async function test_verify_traffic_for_http2() {
   // after the actual connection is established, leading to an extra
   // connection being established.
   Services.prefs.setIntPref("network.http.speculative-parallel-limit", 0);
+  // The server listens on both loopback addresses, so Happy Eyeballs could
+  // complete a second connection and the session counts would be off.
+  Services.prefs.setBoolPref("network.dns.disableIPv6", true);
 
   let certdb = Cc["@mozilla.org/security/x509certdb;1"].getService(
     Ci.nsIX509CertDB
@@ -68,11 +71,13 @@ add_task(async function test_verify_traffic_for_http2() {
     Services.prefs.clearUserPref(
       "network.http.http2.move_to_pending_list_after_network_change"
     );
+    Services.prefs.clearUserPref("network.dns.disableIPv6");
     await server.stop();
   });
 
   try {
     await server.registerPathHandler("/longDelay", (req, resp) => {
+      global.longDelayRequests = (global.longDelayRequests || 0) + 1;
       // eslint-disable-next-line mozilla/no-arbitrary-setTimeout, no-undef
       setTimeout(function () {
         resp.writeHead(200);
@@ -83,6 +88,21 @@ add_task(async function test_verify_traffic_for_http2() {
 
   await registerSimplePathHandler(server, "/test");
 
+  // The network change must be handled while the /longDelay request is on the
+  // connection, so wait for the server to have received it.
+  async function openLongDelayRequest(count) {
+    let chan = makeChan(`https://localhost:${server.port()}/longDelay`);
+    let done = new Promise(resolve => {
+      chan.asyncOpen(new ChannelListener(resolve, null, CL_ALLOW_UNKNOWN_CL));
+    });
+    await TestUtils.waitForCondition(
+      async () => (await server.execute("global.longDelayRequests")) == count,
+      `The server should have received ${count} /longDelay request(s)`
+    );
+    // Wrapped so that awaiting this function doesn't wait for the response.
+    return { done };
+  }
+
   // Send some requests and check if we have only one h2 session.
   for (let i = 0; i < 2; i++) {
     let chan = makeChan(`https://localhost:${server.port()}/test`);
@@ -91,24 +111,18 @@ add_task(async function test_verify_traffic_for_http2() {
   let sessionCount = await server.sessionCount();
   Assert.equal(sessionCount, 1);
 
-  let res = await new Promise(resolve => {
-    // Create a request that takes 8s to finish.
-    let chan = makeChan(`https://localhost:${server.port()}/longDelay`);
-    chan.asyncOpen(new ChannelListener(resolve, null, CL_ALLOW_UNKNOWN_CL));
+  // Create a request that takes 8s to finish.
+  let { done: longDelayDone } = await openLongDelayRequest(1);
 
-    // Send a network change event to trigger VerifyTraffic(). After this,
-    // the connnection will be put in the pending list.
-    // We'll crate a new connection for the new request.
-    Services.obs.notifyObservers(
-      null,
-      "network:link-status-changed",
-      "changed"
-    );
+  // Send a network change event to trigger VerifyTraffic(). After this,
+  // the connnection will be put in the pending list.
+  // We'll crate a new connection for the new request.
+  Services.obs.notifyObservers(null, "network:link-status-changed", "changed");
 
-    // This request will use the new connection.
-    let chan1 = makeChan(`https://localhost:${server.port()}/test`);
-    chan1.asyncOpen(new ChannelListener(() => {}, null, CL_ALLOW_UNKNOWN_CL));
-  });
+  // This request will use the new connection.
+  let chan1 = makeChan(`https://localhost:${server.port()}/test`);
+  chan1.asyncOpen(new ChannelListener(() => {}, null, CL_ALLOW_UNKNOWN_CL));
+  let res = await longDelayDone;
 
   // The connection in the pending list should be still working.
   Assert.equal(res.status, Cr.NS_OK);
@@ -120,17 +134,10 @@ add_task(async function test_verify_traffic_for_http2() {
   // Create another request and trigger the network change event again.
   // The second network change event is to put the second connection into the
   // pending list.
-  res = await new Promise(resolve => {
-    // Create a request that takes 8s to finish.
-    let chan = makeChan(`https://localhost:${server.port()}/longDelay`);
-    chan.asyncOpen(new ChannelListener(resolve, null, CL_ALLOW_UNKNOWN_CL));
-
-    Services.obs.notifyObservers(
-      null,
-      "network:link-status-changed",
-      "changed"
-    );
-  });
+  // Create a request that takes 8s to finish.
+  ({ done: longDelayDone } = await openLongDelayRequest(2));
+  Services.obs.notifyObservers(null, "network:link-status-changed", "changed");
+  res = await longDelayDone;
 
   Assert.equal(res.status, Cr.NS_OK);
   Assert.equal(res.QueryInterface(Ci.nsIHttpChannel).responseStatus, 200);

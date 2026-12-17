@@ -4,6 +4,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
 
+import { AITask } from "moz-src:///toolkit/components/ai/AITask.sys.mjs";
 import { Message } from "moz-src:///browser/components/aiwindow/models/Message.sys.mjs";
 import { compactMessages } from "moz-src:///browser/components/aiwindow/models/PromptOptimizer.sys.mjs";
 import { SecurityProperties } from "moz-src:///browser/components/aiwindow/models/SecurityProperties.sys.mjs";
@@ -92,6 +93,8 @@ export class Conversation {
 
   /** @type {Message[]} */
   #messages = [];
+  /** @type {?AITask} */
+  #task = null;
   // Floor for the next assigned ordinal. Bumped on retry to ensure removed
   // ordinals are never reused. Underscore-prefixed (not `#`-private) so
   // subclasses can read it from their own overrides.
@@ -111,7 +114,7 @@ export class Conversation {
    * @param {SecurityProperties|object|null} [params.securityProperties]
    */
   constructor({
-    id = crypto.randomUUID(),
+    id = AITask.generateUUID(),
     createdDate = Date.now(),
     updatedDate = Date.now(),
     messages = [],
@@ -149,6 +152,16 @@ export class Conversation {
 
   get messages() {
     return this.#messages;
+  }
+
+  /**
+   * The AI task this conversation runs as.
+   *
+   * @returns {AITask}
+   */
+  get task() {
+    this.#task ??= new AITask(this.id);
+    return this.#task;
   }
 
   get messageCount() {
@@ -397,22 +410,43 @@ export class Conversation {
    *
    * @param {AsyncIterable} stream
    * @param {Message} currentMessage
-   * @returns {Promise<{pendingToolCalls, fullResponseText, usage, finishReason, currentMessage}>}
+   * @param {(text: string, message: Message, parserState: ReturnType<typeof createParserState>) => void} [onModelTextChunk=this.handleChunk.bind(this)]
+   *   The handler for raw text from each model chunk.
+   * @param {number} [requestStartTime] - The request's start time from `ChromeUtils.now()`.
+   * @returns {Promise<{pendingToolCalls, fullResponseText, usage, finishReason, currentMessage, timeToFirstOutputChunk: number | null}>}
    *   `finishReason` is the stream's final `finish_reason`, or null if none
    *   arrived.
+   *   `timeToFirstOutputChunk` is the wait in milliseconds for the first
+   *   generated text or tool call, or null when the wait was not measured.
    */
-  async receiveResponse(stream, currentMessage) {
+  async receiveResponse(
+    stream,
+    currentMessage,
+    onModelTextChunk = this.handleChunk.bind(this),
+    requestStartTime
+  ) {
     const parserState = createParserState();
     let pendingToolCalls = null;
     let fullResponseText = "";
     let usage = null;
     let finishReason = null;
+    let timeToFirstOutputChunk = null;
 
     for await (const chunk of stream) {
       usage = chunk?.usage;
+
+      if (
+        requestStartTime !== undefined &&
+        timeToFirstOutputChunk === null &&
+        !chunk.isPrompt &&
+        (chunk.text || chunk.toolCalls?.length)
+      ) {
+        timeToFirstOutputChunk = ChromeUtils.now() - requestStartTime;
+      }
+
       if (chunk.text) {
         fullResponseText += chunk.text;
-        this.handleChunk(chunk.text, currentMessage, parserState);
+        onModelTextChunk(chunk.text, currentMessage, parserState);
       }
       if (chunk?.toolCalls?.length) {
         pendingToolCalls = chunk.toolCalls;
@@ -434,6 +468,7 @@ export class Conversation {
       usage,
       finishReason,
       currentMessage,
+      timeToFirstOutputChunk,
     };
   }
 

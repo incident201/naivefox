@@ -101,7 +101,7 @@ class PathOptions:
         return True
 
 
-def parse_args():
+def parse_args():  # noqa: PLR0915
     """
     Parse command line arguments.
     Returns a tuple of: (options, js_shell, requested_paths, excluded_paths)
@@ -734,7 +734,7 @@ def load_tests(options, requested_paths, excluded_paths):
         test_gen = trs_gen(test_gen)
 
     if options.make_manifests:
-        manifest.make_manifests(options.make_manifests, test_gen)
+        manifest.make_manifests(options.make_manifests, test_dir, test_gen)
         sys.exit()
 
     # Create a new test list. Apply each TBPL configuration to every test.

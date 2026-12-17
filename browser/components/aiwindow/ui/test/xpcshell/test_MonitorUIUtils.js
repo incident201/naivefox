@@ -258,12 +258,12 @@ add_task(function test_getScheduleL10n() {
       time: "08:30",
       weekday: "1",
     }).id,
-    "ai-tasks-alert-schedule-weekly-monday",
+    "smartwindow-tasks-details-schedule-weekly-monday",
     "A weekly schedule uses its weekday's string"
   );
   Assert.equal(
     MonitorUIUtils.getScheduleL10n({ frequency: "daily", time: "08:30" }).id,
-    "ai-tasks-alert-schedule-daily-at",
+    "smartwindow-tasks-details-schedule-daily",
     "A daily schedule uses the daily string"
   );
 });
@@ -346,4 +346,28 @@ add_task(function test_isMonitorRegionSupported_emptyAndMalformedPref() {
     restoreLocales();
     Services.prefs.clearUserPref(SUPPORTED_REGIONS_PREF);
   }
+});
+
+add_task(function test_formatMonitorForDisplay_name_fallback() {
+  const untitled = MonitorUIUtils.formatMonitorForDisplay({
+    id: "m-untitled",
+    title: "",
+    enabled: true,
+  });
+  Assert.equal(
+    untitled.monitorName,
+    "",
+    "A task saved without a name is left for the view to localize"
+  );
+
+  const named = MonitorUIUtils.formatMonitorForDisplay({
+    id: "m-named",
+    title: "Camera price",
+    enabled: true,
+  });
+  Assert.equal(
+    named.monitorName,
+    "Camera price",
+    "A task with a name keeps it"
+  );
 });

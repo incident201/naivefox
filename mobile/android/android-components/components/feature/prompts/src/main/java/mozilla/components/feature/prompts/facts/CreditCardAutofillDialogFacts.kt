@@ -4,6 +4,8 @@
 
 package mozilla.components.feature.prompts.facts
 
+import mozilla.components.concept.storage.CreditCardValidationDelegate.Result
+import mozilla.components.feature.prompts.ext.hasSecurityCode
 import mozilla.components.support.base.Component
 import mozilla.components.support.base.facts.Action
 import mozilla.components.support.base.facts.Fact
@@ -21,6 +23,44 @@ class CreditCardAutofillDialogFacts {
         const val AUTOFILL_CREDIT_CARD_CREATED = "autofill_credit_card_created"
         const val AUTOFILL_CREDIT_CARD_UPDATED = "autofill_credit_card_updated"
         const val AUTOFILL_CREDIT_CARD_SAVE_PROMPT_SHOWN = "autofill_credit_card_save_prompt_shown"
+        const val AUTOFILL_CREDIT_CARD_SAVE_PROMPT_DISMISSED = "autofill_credit_card_save_prompt_dismissed"
+        const val AUTOFILL_CREDIT_CARD_SAVE_PROMPT_EDITED = "autofill_credit_card_save_prompt_edited"
+    }
+
+    /** Keys used in the metadata of the emitted facts. */
+    object MetadataKeys {
+        const val CARD_HAS_CVV = "card_has_cvv"
+        const val CARD_STATUS = "card_status"
+        const val DISMISS_METHOD = "dismiss_method"
+        const val SAVE_SECURITY_CODE = "save_security_code"
+    }
+
+    /** Values of [MetadataKeys.CARD_STATUS]. */
+    object CardStatus {
+        const val NEW_CARD = "new_card"
+        const val EXISTING_CARD_WITHOUT_CVV = "existing_card_without_cvv"
+        const val EXISTING_CARD_WITH_CVV = "existing_card_with_cvv"
+        const val UNKNOWN = "unknown"
+    }
+
+    /** Values of [MetadataKeys.DISMISS_METHOD]. */
+    object DismissMethod {
+        const val DISMISS_BUTTON = "dismiss_button"
+        const val OUTSIDE_SHEET = "outside_sheet"
+    }
+
+    /**
+     * Fields of the edit card sheet. Each one is a key in the metadata of
+     * [Items.AUTOFILL_CREDIT_CARD_SAVE_PROMPT_EDITED], true when the user changed the field.
+     */
+    object EditedField {
+        const val CARD_NUMBER = "card_number"
+        const val NAME_ON_CARD = "name_on_card"
+        const val EXPIRY_MONTH = "expiry_month"
+        const val EXPIRY_YEAR = "expiry_year"
+        const val SECURITY_CODE = "security_code"
+
+        internal val all = listOf(CARD_NUMBER, NAME_ON_CARD, EXPIRY_MONTH, EXPIRY_YEAR, SECURITY_CODE)
     }
 }
 
@@ -47,10 +87,12 @@ internal fun emitSuccessfulCreditCardAutofillFormDetectedFact() {
     )
 }
 
-internal fun emitSuccessfulCreditCardAutofillSuccessFact() {
+/** @param cardHasCvv True if the selected credit card has a saved security code (CVV). */
+internal fun emitSuccessfulCreditCardAutofillSuccessFact(cardHasCvv: Boolean) {
     emitCreditCardAutofillDialogFact(
         Action.INTERACTION,
         CreditCardAutofillDialogFacts.Items.AUTOFILL_CREDIT_CARD_SUCCESS,
+        metadata = mapOf(CreditCardAutofillDialogFacts.MetadataKeys.CARD_HAS_CVV to cardHasCvv),
     )
 }
 
@@ -75,23 +117,85 @@ internal fun emitCreditCardAutofillDismissedFact() {
     )
 }
 
-internal fun emitCreditCardAutofillCreatedFact() {
+/**
+ * @param saveSecurityCode The state of the "Save security codes" toggle when the user saved, or null when the prompt
+ *   did not show the toggle.
+ */
+internal fun emitCreditCardAutofillCreatedFact(saveSecurityCode: Boolean?) {
     emitCreditCardAutofillDialogFact(
         Action.CONFIRM,
         CreditCardAutofillDialogFacts.Items.AUTOFILL_CREDIT_CARD_CREATED,
+        metadata = saveSecurityCodeMetadata(saveSecurityCode),
     )
 }
 
-internal fun emitCreditCardAutofillUpdatedFact() {
+/**
+ * @param saveSecurityCode The state of the "Save security codes" toggle when the user updated, or null when the prompt
+ *   did not show the toggle.
+ */
+internal fun emitCreditCardAutofillUpdatedFact(saveSecurityCode: Boolean?) {
     emitCreditCardAutofillDialogFact(
         Action.CONFIRM,
         CreditCardAutofillDialogFacts.Items.AUTOFILL_CREDIT_CARD_UPDATED,
+        metadata = saveSecurityCodeMetadata(saveSecurityCode),
     )
 }
 
-internal fun emitCreditCardSaveShownFact() {
+private fun saveSecurityCodeMetadata(saveSecurityCode: Boolean?) = saveSecurityCode?.let {
+    mapOf(CreditCardAutofillDialogFacts.MetadataKeys.SAVE_SECURITY_CODE to it)
+}
+
+/**
+ * Returns the [CreditCardAutofillDialogFacts.CardStatus] for [result]: a new card, or a saved card with or without a
+ * security code (CVV).
+ */
+internal fun creditCardStatus(result: Result): String =
+    when (result) {
+        is Result.CanBeCreated -> CreditCardAutofillDialogFacts.CardStatus.NEW_CARD
+        is Result.CanBeUpdated ->
+            if (result.foundCreditCard.hasSecurityCode) {
+                CreditCardAutofillDialogFacts.CardStatus.EXISTING_CARD_WITH_CVV
+            } else {
+                CreditCardAutofillDialogFacts.CardStatus.EXISTING_CARD_WITHOUT_CVV
+            }
+    }
+
+internal fun emitCreditCardSaveShownFact(cardStatus: String) {
     emitCreditCardAutofillDialogFact(
         Action.DISPLAY,
         CreditCardAutofillDialogFacts.Items.AUTOFILL_CREDIT_CARD_SAVE_PROMPT_SHOWN,
+        metadata = mapOf(CreditCardAutofillDialogFacts.MetadataKeys.CARD_STATUS to cardStatus),
+    )
+}
+
+/**
+ * @param dismissMethod One of [CreditCardAutofillDialogFacts.DismissMethod].
+ * @param cardStatus One of [CreditCardAutofillDialogFacts.CardStatus].
+ */
+internal fun emitCreditCardSaveDismissedFact(dismissMethod: String, cardStatus: String) {
+    emitCreditCardAutofillDialogFact(
+        Action.CANCEL,
+        CreditCardAutofillDialogFacts.Items.AUTOFILL_CREDIT_CARD_SAVE_PROMPT_DISMISSED,
+        metadata =
+            mapOf(
+                CreditCardAutofillDialogFacts.MetadataKeys.DISMISS_METHOD to dismissMethod,
+                CreditCardAutofillDialogFacts.MetadataKeys.CARD_STATUS to cardStatus,
+            ),
+    )
+}
+
+/**
+ * @param editedFields The [CreditCardAutofillDialogFacts.EditedField]s that the user changed.
+ * @param cardStatus One of [CreditCardAutofillDialogFacts.CardStatus].
+ */
+internal fun emitCreditCardSaveEditedFact(editedFields: Collection<String>, cardStatus: String) {
+    emitCreditCardAutofillDialogFact(
+        Action.CONFIRM,
+        CreditCardAutofillDialogFacts.Items.AUTOFILL_CREDIT_CARD_SAVE_PROMPT_EDITED,
+        metadata =
+            buildMap {
+                CreditCardAutofillDialogFacts.EditedField.all.forEach { put(it, it in editedFields) }
+                put(CreditCardAutofillDialogFacts.MetadataKeys.CARD_STATUS, cardStatus)
+            },
     )
 }

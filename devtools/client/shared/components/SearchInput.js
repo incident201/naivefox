@@ -20,12 +20,10 @@ const DebuggerImage = require("devtools/client/shared/components/DebuggerImage")
 const CloseButton = require("devtools/client/shared/components/CloseButton");
 
 const classnames = require("resource://devtools/client/shared/classnames.js");
+const { debounce } = require("resource://devtools/shared/debounce.js");
 const SearchModifiers = require("resource://devtools/client/shared/components/SearchModifiers.js");
 
-const { LocalizationHelper } = require("resource://devtools/shared/l10n.js");
-const locale = new LocalizationHelper(
-  "devtools/client/locales/components.properties"
-);
+const COMPONENTS_L10N = require("resource://devtools/client/shared/components-l10n.js");
 
 const arrowBtn = (onClick, type, className, tooltip) => {
   const props = {
@@ -95,6 +93,13 @@ class SearchInput extends Component {
         ? (props.searchOptions?.excludePatterns ?? "")
         : null,
     };
+    // Persist the exclude patterns while they are being edited, so that the
+    // value is not lost if the input is changed without pressing Enter.
+    this.persistExcludePatterns = debounce(
+      this.persistExcludePatterns,
+      100,
+      this
+    );
   }
 
   componentDidMount() {
@@ -104,6 +109,17 @@ class SearchInput extends Component {
   componentDidUpdate(prevProps) {
     if (this.props.shouldFocus && !prevProps.shouldFocus) {
       this.setFocus();
+    }
+  }
+
+  componentWillUnmount() {
+    this.persistExcludePatterns.cancel();
+    const { excludePatterns } = this.state;
+    if (
+      this.props.showExcludePatterns &&
+      excludePatterns !== (this.props.searchOptions?.excludePatterns ?? "")
+    ) {
+      this.props.setSearchOptions(this.props.searchKey, { excludePatterns });
     }
   }
 
@@ -130,14 +146,14 @@ class SearchInput extends Component {
         handlePrev,
         "arrow-up",
         classnames("nav-btn", "prev"),
-        locale.getStr("editor.searchResults.prevResult"),
+        COMPONENTS_L10N.getStr("source-search-previous-result"),
         DebuggerImage
       ),
       arrowBtn(
         handleNext,
         "arrow-down",
         classnames("nav-btn", "next"),
-        locale.getStr("editor.searchResults.nextResult"),
+        COMPONENTS_L10N.getStr("source-search-next-result"),
         DebuggerImage
       ),
     ];
@@ -198,11 +214,22 @@ class SearchInput extends Component {
 
   onExcludeKeyDown = e => {
     if (e.key === "Enter") {
+      this.persistExcludePatterns.cancel();
       this.props.setSearchOptions(this.props.searchKey, {
         excludePatterns: this.state.excludePatterns,
       });
       this.props.onKeyDown(e);
     }
+  };
+
+  persistExcludePatterns(excludePatterns) {
+    this.props.setSearchOptions(this.props.searchKey, { excludePatterns });
+  }
+
+  onExcludeChange = e => {
+    const excludePatterns = e.target.value;
+    this.setState({ excludePatterns });
+    this.persistExcludePatterns(excludePatterns);
   };
 
   saveEnteredTerm(query) {
@@ -279,10 +306,7 @@ class SearchInput extends Component {
         placeholder: this.props.excludePatternsPlaceholder,
         value: this.state.excludePatterns,
         onKeyDown: this.onExcludeKeyDown,
-        onChange: e =>
-          this.setState({
-            excludePatterns: e.target.value,
-          }),
+        onChange: this.onExcludeChange,
       })
     );
   }
@@ -300,7 +324,7 @@ class SearchInput extends Component {
       React.createElement(CloseButton, {
         handleClick: this.props.handleClose,
         buttonClass: this.props.size,
-        tooltip: locale.getStr("editor.searchResults.close"),
+        tooltip: COMPONENTS_L10N.getStr("source-search-close"),
       })
     );
   }

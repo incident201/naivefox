@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 7.0.393
- * pdfjsBuild = 07b82fec0
+ * pdfjsVersion = 7.0.463
+ * pdfjsBuild = 79cabe365
  */
 export const __webpack_esm_ids__ = ["crypto"];
 export const __webpack_esm_modules__ = {

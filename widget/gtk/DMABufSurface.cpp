@@ -4,6 +4,8 @@
 
 #include "DMABufSurface.h"
 
+#include <libdrm/drm_fourcc.h>
+
 #include "DMABufDevice.h"
 #include "DMABufFormats.h"
 
@@ -13,8 +15,8 @@
 
 #include <dlfcn.h>
 #include <fcntl.h>
-#include <gbm.h>
 #include <getopt.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -23,26 +25,12 @@
 #include <sys/mman.h>
 #include <sys/time.h>
 #include <unistd.h>
-#ifdef HAVE_EVENTFD
-#  include <sys/eventfd.h>
-#endif
-#include <poll.h>
 #ifdef HAVE_SYSIOCCOM_H
 #  include <sys/ioccom.h>
 #endif
 #include <sys/ioctl.h>
 #ifdef MOZ_LOGGING
 #  include "gfxUtils.h"
-#endif
-
-// DMABufDevice defines its own version of this which collides with the
-// official version in drm_fourcc.h
-#ifdef DRM_FORMAT_MOD_INVALID
-#  undef DRM_FORMAT_MOD_INVALID
-#endif
-#include <libdrm/drm_fourcc.h>
-#ifndef DRM_FORMAT_MOD_INVALID
-#  define DRM_FORMAT_MOD_INVALID ((1ULL << 56) - 1)
 #endif
 
 #include "GLBlitHelper.h"
@@ -63,6 +51,10 @@
 #include "nsGtkUtils.h"
 #include "nsIMemoryReporter.h"
 
+#ifndef VA_FOURCC_I420
+#  define VA_FOURCC_I420 0x30323449
+#endif
+
 /* C++ / C typecast macros for special EGL handle values */
 #if defined(__cplusplus)
 #  define EGL_CAST(type, value) (static_cast<type>(value))
@@ -77,7 +69,6 @@ using namespace mozilla::layers;
 using namespace mozilla::gfx;
 
 #undef LOGDMABUF
-#undef LOGDMABUFREF
 #ifdef MOZ_LOGGING
 #  include "Units.h"
 #  include "mozilla/Logging.h"
@@ -91,15 +82,10 @@ extern mozilla::LazyLogModule gDmabufLog;
     MOZ_LOG(gDmabufLog, mozilla::LogLevel::Verbose, (str, ##__VA_ARGS__))
 #  define LOGDMABUFS(str, ...) \
     MOZ_LOG(gDmabufLog, mozilla::LogLevel::Debug, (str, ##__VA_ARGS__))
-static LazyLogModule gDmabufRefLog("DmabufRef");
-#  define LOGDMABUFREF(str, ...)                     \
-    MOZ_LOG(gDmabufRefLog, mozilla::LogLevel::Debug, \
-            ("%s: " str, GetDebugTag().get(), ##__VA_ARGS__))
 #else
 #  define LOGDMABUF(str, ...)
 #  define LOGDMAVERBOSES(str, ...)
 #  define LOGDMABUFS(str, ...)
-#  define LOGDMABUFREF(str, ...)
 #endif /* MOZ_LOGGING */
 
 #define BUFFER_FLAGS 0
@@ -340,130 +326,6 @@ bool DMABufSurface::UseDmaBufExportExtension(GLContext* aGLContext) {
   return aGLContext && useDmabufExport;
 }
 
-bool DMABufSurface::IsGlobalRefSet() {
-  MutexAutoLock lock(mSurfaceLock);
-  if (!mGlobalRefCountFd) {
-    return false;
-  }
-  struct pollfd pfd;
-  pfd.fd = mGlobalRefCountFd;
-  pfd.events = POLLIN;
-  return poll(&pfd, 1, 0) == 1;
-}
-
-int DMABufSurface::GetGlobalRefCountFd() {
-  MutexAutoLock lock(mSurfaceLock);
-  return mGlobalRefCountFd;
-}
-
-/* static */
-void DMABufSurface::GetGlobalRefsSet(Span<const int> aRefCountFds,
-                                     nsTArray<bool>& aRefSet) {
-  // poll() ignores negative fds and reports no events for them, so surfaces
-  // without a global refcount still get a slot and the two arrays map 1:1.
-  AutoTArray<struct pollfd, 32> pfds;
-  pfds.SetCapacity(aRefCountFds.Length());
-  for (int fd : aRefCountFds) {
-    pfds.AppendElement(pollfd{fd ? fd : -1, POLLIN, 0});
-  }
-  aRefSet.SetCapacity(aRefCountFds.Length());
-  bool ret = poll(pfds.Elements(), pfds.Length(), 0) > 0;
-  for (const auto& pfd : pfds) {
-    aRefSet.AppendElement(ret && (pfd.revents & POLLIN));
-  }
-}
-
-void DMABufSurface::GlobalRefRelease() {
-#ifdef HAVE_EVENTFD
-  MutexAutoLock lock(mSurfaceLock);
-  if (!mGlobalRefCountFd) {
-    return;
-  }
-  LOGDMABUFREF("DMABufSurface::GlobalRefRelease UID %d", mUID);
-  uint64_t counter;
-  if (read(mGlobalRefCountFd, &counter, sizeof(counter)) != sizeof(counter)) {
-    if (errno == EAGAIN) {
-      LOGDMABUFREF("  GlobalRefRelease failed: already zero reference! UID %d",
-                   mUID);
-    }
-    // EAGAIN means the refcount is already zero. It happens when we release
-    // last reference to the surface.
-    if (errno != EAGAIN) {
-      NS_WARNING(nsPrintfCString("Failed to unref dmabuf global ref count: %s",
-                                 strerror(errno))
-                     .get());
-    }
-  }
-#endif
-}
-
-void DMABufSurface::GlobalRefAddLocked(const MutexAutoLock& aProofOfLock) {
-#ifdef HAVE_EVENTFD
-  LOGDMABUFREF("DMABufSurface::GlobalRefAddLocked UID %d", mUID);
-  MOZ_DIAGNOSTIC_ASSERT(mGlobalRefCountFd);
-  uint64_t counter = 1;
-  if (write(mGlobalRefCountFd, &counter, sizeof(counter)) != sizeof(counter)) {
-    NS_WARNING(nsPrintfCString("Failed to ref dmabuf global ref count: %s",
-                               strerror(errno))
-                   .get());
-  }
-#endif
-}
-
-void DMABufSurface::GlobalRefAdd() {
-  LOGDMABUFREF("DMABufSurface::GlobalRefAdd UID %d", mUID);
-  MutexAutoLock lock(mSurfaceLock);
-  GlobalRefAddLocked(lock);
-}
-
-void DMABufSurface::GlobalRefCountCreate() {
-#ifdef HAVE_EVENTFD
-  LOGDMABUFREF("DMABufSurface::GlobalRefCountCreate UID %d", mUID);
-  MutexAutoLock lock(mSurfaceLock);
-  MOZ_DIAGNOSTIC_ASSERT(!mGlobalRefCountFd);
-  // Create global ref count initialized to 0,
-  // i.e. is not referenced after create.
-  mGlobalRefCountFd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK | EFD_SEMAPHORE);
-  if (mGlobalRefCountFd < 0) {
-    NS_WARNING(nsPrintfCString("Failed to create dmabuf global ref count: %s",
-                               strerror(errno))
-                   .get());
-    mGlobalRefCountFd = 0;
-    return;
-  }
-#endif
-}
-
-void DMABufSurface::GlobalRefCountImport(int aFd) {
-#ifdef HAVE_EVENTFD
-  MutexAutoLock lock(mSurfaceLock);
-  mGlobalRefCountFd = aFd;
-  if (mGlobalRefCountFd) {
-    LOGDMABUFREF("DMABufSurface::GlobalRefCountImport UID %d", mUID);
-    GlobalRefAddLocked(lock);
-  }
-#endif
-}
-
-int DMABufSurface::GlobalRefCountExport() {
-  MutexAutoLock lock(mSurfaceLock);
-#ifdef MOZ_LOGGING
-  if (mGlobalRefCountFd) {
-    LOGDMABUFREF("DMABufSurface::GlobalRefCountExport UID %d", mUID);
-  }
-#endif
-  return mGlobalRefCountFd;
-}
-
-void DMABufSurface::GlobalRefCountDelete() {
-  MutexAutoLock lock(mSurfaceLock);
-  if (mGlobalRefCountFd) {
-    LOGDMABUFREF("DMABufSurface::GlobalRefCountDelete UID %d", mUID);
-    close(mGlobalRefCountFd);
-    mGlobalRefCountFd = 0;
-  }
-}
-
 bool DMABufSurface::ReleaseDMABuf() {
   LOGDMABUF("DMABufSurface::ReleaseDMABuf() UID %d", mUID);
   for (int i = 0; i < mBufferPlaneCount; i++) {
@@ -489,11 +351,7 @@ DMABufSurface::DMABufSurface(SurfaceType aSurfaceType)
   MOZ_COUNT_CTOR(DMABufSurface);
 }
 
-DMABufSurface::~DMABufSurface() {
-  MOZ_COUNT_DTOR(DMABufSurface);
-  GlobalRefRelease();
-  GlobalRefCountDelete();
-}
+DMABufSurface::~DMABufSurface() { MOZ_COUNT_DTOR(DMABufSurface); }
 
 already_AddRefed<DMABufSurface> DMABufSurface::CreateDMABufSurface(
     const mozilla::layers::SurfaceDescriptor& aDesc) {
@@ -849,8 +707,8 @@ bool DMABufSurfaceRGBA::Create(mozilla::gl::GLContext* aGLContext, int aWidth,
                                int aHeight, int aDMABufSurfaceFlags,
                                RefPtr<DRMFormat> aFormat) {
   if (!aFormat) {
-    mFOURCCFormat = aDMABufSurfaceFlags & DMABUF_ALPHA ? GBM_FORMAT_ARGB8888
-                                                       : GBM_FORMAT_XRGB8888;
+    mFOURCCFormat = aDMABufSurfaceFlags & DMABUF_ALPHA ? DRM_FORMAT_ARGB8888
+                                                       : DRM_FORMAT_XRGB8888;
     aFormat = GetGlobalDMABufFormats()->GetDRMFormat(mFOURCCFormat);
     if (!aFormat) {
       LOGDMABUF("DMABufSurfaceRGBA::Create(): Missing drm format 0x%x!",
@@ -1000,7 +858,7 @@ bool DMABufSurfaceRGBA::CreateExport(mozilla::gl::GLContext* aGLContext,
 
   GLContext::LocalErrorScope errorScope(*mGL);
   GLenum type = LOCAL_GL_UNSIGNED_BYTE;
-  if (aFormat->GetFormat() == GBM_FORMAT_ABGR2101010) {
+  if (aFormat->GetFormat() == DRM_FORMAT_ABGR2101010) {
     type = LOCAL_GL_UNSIGNED_INT_2_10_10_10_REV;
   }
   mGL->fTexImage2D(LOCAL_GL_TEXTURE_2D, 0, LOCAL_GL_RGBA, mWidth[0], mHeight[0],
@@ -1124,7 +982,7 @@ bool DMABufSurfaceRGBA::Create(
   mBufferModifier = aDMABufInfo.modifier;
 
   // TODO: Read Vulkan modifiers from DMABufFormats?
-  mFOURCCFormat = GBM_FORMAT_ARGB8888;
+  mFOURCCFormat = DRM_FORMAT_ARGB8888;
   mBufferPlaneCount = aDMABufInfo.plane_count;
 
   RefPtr<gfx::FileHandleWrapper> fd = std::move(aFd);
@@ -1656,7 +1514,11 @@ bool DMABufSurfaceYUV::ImportPRIMESurfaceDescriptor(
               aDesc.num_layers, aDesc.num_objects);
     return false;
   }
-  mFOURCCFormat = aDesc.fourcc;
+  if (aDesc.fourcc == VA_FOURCC_I420) {
+    mFOURCCFormat = DRM_FORMAT_YUV420;
+  } else {
+    mFOURCCFormat = aDesc.fourcc;
+  }
   mBufferPlaneCount = aDesc.num_layers;
 
   for (unsigned int i = 0; i < aDesc.num_layers; i++) {
@@ -1787,22 +1649,22 @@ bool DMABufSurfaceYUV::CreateYUVPlaneExport(GLContext* aGLContext, int aPlane) {
   GLenum unpackFormat;
   GLenum sizeFormat;
   switch (mDrmFormats[aPlane]) {
-    case GBM_FORMAT_R8:
+    case DRM_FORMAT_R8:
       internalFormat = LOCAL_GL_R8;
       unpackFormat = LOCAL_GL_RED;
       sizeFormat = LOCAL_GL_UNSIGNED_BYTE;
       break;
-    case GBM_FORMAT_GR88:
+    case DRM_FORMAT_GR88:
       internalFormat = LOCAL_GL_RG8;
       unpackFormat = LOCAL_GL_RG;
       sizeFormat = LOCAL_GL_UNSIGNED_BYTE;
       break;
-    case GBM_FORMAT_R16:
+    case DRM_FORMAT_R16:
       internalFormat = LOCAL_GL_R16;
       unpackFormat = LOCAL_GL_RED;
       sizeFormat = LOCAL_GL_UNSIGNED_SHORT;
       break;
-    case GBM_FORMAT_GR1616:
+    case DRM_FORMAT_GR1616:
       internalFormat = LOCAL_GL_RG16;
       unpackFormat = LOCAL_GL_RG;
       sizeFormat = LOCAL_GL_UNSIGNED_SHORT;
@@ -1954,14 +1816,14 @@ bool DMABufSurfaceYUV::UpdateYUVData(mozilla::gl::GLContext* aGLContext,
 
   switch (targetFormat) {
     case gfx::SurfaceFormat::P010:
-      mFOURCCFormat = VA_FOURCC_P010;
-      mDrmFormats[0] = GBM_FORMAT_R16;
-      mDrmFormats[1] = GBM_FORMAT_GR1616;
+      mFOURCCFormat = DRM_FORMAT_P010;
+      mDrmFormats[0] = DRM_FORMAT_R16;
+      mDrmFormats[1] = DRM_FORMAT_GR1616;
       break;
     case gfx::SurfaceFormat::NV12:
-      mFOURCCFormat = VA_FOURCC_NV12;
-      mDrmFormats[0] = GBM_FORMAT_R8;
-      mDrmFormats[1] = GBM_FORMAT_GR88;
+      mFOURCCFormat = DRM_FORMAT_NV12;
+      mDrmFormats[0] = DRM_FORMAT_R8;
+      mDrmFormats[1] = DRM_FORMAT_GR88;
       break;
     default:
       MOZ_DIAGNOSTIC_CRASH("Unsupported target format!");
@@ -2133,9 +1995,9 @@ bool DMABufSurfaceYUV::CreateTexture(GLContext* aGLContext, int aPlane) {
   const auto& egl = gle->mEgl;
 
   if ((aPlane == 1) &&
-      ((GetFOURCCFormat() == VA_FOURCC_NV12) ||
-       (GetFOURCCFormat() == VA_FOURCC_P010) ||
-       (GetFOURCCFormat() == VA_FOURCC_P016)) &&
+      ((GetFOURCCFormat() == DRM_FORMAT_NV12) ||
+       (GetFOURCCFormat() == DRM_FORMAT_P010) ||
+       (GetFOURCCFormat() == DRM_FORMAT_P016)) &&
       egl->IsExtensionSupported(
           EGLExtension::EXT_image_dma_buf_import_modifiers)) {
     uint32_t wasRG = (mDrmFormats[aPlane] == DRM_FORMAT_RG88 ||
@@ -2148,10 +2010,10 @@ bool DMABufSurfaceYUV::CreateTexture(GLContext* aGLContext, int aPlane) {
                                         nullptr, nullptr, &modifierCount);
     if (modifierCount <= 0 && (wasGR || wasRG)) {
       uint32_t swappedFormat = 0;
-      if (GetFOURCCFormat() == VA_FOURCC_NV12) {
+      if (GetFOURCCFormat() == DRM_FORMAT_NV12) {
         swappedFormat = wasGR ? DRM_FORMAT_RG88 : DRM_FORMAT_GR88;
-      } else if (GetFOURCCFormat() == VA_FOURCC_P010 ||
-                 GetFOURCCFormat() == VA_FOURCC_P016) {
+      } else if (GetFOURCCFormat() == DRM_FORMAT_P010 ||
+                 GetFOURCCFormat() == DRM_FORMAT_P016) {
         swappedFormat = wasGR ? DRM_FORMAT_RG1616 : DRM_FORMAT_GR1616;
       }
       EGLint swappedModifierCount = 0;
@@ -2160,7 +2022,7 @@ bool DMABufSurfaceYUV::CreateTexture(GLContext* aGLContext, int aPlane) {
           nullptr, &swappedModifierCount);
       if (swappedModifierCount > 0) {
         mDrmFormats[aPlane] = static_cast<int>(swappedFormat);
-        int bits = GetFOURCCFormat() == VA_FOURCC_NV12 ? 8 : 16;
+        int bits = GetFOURCCFormat() == DRM_FORMAT_NV12 ? 8 : 16;
         LOGDMABUF("  EGL DMA-BUF import: swapped plane 1 to %s%d%d",
                   wasGR ? "RG" : "GR", bits, bits);
       }
@@ -2225,7 +2087,7 @@ bool DMABufSurfaceYUV::CreateTexture(GLContext* aGLContext, int aPlane) {
   }
 
   if (mBufferModifiers[aPlane] == DRM_FORMAT_MOD_LINEAR &&
-      GetFOURCCFormat() == VA_FOURCC_NV12 &&
+      GetFOURCCFormat() == DRM_FORMAT_NV12 &&
       CreateTextureViaCopyYUV(aGLContext, aPlane)) {
     LOGDMABUF("  Plane %d: successfully created texture via copy", aPlane);
     releaseTextures.release();
@@ -2233,8 +2095,8 @@ bool DMABufSurfaceYUV::CreateTexture(GLContext* aGLContext, int aPlane) {
   }
 
   if (mBufferModifiers[aPlane] == DRM_FORMAT_MOD_LINEAR &&
-      (GetFOURCCFormat() == VA_FOURCC_P010 ||
-       GetFOURCCFormat() == VA_FOURCC_P016) &&
+      (GetFOURCCFormat() == DRM_FORMAT_P010 ||
+       GetFOURCCFormat() == DRM_FORMAT_P016) &&
       CreateTextureViaCopyP010(aGLContext, aPlane)) {
     LOGDMABUF("  Plane %d: successfully created P010 texture via copy", aPlane);
     releaseTextures.release();
@@ -2419,18 +2281,11 @@ wl_buffer* DMABufSurfaceYUV::CreateWlBuffer() {
         mBufferModifiers[i] >> 32, mBufferModifiers[i] & 0xffffffff);
   }
 
-  // The format passed to wayland needs to be a DRM_FORMAT_* enum.  These are
-  // largely the same as VA_FOURCC_* values except for I420/YUV420
-  uint32_t format = GetFOURCCFormat();
-  if (format == VA_FOURCC_I420) {
-    format = DRM_FORMAT_YUV420;
-  }
-
   LOGDMABUF(
       "  zwp_linux_buffer_params_v1_create_immed() [%d x %d], fourcc [%x]",
-      GetWidth(), GetHeight(), format);
+      GetWidth(), GetHeight(), GetFOURCCFormat());
   wl_buffer* buffer = zwp_linux_buffer_params_v1_create_immed(
-      params, GetWidth(), GetHeight(), format, 0);
+      params, GetWidth(), GetHeight(), GetFOURCCFormat(), 0);
   if (!buffer) {
     LOGDMABUF(
         "  zwp_linux_buffer_params_v1_create_immed(): failed to create "
@@ -2438,6 +2293,7 @@ wl_buffer* DMABufSurfaceYUV::CreateWlBuffer() {
   } else {
     LOGDMABUF("  created wl_buffer [%p]", buffer);
   }
+  zwp_linux_buffer_params_v1_destroy(params);
 
   return buffer;
 }
@@ -2595,7 +2451,7 @@ already_AddRefed<DMABufSurfaceRGBA> DMABufSurfaceYUV::ConvertHLGToPQ(
     GLContext* gl) {
   MOZ_DIAGNOSTIC_ASSERT(GetTransferFunction() == gfx::TransferFunction::HLG,
                         "Unexpected transfer function!");
-  if (GetFOURCCFormat() != VA_FOURCC_P010) {
+  if (GetFOURCCFormat() != DRM_FORMAT_P010) {
     LOGDMABUF("DMABufSurfaceYUV::ConvertHLGToPQ(): failed, unknown format [%x]",
               GetFOURCCFormat());
     return nullptr;
@@ -2608,7 +2464,7 @@ already_AddRefed<DMABufSurfaceRGBA> DMABufSurfaceYUV::ConvertHLGToPQ(
   int width = GetWidth();
   int height = GetHeight();
 
-  auto format = GetGlobalDMABufFormats()->GetDRMFormat(GBM_FORMAT_ABGR2101010);
+  auto format = GetGlobalDMABufFormats()->GetDRMFormat(DRM_FORMAT_ABGR2101010);
   if (!format) {
     LOGDMABUF(
         "DMABufSurfaceYUV::ConvertHLGToPQ(): 10-bit RGBA format is not "
@@ -2621,7 +2477,7 @@ already_AddRefed<DMABufSurfaceRGBA> DMABufSurfaceYUV::ConvertHLGToPQ(
   RefPtr<DMABufSurfaceRGBA> target = DMABufSurfaceRGBA::CreateDMABufSurface(
       gl, width, height, DMABUF_TEXTURE | DMABUF_USE_MODIFIERS, format);
   if (!target) {
-    LOGDMABUF(" failed to create GBM_FORMAT_ABGR2101010 dmabuf");
+    LOGDMABUF(" failed to create DRM_FORMAT_ABGR2101010 dmabuf");
     return nullptr;
   }
   if (!target->CreateTextures(gl)) {

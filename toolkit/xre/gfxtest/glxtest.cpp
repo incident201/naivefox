@@ -36,46 +36,12 @@
 #include "mozilla/GfxInfoUtils.h"
 #include "mozilla/ScopeExit.h"
 
-#ifdef MOZ_X11
-// stuff from glx.h
-typedef struct __GLXcontextRec* GLXContext;
-typedef XID GLXPixmap;
-typedef XID GLXDrawable;
-/* GLX 1.3 and later */
-typedef struct __GLXFBConfigRec* GLXFBConfig;
-typedef XID GLXFBConfigID;
-typedef XID GLXContextID;
-typedef XID GLXWindow;
-typedef XID GLXPbuffer;
-#  define GLX_RGBA 4
-#  define GLX_RED_SIZE 8
-#  define GLX_GREEN_SIZE 9
-#  define GLX_BLUE_SIZE 10
-#  define GLX_DOUBLEBUFFER 5
-#endif
-
 // stuff from gl.h
 typedef uint8_t GLubyte;
 typedef uint32_t GLenum;
 #define GL_VENDOR 0x1F00
 #define GL_RENDERER 0x1F01
 #define GL_VERSION 0x1F02
-
-// GLX_MESA_query_renderer
-// clang-format off
-#define GLX_RENDERER_VENDOR_ID_MESA                            0x8183
-#define GLX_RENDERER_DEVICE_ID_MESA                            0x8184
-#define GLX_RENDERER_VERSION_MESA                              0x8185
-#define GLX_RENDERER_ACCELERATED_MESA                          0x8186
-#define GLX_RENDERER_VIDEO_MEMORY_MESA                         0x8187
-#define GLX_RENDERER_UNIFIED_MEMORY_ARCHITECTURE_MESA          0x8188
-#define GLX_RENDERER_PREFERRED_PROFILE_MESA                    0x8189
-#define GLX_RENDERER_OPENGL_CORE_PROFILE_VERSION_MESA          0x818A
-#define GLX_RENDERER_OPENGL_COMPATIBILITY_PROFILE_VERSION_MESA 0x818B
-#define GLX_RENDERER_OPENGL_ES_PROFILE_VERSION_MESA            0x818C
-#define GLX_RENDERER_OPENGL_ES2_PROFILE_VERSION_MESA           0x818D
-#define GLX_RENDERER_ID_MESA                                   0x818E
-// clang-format on
 
 // stuff from egl.h
 typedef intptr_t EGLAttrib;
@@ -378,23 +344,46 @@ static bool get_render_name(const char* name) {
   return result;
 }
 
+// True if the space-separated extension list has aName as a whole entry.
+// strstr() alone isn't enough: EGL_EXT_image_dma_buf_import is a prefix of
+// EGL_EXT_image_dma_buf_import_modifiers.
+static bool has_egl_extension(const char* aExtensions, const char* aName) {
+  const size_t len = strlen(aName);
+  for (const char* p = aExtensions; (p = strstr(p, aName)); p += len) {
+    if ((p == aExtensions || p[-1] == ' ') && (p[len] == ' ' || !p[len])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// DMABuf surface export (DMABufSurfaceRGBA::CreateExport) needs the same
+// extensions DMABufSurface::UseDmaBufExportExtension() checks at runtime.
+// Non-Mesa EGL implementations may lack them.
+static void query_egl_dmabuf_export(const char* aExtensions) {
+  if (!aExtensions) {
+    return;
+  }
+  bool hasExport =
+      has_egl_extension(aExtensions, "EGL_EXT_image_dma_buf_import") &&
+      has_egl_extension(aExtensions,
+                        "EGL_EXT_image_dma_buf_import_modifiers") &&
+      has_egl_extension(aExtensions, "EGL_MESA_image_dma_buf_export");
+  record_value("DMABUF_EXPORT\n%s\n", hasExport ? "TRUE" : "FALSE");
+}
+
 static void query_egl_dmabuf_modifiers(EGLDisplay dpy,
-                                       PFNEGLGETPROCADDRESS eglGetProcAddress) {
-  typedef const char* (*PFNEGLQUERYSTRINGPROC)(EGLDisplay dpy, EGLint name);
+                                       PFNEGLGETPROCADDRESS eglGetProcAddress,
+                                       const char* aExtensions) {
   typedef EGLBoolean (*PFNEGLQUERYDMABUFMODIFIERSEXTPROC)(
       EGLDisplay dpy, EGLint format, EGLint max_modifiers, uint64_t* modifiers,
       EGLBoolean* external_only, EGLint* num_modifiers);
 
   PFNEGLQUERYDMABUFMODIFIERSEXTPROC eglQueryDmaBufModifiersEXT =
       [&]() -> PFNEGLQUERYDMABUFMODIFIERSEXTPROC {
-    PFNEGLQUERYSTRINGPROC eglQueryString =
-        cast<PFNEGLQUERYSTRINGPROC>(eglGetProcAddress("eglQueryString"));
-    if (!eglQueryString) {
-      return nullptr;
-    }
-    const char* extensions = eglQueryString(dpy, EGL_EXTENSIONS);
-    if (!extensions ||
-        !strstr(extensions, "EGL_EXT_image_dma_buf_import_modifiers")) {
+    if (!aExtensions ||
+        !has_egl_extension(aExtensions,
+                           "EGL_EXT_image_dma_buf_import_modifiers")) {
       return nullptr;
     }
     return cast<PFNEGLQUERYDMABUFMODIFIERSEXTPROC>(
@@ -504,7 +493,7 @@ static bool get_egl_gl_status(EGLDisplay dpy,
   log("GLX_TEST: get_egl_gl_status start\n");
 
   if (!eglChooseConfig || !eglCreateContext || !eglDestroyContext ||
-      !eglMakeCurrent || !eglQueryDeviceStringEXT) {
+      !eglMakeCurrent) {
     record_warning("libEGL missing methods for GL test");
     return false;
   }
@@ -604,8 +593,9 @@ static bool get_egl_gl_status(EGLDisplay dpy,
   }
 
   EGLDeviceEXT device;
-  if (eglQueryDisplayAttribEXT(dpy, EGL_DEVICE_EXT, (EGLAttrib*)&device) ==
-      EGL_TRUE) {
+  if (eglQueryDeviceStringEXT && eglQueryDisplayAttribEXT &&
+      eglQueryDisplayAttribEXT(dpy, EGL_DEVICE_EXT, (EGLAttrib*)&device) ==
+          EGL_TRUE) {
     const char* deviceExtensions =
         eglQueryDeviceStringEXT(device, EGL_EXTENSIONS);
     if (deviceExtensions &&
@@ -622,6 +612,9 @@ static bool get_egl_gl_status(EGLDisplay dpy,
         }
       }
     }
+  } else {
+    log("GLX_TEST: EGL device query not available or failed, skipping "
+        "software/render node detection\n");
   }
 
   log("GLX_TEST: get_egl_gl_status finished\n");
@@ -707,8 +700,16 @@ static bool get_egl_status(EGLNativeDisplayType native_dpy,
 
   bool ret = get_egl_gl_status(dpy, eglGetProcAddress);
 
+  typedef const char* (*PFNEGLQUERYSTRINGPROC)(EGLDisplay dpy, EGLint name);
+  PFNEGLQUERYSTRINGPROC eglQueryString =
+      cast<PFNEGLQUERYSTRINGPROC>(eglGetProcAddress("eglQueryString"));
+  const char* extensions =
+      eglQueryString ? eglQueryString(dpy, EGL_EXTENSIONS) : nullptr;
+
+  query_egl_dmabuf_export(extensions);
+
   if (aLoadModifiers) {
-    query_egl_dmabuf_modifiers(dpy, eglGetProcAddress);
+    query_egl_dmabuf_modifiers(dpy, eglGetProcAddress, extensions);
   }
 
   log("GLX_TEST: get_egl_status finished with return: %d\n", ret);
@@ -782,204 +783,13 @@ static void get_xrandr_info(Display* dpy) {
   log("GLX_TEST: get_xrandr_info finished\n");
 }
 
-void glx_probe() {
-  log("GLX_TEST: glxtest start\n");
-
-  Display* dpy = nullptr;
-  void* libgl = dlopen(LIBGL_FILENAME, RTLD_LAZY);
-  if (!libgl) {
-    record_error(LIBGL_FILENAME " missing");
-    return;
-  }
-  auto release = mozilla::MakeScopeExit([&] {
-    if (dpy) {
-#  ifdef MOZ_ASAN
-      XCloseDisplay(dpy);
-#  else
-      // This XSync call wanted to be instead:
-      //   XCloseDisplay(dpy);
-      // but this can cause 1-minute stalls on certain setups using Nouveau, see
-      // bug 973192
-      XSync(dpy, False);
-#  endif
-    }
-    dlclose(libgl);
-  });
-
-  typedef void* (*PFNGLXGETPROCADDRESS)(const char*);
-  PFNGLXGETPROCADDRESS glXGetProcAddress =
-      cast<PFNGLXGETPROCADDRESS>(dlsym(libgl, "glXGetProcAddress"));
-
-  if (!glXGetProcAddress) {
-    record_error("no glXGetProcAddress");
-    return;
-  }
-
-  typedef GLXFBConfig* (*PFNGLXQUERYEXTENSION)(Display*, int*, int*);
-  PFNGLXQUERYEXTENSION glXQueryExtension =
-      cast<PFNGLXQUERYEXTENSION>(glXGetProcAddress("glXQueryExtension"));
-
-  typedef GLXFBConfig* (*PFNGLXQUERYVERSION)(Display*, int*, int*);
-  PFNGLXQUERYVERSION glXQueryVersion =
-      cast<PFNGLXQUERYVERSION>(dlsym(libgl, "glXQueryVersion"));
-
-  typedef XVisualInfo* (*PFNGLXCHOOSEVISUAL)(Display*, int, int*);
-  PFNGLXCHOOSEVISUAL glXChooseVisual =
-      cast<PFNGLXCHOOSEVISUAL>(glXGetProcAddress("glXChooseVisual"));
-
-  typedef GLXContext (*PFNGLXCREATECONTEXT)(Display*, XVisualInfo*, GLXContext,
-                                            Bool);
-  PFNGLXCREATECONTEXT glXCreateContext =
-      cast<PFNGLXCREATECONTEXT>(glXGetProcAddress("glXCreateContext"));
-
-  typedef Bool (*PFNGLXMAKECURRENT)(Display*, GLXDrawable, GLXContext);
-  PFNGLXMAKECURRENT glXMakeCurrent =
-      cast<PFNGLXMAKECURRENT>(glXGetProcAddress("glXMakeCurrent"));
-
-  typedef void (*PFNGLXDESTROYCONTEXT)(Display*, GLXContext);
-  PFNGLXDESTROYCONTEXT glXDestroyContext =
-      cast<PFNGLXDESTROYCONTEXT>(glXGetProcAddress("glXDestroyContext"));
-
-  typedef GLubyte* (*PFNGLGETSTRING)(GLenum);
-  PFNGLGETSTRING glGetString =
-      cast<PFNGLGETSTRING>(glXGetProcAddress("glGetString"));
-
-  if (!glXQueryExtension || !glXQueryVersion || !glXChooseVisual ||
-      !glXCreateContext || !glXMakeCurrent || !glXDestroyContext ||
-      !glGetString) {
-    record_error(LIBGL_FILENAME " missing methods");
-    return;
-  }
-
-  ///// Open a connection to the X server /////
-  dpy = XOpenDisplay(nullptr);
-  if (!dpy) {
-    record_error("Unable to open a connection to the X server");
-    return;
-  }
-
-  ///// Check that the GLX extension is present /////
-  if (!glXQueryExtension(dpy, nullptr, nullptr)) {
-    record_error("GLX extension missing");
-    return;
-  }
-
-  XSetErrorHandler(x_error_handler);
-
-  ///// Get a visual /////
-  int attribs[] = {GLX_RGBA, GLX_RED_SIZE,  1, GLX_GREEN_SIZE,
-                   1,        GLX_BLUE_SIZE, 1, None};
-  XVisualInfo* vInfo = glXChooseVisual(dpy, DefaultScreen(dpy), attribs);
-  if (!vInfo) {
-    int attribs2[] = {GLX_RGBA, GLX_RED_SIZE,  1, GLX_GREEN_SIZE,
-                      1,        GLX_BLUE_SIZE, 1, GLX_DOUBLEBUFFER,
-                      None};
-    vInfo = glXChooseVisual(dpy, DefaultScreen(dpy), attribs2);
-    if (!vInfo) {
-      record_error("No visuals found");
-      return;
-    }
-  }
-
-  // using a X11 Window instead of a GLXPixmap does not crash
-  // fglrx in indirect rendering. bug 680644
-  Window window;
-  XSetWindowAttributes swa;
-  swa.colormap = XCreateColormap(dpy, RootWindow(dpy, vInfo->screen),
-                                 vInfo->visual, AllocNone);
-
-  swa.border_pixel = 0;
-  window = XCreateWindow(dpy, RootWindow(dpy, vInfo->screen), 0, 0, 16, 16, 0,
-                         vInfo->depth, InputOutput, vInfo->visual,
-                         CWBorderPixel | CWColormap, &swa);
-
-  ///// Get a GL context and make it current //////
-  GLXContext context = glXCreateContext(dpy, vInfo, nullptr, True);
-  glXMakeCurrent(dpy, window, context);
-
-  ///// Look for this symbol to determine texture_from_pixmap support /////
-  void* glXBindTexImageEXT = glXGetProcAddress("glXBindTexImageEXT");
-
-  ///// Get GL vendor/renderer/versions strings /////
-  const GLubyte* versionString = glGetString(GL_VERSION);
-  const GLubyte* vendorString = glGetString(GL_VENDOR);
-  const GLubyte* rendererString = glGetString(GL_RENDERER);
-
-  if (versionString && vendorString && rendererString) {
-    record_value("VENDOR\n%s\nRENDERER\n%s\nVERSION\n%s\nTFP\n%s\n",
-                 vendorString, rendererString, versionString,
-                 glXBindTexImageEXT ? "TRUE" : "FALSE");
-  } else {
-    record_error("glGetString returned null");
-  }
-
-  // If GLX_MESA_query_renderer is available, populate additional data.
-  typedef Bool (*PFNGLXQUERYCURRENTRENDERERINTEGERMESAPROC)(
-      int attribute, unsigned int* value);
-  PFNGLXQUERYCURRENTRENDERERINTEGERMESAPROC
-  glXQueryCurrentRendererIntegerMESAProc =
-      cast<PFNGLXQUERYCURRENTRENDERERINTEGERMESAPROC>(
-          glXGetProcAddress("glXQueryCurrentRendererIntegerMESA"));
-  if (glXQueryCurrentRendererIntegerMESAProc) {
-    unsigned int vendorId, deviceId, accelerated, videoMemoryMB;
-    glXQueryCurrentRendererIntegerMESAProc(GLX_RENDERER_VENDOR_ID_MESA,
-                                           &vendorId);
-    glXQueryCurrentRendererIntegerMESAProc(GLX_RENDERER_DEVICE_ID_MESA,
-                                           &deviceId);
-    glXQueryCurrentRendererIntegerMESAProc(GLX_RENDERER_ACCELERATED_MESA,
-                                           &accelerated);
-    glXQueryCurrentRendererIntegerMESAProc(GLX_RENDERER_VIDEO_MEMORY_MESA,
-                                           &videoMemoryMB);
-
-    // Truncate IDs to 4 digits- that's all PCI IDs are.
-    vendorId &= 0xFFFF;
-    deviceId &= 0xFFFF;
-
-    record_value(
-        "MESA_VENDOR_ID\n0x%04x\n"
-        "MESA_DEVICE_ID\n0x%04x\n"
-        "MESA_ACCELERATED\n%s\n"
-        "MESA_VRAM\n%dMB\n",
-        vendorId, deviceId, accelerated ? "TRUE" : "FALSE", videoMemoryMB);
-  }
-
-  // From Mesa's GL/internal/dri_interface.h, to be used by DRI clients.
-  typedef const char* (*PFNGLXGETSCREENDRIVERPROC)(Display* dpy, int scrNum);
-  PFNGLXGETSCREENDRIVERPROC glXGetScreenDriverProc =
-      cast<PFNGLXGETSCREENDRIVERPROC>(glXGetProcAddress("glXGetScreenDriver"));
-  if (glXGetScreenDriverProc) {
-    const char* driDriver = glXGetScreenDriverProc(dpy, DefaultScreen(dpy));
-    if (driDriver) {
-      record_value("DRI_DRIVER\n%s\n", driDriver);
-    }
-  }
-
-  // Get monitor and DDX driver information
-  get_xrandr_info(dpy);
-
-  ///// Clean up. Indeed, the parent process might fail to kill us (e.g. if it
-  ///// doesn't need to check GL info) so we might be staying alive for longer
-  ///// than expected, so it's important to consume as little memory as
-  ///// possible. Also we want to check that we're able to do that too without
-  ///// generating X errors.
-  glXMakeCurrent(dpy, None,
-                 nullptr);  // must release the GL context before destroying it
-  glXDestroyContext(dpy, context);
-  XDestroyWindow(dpy, window);
-  XFreeColormap(dpy, swa.colormap);
-  XFree(vInfo);
-
-  record_value("TEST_TYPE\nGLX\n");
-  log("GLX_TEST: glxtest finished\n");
-}
-
-bool x11_egltest() {
+void x11_egltest() {
   log("GLX_TEST: x11_egltest start\n");
 
   Display* dpy = XOpenDisplay(nullptr);
   if (!dpy) {
-    log("GLX_TEST: XOpenDisplay failed.\n");
-    return false;
+    record_error("Unable to open a connection to the X server");
+    return;
   }
 #  ifdef MOZ_ASAN
   auto release = mozilla::MakeScopeExit([&] {
@@ -992,29 +802,15 @@ bool x11_egltest() {
   XSetErrorHandler(x_error_handler);
 
   if (!get_egl_status(dpy, /* aLoadModifiers */ true)) {
-    return false;
-  }
-
-  // Bug 1667621: 30bit "Deep Color" is broken on EGL on Mesa (as of 2021/10).
-  // Disable all non-standard depths for the initial EGL roleout.
-  int screenCount = ScreenCount(dpy);
-  for (int idx = 0; idx < screenCount; idx++) {
-    int depth = DefaultDepth(dpy, idx);
-    if (depth != 24) {
-      log("GLX_TEST: DefaultDepth() is %d, expected to be 24. See Bug "
-          "1667621.\n",
-          depth);
-      return false;
-    }
+    record_error("EGL test failed");
+    return;
   }
 
   // Get monitor and DDX driver information
   get_xrandr_info(dpy);
 
-  record_value("TEST_TYPE\nEGL\n");
-
   log("GLX_TEST: x11_egltest finished\n");
-  return true;
+  return;
 }
 #endif
 
@@ -1052,7 +848,6 @@ void wayland_egltest() {
   sWlDisplayRoundtrip(dpy);
 
   sWlDisplayDisconnect(dpy);
-  record_value("TEST_TYPE\nEGL\n");
   log("GLX_TEST: wayland_egltest finished\n");
 }
 #endif
@@ -1071,9 +866,7 @@ int childgltest(bool aWayland) {
 #ifdef MOZ_X11
   if (!aWayland) {
     // TODO: --display command line argument is not properly handled
-    if (!x11_egltest()) {
-      glx_probe();
-    }
+    x11_egltest();
   }
 #endif
   // Finally write buffered data to the pipe.

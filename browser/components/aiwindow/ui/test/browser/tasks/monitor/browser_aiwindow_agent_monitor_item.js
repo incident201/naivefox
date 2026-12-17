@@ -41,7 +41,7 @@ describe("agent-monitor-item", () => {
         await chip.updateComplete;
         Assert.equal(
           chip.shadowRoot.querySelector("span").dataset.l10nId,
-          "ai-tasks-alert-status-watching",
+          "smartwindow-tasks-status-active",
           "The chip states the status in words"
         );
 
@@ -98,6 +98,27 @@ describe("agent-monitor-item", () => {
             shadow.querySelector(".watch-expand"),
             "Expanded body appears when expanded is true"
           );
+        });
+      });
+
+      it("should show the default name for a monitor saved without one", async () => {
+        await setProps(browser, {
+          agent: { ...AGENT, monitorName: "" },
+          mode: "display",
+          expanded: false,
+        });
+
+        await SpecialPowers.spawn(browser, [], async () => {
+          const el = content.document.getElementById("test-agent-monitor-item");
+          const name = el.shadowRoot.querySelector(".monitor-card-name");
+          Assert.equal(
+            name.getAttribute("data-l10n-id"),
+            "smartwindow-tasks-chat-default-name",
+            "A task saved without a name shows the fallback name"
+          );
+          await content.document.l10n.translateElements([name]);
+          Assert.ok(name.textContent.trim(), "The fallback name is translated");
+          Assert.ok(!name.title, "The fallback name has no tooltip");
         });
       });
 
@@ -212,7 +233,7 @@ describe("agent-monitor-item", () => {
             };
 
             const pauseButton = shadow.querySelector(
-              'moz-button[data-l10n-id="ai-tasks-alert-pause-button"]'
+              'moz-button[data-l10n-id="smartwindow-tasks-pause-button"]'
             );
             Assert.ok(pauseButton, "Active monitor shows a Pause button");
             await clickWhenLaidOut(pauseButton);
@@ -227,7 +248,7 @@ describe("agent-monitor-item", () => {
             await el.updateComplete;
 
             const resumeButton = shadow.querySelector(
-              'moz-button[data-l10n-id="ai-tasks-alert-resume-button"]'
+              'moz-button[data-l10n-id="smartwindow-tasks-resume-button"]'
             );
             Assert.ok(resumeButton, "Paused monitor shows a Resume button");
             await clickWhenLaidOut(resumeButton);
@@ -261,7 +282,7 @@ describe("agent-monitor-item", () => {
 
           Assert.equal(
             button().getAttribute("data-l10n-id"),
-            "ai-tasks-alert-resume-button",
+            "smartwindow-tasks-resume-button",
             "A paused monitor offers Resume"
           );
           Assert.ok(
@@ -286,7 +307,7 @@ describe("agent-monitor-item", () => {
           await el.updateComplete;
           Assert.equal(
             button().getAttribute("data-l10n-id"),
-            "ai-tasks-alert-pause-button",
+            "smartwindow-tasks-pause-button",
             "An active monitor offers Pause"
           );
           Assert.ok(!button().disabled, "Pause stays available at the limit");
@@ -311,7 +332,7 @@ describe("agent-monitor-item", () => {
           );
 
           const checkNowButton = shadow.querySelector(
-            'moz-button[data-l10n-id="ai-tasks-alert-check-now-button"]'
+            'moz-button[data-l10n-id="smartwindow-tasks-check-now-button"]'
           );
 
           await ContentTaskUtils.waitForCondition(() => {
@@ -345,14 +366,16 @@ describe("agent-monitor-item", () => {
           const shadow = el.shadowRoot;
 
           const checkRow = shadow
-            .querySelector('[data-l10n-id^="ai-tasks-alert-schedule-"]')
+            .querySelector(
+              '[data-l10n-id^="smartwindow-tasks-details-schedule-"]'
+            )
             ?.closest(".monitor-row");
           Assert.ok(checkRow, "Expanded display shows a Check row");
           Assert.equal(
             checkRow
               .querySelector("[data-l10n-id]")
               .getAttribute("data-l10n-id"),
-            "ai-tasks-alert-schedule-weekly-monday",
+            "smartwindow-tasks-details-schedule-weekly-monday",
             "Check row uses the correct localization ID for weekly Monday schedule"
           );
         });
@@ -496,7 +519,7 @@ describe("agent-monitor-item", () => {
 
           // Save dispatches submit
           const saveButton = shadow.querySelector(
-            'moz-button[data-l10n-id="ai-tasks-alert-save-button"]'
+            'moz-button[data-l10n-id="smartwindow-tasks-form-save-button"]'
           );
           saveButton.click();
           await el.updateComplete;
@@ -515,7 +538,7 @@ describe("agent-monitor-item", () => {
           );
 
           const deleteButton = shadow.querySelector(
-            'moz-button[data-l10n-id="ai-tasks-alert-delete-button"]'
+            'moz-button[data-l10n-id="smartwindow-tasks-delete-button"]'
           );
           deleteButton.click();
           await el.updateComplete;
@@ -619,9 +642,9 @@ describe("agent-monitor-item", () => {
           Assert.deepEqual(
             Array.from(badges, badge => badge.getAttribute("data-l10n-id")),
             [
-              "ai-tasks-alert-condition-could-not-check",
-              "ai-tasks-alert-condition-met",
-              "ai-tasks-alert-condition-not-met",
+              "smartwindow-tasks-history-could-not-check",
+              "smartwindow-tasks-history-match",
+              "smartwindow-tasks-history-no-match",
             ],
             "A failed run reads Couldn't check, alongside the two success states"
           );
@@ -629,7 +652,7 @@ describe("agent-monitor-item", () => {
           const rows = shadow.querySelectorAll(".history-item");
           Assert.equal(
             rows[0].lastElementChild.getAttribute("data-l10n-id"),
-            "ai-tasks-alert-history-error-rate-limit",
+            "smartwindow-tasks-history-error-rate-limit",
             "The note explains the failure the error code names"
           );
           Assert.ok(
@@ -642,12 +665,20 @@ describe("agent-monitor-item", () => {
             "A successful run still shows the model's explanation"
           );
 
+          const chip = shadow.querySelector(
+            ".monitor-card-head-right .last-result"
+          );
           Assert.equal(
-            shadow
-              .querySelector(".monitor-card-head-right .last-result")
-              .getAttribute("data-l10n-id"),
-            "ai-tasks-alert-last-result-could-not-check",
+            chip.getAttribute("data-l10n-id"),
+            "smartwindow-tasks-last-result-could-not-check",
             "The header chip reports the most recent run's failure too"
+          );
+          await content.document.l10n.translateElements([chip]);
+          Assert.ok(chip.title, "The header chip has a tooltip");
+          Assert.equal(
+            chip.title,
+            chip.textContent,
+            "The tooltip shows the full result when the chip is truncated"
           );
         });
       });
@@ -677,13 +708,55 @@ describe("agent-monitor-item", () => {
 
           Assert.equal(
             row.querySelector(".condition-badge").getAttribute("data-l10n-id"),
-            "ai-tasks-alert-condition-could-not-check",
+            "smartwindow-tasks-history-could-not-check",
             "An entry with no error code still reads Couldn't check"
           );
           Assert.equal(
             row.lastElementChild.getAttribute("data-l10n-id"),
-            "ai-tasks-alert-history-error-unknown",
+            "smartwindow-tasks-history-error-unknown",
             "It falls back to the generic explanation"
+          );
+        });
+      });
+
+      it("should skip an entry whose timestamp doesn't parse", async () => {
+        await setProps(browser, {
+          agent: {
+            ...AGENT,
+            history: [
+              {
+                id: "h-bad-date",
+                checkedAt: "not a date",
+                status: "success",
+                conditionMet: true,
+              },
+              {
+                id: "h-good",
+                checkedAt: "2026-06-23T13:00:00.000Z",
+                status: "success",
+                conditionMet: false,
+              },
+            ],
+          },
+          mode: "display",
+          expanded: true,
+        });
+
+        await SpecialPowers.spawn(browser, [], async () => {
+          const el = content.document.getElementById("test-agent-monitor-item");
+          const rows = el.shadowRoot.querySelectorAll(".history-item");
+
+          Assert.equal(
+            rows.length,
+            1,
+            "Only the entry with a valid date shows"
+          );
+          Assert.equal(
+            rows[0]
+              .querySelector(".condition-badge")
+              .getAttribute("data-l10n-id"),
+            "smartwindow-tasks-history-no-match",
+            "The rest of the card still renders"
           );
         });
       });
@@ -701,7 +774,7 @@ describe("agent-monitor-item", () => {
           browser,
           "budget",
           "budget_exceeded",
-          "ai-tasks-alert-history-error-budget"
+          "smartwindow-tasks-history-error-budget"
         );
       });
 
@@ -710,7 +783,7 @@ describe("agent-monitor-item", () => {
           browser,
           "throttle",
           "rate_limit",
-          "ai-tasks-alert-history-error-rate-limit"
+          "smartwindow-tasks-history-error-rate-limit"
         );
       });
 
@@ -719,7 +792,7 @@ describe("agent-monitor-item", () => {
           browser,
           "throttle",
           "fastly_rate_limit",
-          "ai-tasks-alert-history-error-connection-blocked"
+          "smartwindow-tasks-history-error-connection-blocked"
         );
       });
 
@@ -728,7 +801,7 @@ describe("agent-monitor-item", () => {
           browser,
           "throttle",
           "global_budget_exceeded",
-          "ai-tasks-alert-history-error-service-budget"
+          "smartwindow-tasks-history-error-service-budget"
         );
       });
 
@@ -818,7 +891,7 @@ describe("agent-monitor-item", () => {
         );
         // Start monitoring
         const createButton = shadow.querySelector(
-          'moz-button[data-l10n-id="ai-tasks-alert-create-button"]'
+          'moz-button[data-l10n-id="smartwindow-tasks-form-create-button"]'
         );
         createButton.click();
         await el.updateComplete;
@@ -972,7 +1045,7 @@ describe("agent-monitor-item", () => {
         );
 
         const startButton = shadow.querySelector(
-          'moz-button[data-l10n-id="ai-tasks-alert-create-button"]'
+          'moz-button[data-l10n-id="smartwindow-tasks-form-create-button"]'
         );
 
         startButton.click();
@@ -989,9 +1062,9 @@ describe("agent-monitor-item", () => {
         Assert.deepEqual(
           errorIds,
           [
-            "ai-tasks-alert-error-condition-required",
-            "ai-tasks-alert-error-name-required",
-            "ai-tasks-alert-error-no-pages",
+            "smartwindow-tasks-form-error-condition-required",
+            "smartwindow-tasks-form-error-name-required",
+            "smartwindow-tasks-form-error-no-pages",
           ],
           "Empty submit surfaces name, condition and pages errors"
         );
@@ -1246,7 +1319,7 @@ describe("agent-monitor-item", () => {
             shadow
               .querySelector(".error-message")
               ?.getAttribute("data-l10n-id"),
-            "ai-tasks-alert-error-invalid-url",
+            "smartwindow-tasks-form-error-invalid-url",
             "A value that is not a URL shows the invalid-URL error"
           );
           Assert.equal(
@@ -1296,7 +1369,7 @@ describe("agent-monitor-item", () => {
             shadow
               .querySelector(".error-message")
               ?.getAttribute("data-l10n-id"),
-            "ai-tasks-alert-error-duplicate-url",
+            "smartwindow-tasks-form-error-duplicate-url",
             "The same host in a different case is rejected as a duplicate"
           );
           Assert.deepEqual(
@@ -1341,7 +1414,7 @@ describe("agent-monitor-item", () => {
           const urlInput = shadow.querySelector("moz-input-url.page-url-input");
           const addButton = shadow.querySelector("moz-button.add-page-btn");
           const startButton = shadow.querySelector(
-            'moz-button[data-l10n-id="ai-tasks-alert-create-button"]'
+            'moz-button[data-l10n-id="smartwindow-tasks-form-create-button"]'
           );
 
           // A valid page is added, then invalid text is typed but never committed
@@ -1364,7 +1437,7 @@ describe("agent-monitor-item", () => {
             shadow
               .querySelector(".error-message")
               ?.getAttribute("data-l10n-id"),
-            "ai-tasks-alert-error-invalid-url",
+            "smartwindow-tasks-form-error-invalid-url",
             "Submit surfaces the uncommitted url's error"
           );
           Assert.ok(
@@ -1442,7 +1515,7 @@ describe("agent-monitor-item", () => {
         await el.updateComplete;
         Assert.equal(
           shadow.querySelector(".error-message")?.getAttribute("data-l10n-id"),
-          "ai-tasks-alert-error-max-urls",
+          "smartwindow-tasks-form-error-max-urls",
           "Adding past the cap shows the max-pages error"
         );
         Assert.equal(
@@ -1482,7 +1555,7 @@ describe("agent-monitor-item", () => {
         );
         shadow
           .querySelector(
-            'moz-button[data-l10n-id="ai-tasks-alert-create-button"]'
+            'moz-button[data-l10n-id="smartwindow-tasks-form-create-button"]'
           )
           .click();
         await el.updateComplete;
@@ -1820,6 +1893,158 @@ describe("agent-monitor-item", () => {
           shadow.querySelector("moz-textarea.monitor-condition-input").value,
           "the price drops below $100",
           "A fresh agent object does not wipe the in-progress form"
+        );
+      });
+    });
+  });
+
+  describe("with the schedule", () => {
+    const WEEKLY_AGENT = {
+      ...AGENT,
+      schedule: { frequency: "weekly", time: "21:30", weekday: 0 },
+    };
+
+    let originalAvailable = null;
+    let originalRequested = null;
+
+    beforeEach(async () => {
+      await SpecialPowers.pushPrefEnv({
+        set: [["intl.regional_prefs.use_os_locales", false]],
+      });
+      originalAvailable = Services.locale.availableLocales;
+      originalRequested = Services.locale.requestedLocales;
+    });
+
+    afterEach(async () => {
+      Services.locale.availableLocales = originalAvailable;
+      Services.locale.requestedLocales = originalRequested;
+      await SpecialPowers.popPrefEnv();
+    });
+
+    function setAppLocale(locale) {
+      Services.locale.availableLocales = [locale, "en-US"];
+      Services.locale.requestedLocales = [locale];
+    }
+
+    /**
+     * Shows the weekly agent in edit mode with a history entry checked at
+     * 21:30 local time, and returns what the schedule fields and the history
+     * row show.
+     *
+     * @returns {Promise<{timeLabels: string[], weekdayValues: string[], when: string}>}
+     */
+    async function readSchedule() {
+      const checkedAt = new Date(2026, 10, 5, 21, 30).toISOString();
+      await setProps(browser, {
+        agent: { ...WEEKLY_AGENT, history: [{ checkedAt, status: "success" }] },
+        mode: "display",
+        expanded: true,
+        editing: false,
+      });
+      const when = await SpecialPowers.spawn(
+        browser,
+        [],
+        () =>
+          content.document
+            .getElementById("test-agent-monitor-item")
+            .shadowRoot.querySelector(".history-item .when").textContent
+      );
+
+      await setProps(browser, { editing: true });
+      const fields = await SpecialPowers.spawn(browser, [], () => {
+        const shadow = content.document.getElementById(
+          "test-agent-monitor-item"
+        ).shadowRoot;
+        const options = selector =>
+          Array.from(shadow.querySelectorAll(selector));
+        return {
+          timeLabels: options('moz-option[value*=":"]').map(o => o.label),
+          weekdayValues: options(
+            'moz-option[data-l10n-id^="smartwindow-tasks-form-weekday-"]'
+          ).map(o => o.getAttribute("value")),
+        };
+      });
+      return { ...fields, when };
+    }
+
+    it("should use a 24-hour clock and start the week on Monday in French", async () => {
+      setAppLocale("fr");
+      const { timeLabels, weekdayValues, when } = await readSchedule();
+
+      Assert.equal(timeLabels.length, 48, "Every half hour is offered");
+      Assert.equal(timeLabels[18], "09:00", "9 AM reads 09:00");
+      Assert.equal(timeLabels[43], "21:30", "9:30 PM reads 21:30");
+      Assert.ok(
+        timeLabels.every(label => !/AM|PM/.test(label)),
+        "No time option uses a 12-hour clock"
+      );
+      Assert.deepEqual(
+        weekdayValues,
+        ["1", "2", "3", "4", "5", "6", "0"],
+        "The weekday picker starts on Monday and keeps the stored values"
+      );
+      Assert.ok(
+        when.includes("21:30") && !when.includes(" - "),
+        `The history timestamp is one 24-hour string: ${when}`
+      );
+    });
+
+    it("should use a 12-hour clock and start the week on Sunday in English", async () => {
+      setAppLocale("en-US");
+      const { timeLabels, weekdayValues, when } = await readSchedule();
+
+      Assert.ok(/^9:00\sAM$/.test(timeLabels[18]), "9 AM reads 9:00 AM");
+      Assert.ok(/^9:30\sPM$/.test(timeLabels[43]), "9:30 PM reads 9:30 PM");
+      Assert.deepEqual(
+        weekdayValues,
+        ["0", "1", "2", "3", "4", "5", "6"],
+        "The weekday picker starts on Sunday"
+      );
+      Assert.ok(
+        /9:30\sPM/.test(when),
+        `The history timestamp uses a 12-hour clock: ${when}`
+      );
+    });
+
+    it("should keep a Sunday stored as a number", async () => {
+      await setProps(browser, {
+        agent: WEEKLY_AGENT,
+        mode: "display",
+        expanded: true,
+        editing: true,
+      });
+
+      await SpecialPowers.spawn(browser, [], async () => {
+        const el = content.document.getElementById("test-agent-monitor-item");
+        const shadow = el.shadowRoot;
+
+        const weekdaySelect = shadow
+          .querySelector(
+            'moz-option[data-l10n-id^="smartwindow-tasks-form-weekday-"]'
+          )
+          .closest("moz-select");
+        Assert.equal(
+          String(weekdaySelect.value),
+          "0",
+          "A Sunday task shows Sunday"
+        );
+
+        let submitDetail = null;
+        el.addEventListener(
+          "agent-monitor-item:submit",
+          e => (submitDetail = e.detail)
+        );
+        shadow
+          .querySelector(
+            'moz-button[data-l10n-id="smartwindow-tasks-form-save-button"]'
+          )
+          .click();
+        await el.updateComplete;
+
+        Assert.deepEqual(
+          submitDetail.schedule,
+          { frequency: "weekly", time: "21:30", weekday: 0 },
+          "Saving keeps Sunday"
         );
       });
     });

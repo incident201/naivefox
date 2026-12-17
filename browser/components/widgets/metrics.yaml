@@ -84,7 +84,9 @@ widget_generation:
         description: >
           Code of the error that ended the request. Possible values are
           blocked, auth, service, budget, rate_limit, capacity, network,
-          generation, policy, unsupported, unclear, and install. Omitted when
+          offline, prompt_too_long, no_files, tool_error, turn_limit,
+          invalid_manifest, missing_page, policy, unsupported,
+          unclear, and install. Omitted when
           the error has no code.
       http_status:
         type: quantity
@@ -142,3 +144,23 @@ custom_widgets:
         type: string
         description: >
           The menu item picked. One of share_feedback or about.
+
+  change_size:
+    type: event
+    description: |
+      Recorded when someone picks a size from the "Change Size" submenu of a
+      widget's menu in the Custom Widgets sidebar, including the size already
+      chosen.
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2103761
+    data_reviews:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2103761
+    data_sensitivity:
+      - interaction
+    notification_emails: *emails
+    expires: never
+    extra_keys:
+      size:
+        type: string
+        description: >
+          The size picked. One of medium or large.

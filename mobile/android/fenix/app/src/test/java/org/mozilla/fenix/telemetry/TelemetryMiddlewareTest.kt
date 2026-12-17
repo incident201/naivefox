@@ -17,6 +17,7 @@ import io.mockk.runs
 import kotlin.test.assertNotNull
 import kotlinx.coroutines.test.runTest
 import mozilla.components.browser.state.action.AppLifecycleAction
+import mozilla.components.browser.state.action.BrowserAction
 import mozilla.components.browser.state.action.ContentAction
 import mozilla.components.browser.state.action.EngineAction
 import mozilla.components.browser.state.action.ExtensionsProcessAction
@@ -27,6 +28,7 @@ import mozilla.components.browser.state.engine.EngineMiddleware
 import mozilla.components.browser.state.state.BrowserState
 import mozilla.components.browser.state.state.PictureInPictureSession
 import mozilla.components.browser.state.state.PictureInPictureWindowState
+import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.browser.state.state.createTab
 import mozilla.components.browser.state.state.recover.RecoverableTab
 import mozilla.components.browser.state.state.recover.TabState
@@ -36,6 +38,7 @@ import mozilla.components.concept.engine.media.PictureInPictureVideoDetails
 import mozilla.components.concept.engine.translate.TranslationError
 import mozilla.components.concept.engine.translate.TranslationOperation
 import mozilla.components.feature.tabs.TabsUseCases
+import mozilla.components.lib.state.Middleware
 import mozilla.components.support.base.android.Clock
 import mozilla.components.support.test.robolectric.testContext
 import org.junit.After
@@ -52,12 +55,14 @@ import org.mozilla.fenix.GleanMetrics.EngineTab as EngineMetrics
 import org.mozilla.fenix.GleanMetrics.Events
 import org.mozilla.fenix.GleanMetrics.Metrics
 import org.mozilla.fenix.GleanMetrics.Pip
+import org.mozilla.fenix.GleanMetrics.TabsTray
 import org.mozilla.fenix.GleanMetrics.Translations
 import org.mozilla.fenix.components.AppStore
 import org.mozilla.fenix.components.appstate.AppAction
 import org.mozilla.fenix.components.fake.FakeMetricController
 import org.mozilla.fenix.components.metrics.Event
 import org.mozilla.fenix.ext.components
+import org.mozilla.fenix.ext.maxActiveTime
 import org.mozilla.fenix.helpers.FenixGleanTestRule
 import org.mozilla.fenix.utils.Settings
 import org.robolectric.RobolectricTestRunner
@@ -109,6 +114,11 @@ class TelemetryMiddlewareTest {
     @After
     fun tearDown() {
         Clock.reset()
+    }
+
+    private fun createInactiveTab(url: String, private: Boolean = false): TabSessionState {
+        val inactiveSince = System.currentTimeMillis() - maxActiveTime - 1000L
+        return createTab(url, private = private, lastAccess = inactiveSince, createdAt = inactiveSince)
     }
 
     @Test
@@ -217,6 +227,64 @@ class TelemetryMiddlewareTest {
     }
 
     @Test
+    fun `GIVEN a mix of normal and private inactive tabs WHEN all normal tabs are removed THEN the inactive tabs removed event counts only normal inactive tabs`() =
+        runTest {
+            val privateInactiveTab = createInactiveTab("https://example.com", private = true)
+            store.dispatch(
+                TabListAction.AddMultipleTabsAction(
+                    listOf(
+                        createTab("https://mozilla.org"),
+                        createInactiveTab("https://firefox.com"),
+                        createInactiveTab("https://getpocket.com"),
+                        privateInactiveTab,
+                    )
+                )
+            )
+            assertNull(TabsTray.inactiveTabsRemoved.testGetValue())
+
+            store.dispatch(TabListAction.RemoveAllNormalTabsAction)
+
+            assertEquals(listOf(privateInactiveTab.id), store.state.tabs.map { it.id })
+            val event = TabsTray.inactiveTabsRemoved.testGetValue()!!.single()
+            assertEquals("remove_all_normal", event.extra!!["action_type"])
+            assertEquals("2", event.extra!!["count"])
+        }
+
+    @Test
+    fun `GIVEN only active tabs WHEN all normal tabs are removed THEN no inactive tabs removed event is recorded`() =
+        runTest {
+            store.dispatch(
+                TabListAction.AddMultipleTabsAction(
+                    listOf(
+                        createTab("https://mozilla.org"),
+                        createInactiveTab("https://example.com", private = true),
+                    )
+                )
+            )
+
+            store.dispatch(TabListAction.RemoveAllNormalTabsAction)
+
+            assertNull(TabsTray.inactiveTabsRemoved.testGetValue())
+        }
+
+    @Test
+    fun `GIVEN inactive tabs WHEN a later middleware swallows the remove all normal tabs action THEN no inactive tabs removed event is recorded`() =
+        runTest {
+            val swallowingMiddleware: Middleware<BrowserState, BrowserAction> = { _, _, _ -> }
+            val inactiveTab = createInactiveTab("https://firefox.com")
+            val storeWithSwallowingMiddleware =
+                BrowserStore(
+                    initialState = BrowserState(tabs = listOf(inactiveTab)),
+                    middleware = listOf(telemetryMiddleware, swallowingMiddleware),
+                )
+
+            storeWithSwallowingMiddleware.dispatch(TabListAction.RemoveAllNormalTabsAction)
+
+            assertEquals(listOf(inactiveTab.id), storeWithSwallowingMiddleware.state.tabs.map { it.id })
+            assertNull(TabsTray.inactiveTabsRemoved.testGetValue())
+        }
+
+    @Test
     fun `WHEN tabs are restored THEN the open tab count is updated`() = runTest {
         assertEquals(0, settings.openTabsCount)
         assertNull(Metrics.hasOpenTabs.testGetValue())
@@ -299,6 +367,7 @@ class TelemetryMiddlewareTest {
             assertEquals("false", it["foreground_tab"])
             assertEquals("true", it["had_form_data"])
             assertEquals("true", it["app_foreground"])
+            assertEquals("false", it["in_pip"])
         }
 
         appStore.dispatch(AppAction.AppLifecycleAction.PauseAction)
@@ -312,6 +381,80 @@ class TelemetryMiddlewareTest {
             assertEquals("false", it["app_foreground"])
         }
     }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.R])
+    fun `GIVEN a tab in session picture-in-picture mode WHEN it gets killed THEN in_pip is true`() = runTest {
+        val tab = createTab(id = "tab", url = "https://mozilla.org")
+        val store =
+            BrowserStore(
+                middleware = listOf(telemetryMiddleware),
+                initialState = BrowserState(tabs = listOf(tab)),
+            )
+
+        store.dispatch(ContentAction.PictureInPictureChangedAction(tab.id, true))
+        store.dispatch(EngineAction.KillEngineSessionAction(tab.id))
+
+        assertEquals(1, EngineMetrics.tabKilled.testGetValue()?.size)
+        EngineMetrics.tabKilled.testGetValue()?.get(0)?.extra?.also {
+            assertEquals("true", it["in_pip"])
+        }
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.R])
+    fun `GIVEN a tab with a picture-in-picture window WHEN it gets killed THEN in_pip is true`() = runTest {
+        val tab = createTab(id = "tab", url = "https://mozilla.org")
+        val store =
+            BrowserStore(
+                middleware = listOf(telemetryMiddleware),
+                initialState =
+                    BrowserState(
+                        tabs = listOf(tab),
+                        pictureInPictureWindow = pictureInPictureWindowFor(tab.id),
+                    ),
+            )
+
+        store.dispatch(EngineAction.KillEngineSessionAction(tab.id))
+
+        assertEquals(1, EngineMetrics.tabKilled.testGetValue()?.size)
+        EngineMetrics.tabKilled.testGetValue()?.get(0)?.extra?.also {
+            assertEquals("true", it["in_pip"])
+        }
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.R])
+    fun `GIVEN another tab has a picture-in-picture window WHEN a tab gets killed THEN in_pip is false`() = runTest {
+        val tab = createTab(id = "tab", url = "https://mozilla.org")
+        val pipTab = createTab(id = "pip_tab", url = "https://example.com")
+        val store =
+            BrowserStore(
+                middleware = listOf(telemetryMiddleware),
+                initialState =
+                    BrowserState(
+                        tabs = listOf(tab, pipTab),
+                        pictureInPictureWindow = pictureInPictureWindowFor(pipTab.id),
+                    ),
+            )
+
+        store.dispatch(EngineAction.KillEngineSessionAction(tab.id))
+
+        assertEquals(1, EngineMetrics.tabKilled.testGetValue()?.size)
+        EngineMetrics.tabKilled.testGetValue()?.get(0)?.extra?.also {
+            assertEquals("false", it["in_pip"])
+        }
+    }
+
+    private fun pictureInPictureWindowFor(tabId: String) =
+        PictureInPictureWindowState(
+            session =
+                PictureInPictureSession(
+                    tabId = tabId,
+                    engineSession = mockk(),
+                    videoDetails = PictureInPictureVideoDetails(videoWidth = 1920, videoHeight = 1080),
+                )
+        )
 
     @Test
     fun `GIVEN the request to check for form data WHEN it fails THEN telemetry is sent`() = runTest {

@@ -2965,6 +2965,17 @@
 #endif
   mirror: always
 
+# ProcessingInstruction attribute accessors
+# (https://dom.spec.whatwg.org/#interface-processinginstruction).
+- name: dom.processing-instruction-attributes.enabled
+  type: RelaxedAtomicBool
+#ifdef FUZZING
+  value: true
+#else
+  value: false
+#endif
+  mirror: always
+
 
 # Whether the commandfor "toggle" and "open" details commands are enabled
 - name: dom.element.commandfor.on_details.enabled
@@ -6366,6 +6377,12 @@
   value: @IS_NIGHTLY_BUILD@
   mirror: always
 
+# Whether ML-DSA in WebCrypto is enabled.
+- name: dom.webcrypto.mldsa.enabled
+  type: RelaxedAtomicBool
+  value: false
+  mirror: always
+
 # Is support for the WebGPU API enabled?
 #
 # When this condition changes, be sure to update the `run-if` / `skip-if`
@@ -6759,6 +6776,12 @@
   value: true
   mirror: always
 
+# Whether to enable about:blank async-load workaround for Cyclos' richTextField.
+- name: dom.about-blank-cyclos-gwt-hack.enabled
+  type: bool
+  value: true
+  mirror: always
+
 # Per-domain blocklist for the GWT hack.
 - name: dom.about-blank-gwt-hack.disabled-domains
   type: String
@@ -6938,6 +6961,13 @@
 
 # Legacy behavior on filterResponse calls on intercepted sw script requests.
 - name: extensions.filterResponseServiceWorkerScript.disabled
+  type: bool
+  value: false
+  mirror: always
+
+# Whether webRequest and proxy event details include urlClassification, and
+# webRequest.UrlClassificationFlags is defined.
+- name: extensions.webRequest.urlClassification.enabled
   type: bool
   value: false
   mirror: always
@@ -7857,6 +7887,15 @@
   value: 2
   mirror: always
 
+# On Wayland, render to a wide colour space (gamma 2.2), convert all content to
+# it whatever gfx.color_management.mode says, and tag each window surface with
+# it. 0 = Off, 1 = Display P3. Read once at startup. Video is not converted
+# yet, so it shows oversaturated.
+- name: gfx.color_management.wayland_output
+  type: int32_t
+  value: 0
+  mirror: once
+
 # The zero default here should match QCMS_INTENT_DEFAULT from qcms.h
 - name: gfx.color_management.rendering_intent
   type: RelaxedAtomicInt32
@@ -8398,18 +8437,6 @@
   mirror: always
 
 #ifdef MOZ_X11
-# Whether to force using GLX over EGL.
-- name: gfx.x11-egl.force-disabled
-  type: bool
-  value: false
-  mirror: once
-
-# Whether to force using EGL over GLX.
-- name: gfx.x11-egl.force-enabled
-  type: bool
-  value: false
-  mirror: once
-
 - name: gfx.x11.glx_sgi_video_sync
   type: bool
   value: false
@@ -8598,6 +8625,12 @@
 - name: gfx.webrender.svg-filter-effects.fegaussianblur
   type: RelaxedAtomicBool
   value: true
+  mirror: always
+
+# edgeMode is not currently supported by WebRender.
+- name: gfx.webrender.svg-filter-effects.fegaussianblur-edgemode
+  type: RelaxedAtomicBool
+  value: false
   mirror: always
 
 - name: gfx.webrender.svg-filter-effects.feimage
@@ -8973,12 +9006,6 @@
 #endif
   mirror: once
 
-# Whether or not to fallback from WebRender to Software WebRender.
-- name: gfx.webrender.fallback.software
-  type: bool
-  value: true
-  mirror: once
-
 #ifdef XP_WIN
   # Use IDCompositionFilterEffect to color manage dcomp surfaces.
 -   name: gfx.webrender.dcomp.color-manage-with-filters
@@ -9043,12 +9070,6 @@
   value: @IS_NIGHTLY_BUILD@
   mirror: once
 #endif
-
-# Whether or not fallback to Software WebRender requires the GPU process.
-- name: gfx.webrender.fallback.software.requires-gpu-process
-  type: bool
-  value: false
-  mirror: once
 
 - name: gfx.webrender.program-binary-disk
   type: bool
@@ -11507,6 +11528,14 @@
   mirror: always
   rust: true
 
+# Are the flow-start and flow-end alignment keywords enabled?
+# https://github.com/w3c/csswg-drafts/issues/14052
+- name: layout.css.flow-alignment.enabled
+  type: RelaxedAtomicBool
+  value: false
+  mirror: always
+  rust: true
+
 # Whether to use tight bounds for floating ::first-letter (legacy Gecko behavior)
 # or loose bounds based on overall font metrics (WebKit/Blink-like behavior)?
 # Values mean:
@@ -12624,15 +12653,6 @@
   value: false
   mirror: always
 
-# Enable the spec-compliant behavior to consider the first and last inline
-# fragments when computing the inline containing block's rectangle for
-# absolutely positioned frames per
-# https://drafts.csswg.org/css-position-3/#absolute-cb
-- name: layout.abspos.fragment-aware-inline-cb.enabled
-  type: bool
-  value: true
-  mirror: always
-
 #---------------------------------------------------------------------------
 # Prefs starting with "logging."
 #---------------------------------------------------------------------------
@@ -13204,7 +13224,7 @@
 #if defined(MOZ_WIDGET_GTK)
   value: true
 #elif defined(XP_WIN)
-  value: @IS_NIGHTLY_BUILD@
+  value: @IS_NIGHTLY_OR_DEV_EDITION@
 #elif defined(ANDROID)
   value: true
 #else
@@ -13734,7 +13754,7 @@
 # 4 : enabled blocked by default via Remote Settings
 -   name: media.eme.mfcdm.origin-filter.enabled
     type: RelaxedAtomicUint32
-#ifdef NIGHTLY_BUILD
+#if defined(NIGHTLY_BUILD) || defined(MOZ_DEV_EDITION)
     value: 3
 #else
     value: 4
@@ -15634,17 +15654,6 @@
   value: 2
   mirror: always
 
-# Set the default Referrer Policy applied to third-party trackers when the
-# default cookie policy is set to reject third-party trackers, to be used
-# unless overriden by the site.
-# 0=no-referrer, 1=same-origin, 2=strict-origin-when-cross-origin,
-# 3=no-referrer-when-downgrade.
-# Trim referrers from trackers to origins by default.
-- name: network.http.referer.defaultPolicy.trackers
-  type: uint32_t
-  value: 2
-  mirror: always
-
 # Set the Private Browsing Default Referrer Policy, to be used
 # unless overriden by the site.
 # 0=no-referrer, 1=same-origin, 2=strict-origin-when-cross-origin,
@@ -15682,18 +15691,6 @@
 - name: network.http.referer.disallowCrossSiteRelaxingDefault.pbmode.top_navigation
   type: bool
   value: true
-  mirror: always
-
-# Set the Private Browsing Default Referrer Policy applied to third-party
-# trackers when the default cookie policy is set to reject third-party
-# trackers, to be used unless overriden by the site.
-# 0=no-referrer, 1=same-origin, 2=strict-origin-when-cross-origin,
-# 3=no-referrer-when-downgrade.
-# No need to change this pref for trimming referrers from trackers since in
-# private windows we already trim all referrers to origin only.
-- name: network.http.referer.defaultPolicy.trackers.pbmode
-  type: uint32_t
-  value: 2
   mirror: always
 
 # Whether certain http header values should be censored out in logs.
@@ -16172,6 +16169,12 @@
 - name: network.modulepreload
   type: RelaxedAtomicBool
   value: true
+  mirror: always
+
+# Enables loading ai: URLs, which serve AI-generated content.
+- name: network.ai-scheme.enabled
+  type: RelaxedAtomicBool
+  value: false
   mirror: always
 
 # Enable 103 Early Hint status code (RFC 8297)
@@ -18075,7 +18078,8 @@
 
 # Use Happy Eyeballs to establish the inner connection through a CONNECT
 # tunnel, instead of creating the tunnel synchronously and letting the real
-# transaction drive the CONNECT.
+# transaction drive the CONNECT. Has no effect unless
+# network.http.happy_eyeballs_proxy_enabled is also true.
 - name: network.http.happy_eyeballs_tunnel_enabled
   type: RelaxedAtomicBool
   value: @IS_NIGHTLY_BUILD@
@@ -19255,18 +19259,6 @@
   value: true
   mirror: always
 
-# Enable the heuristic to allow storage access for recent visited pages
-- name: privacy.restrict3rdpartystorage.heuristic.recently_visited
-  type: bool
-  value: false
-  mirror: always
-
-# Valid time gap since last visit
-- name: privacy.restrict3rdpartystorage.heuristic.recently_visited_time
-  type: uint32_t
-  value: 600    # 10 minutes
-  mirror: always
-
 # Whether to exclude third-party trackers from the storage access heuristics.
 - name: privacy.restrict3rdpartystorage.heuristic.exclude_third_party_trackers
   type: bool
@@ -19623,6 +19615,21 @@
   value: 0
 #endif
   mirror: always
+
+#if defined(XP_MACOSX)
+# Whether the process is launched with TCC responsibility disclaimed when
+# the parent process is not responsible for itself, e.g. when launched from a
+# terminal.
+- name: security.sandbox.gpu.disclaim-inherited-tcc
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+
+- name: security.sandbox.gmp.disclaim-inherited-tcc
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+#endif
 
 # Enrollment preferences for the win32k experiment, set and managed by Normandy
 - name: security.sandbox.content.win32k-experiment.enrollmentStatus
@@ -20154,7 +20161,7 @@
 # HTTP/3 client hellos.
 - name: security.tls.client_hello.send_p384_keyshare
   type: RelaxedAtomicBool
-  value: @IS_NIGHTLY_BUILD@
+  value: true
   mirror: always
   rust: true
 
@@ -20509,6 +20516,13 @@
 - name: svg.use-element.block-inline-event-handlers
   type: bool
   value: @IS_NIGHTLY_BUILD@
+  mirror: always
+
+# Whether external resource documents (e.g. the documents referenced by
+# <svg:use href="other.svg#id">) may only load data: URL subresources.
+- name: svg.external-resource-document.only-allow-data-urls
+  type: bool
+  value: true
   mirror: always
 
 #---------------------------------------------------------------------------
@@ -21736,6 +21750,20 @@
   type: bool
   value: true
   mirror: always
+
+# Whether releasing a force click which shows the dictionary popup doesn't
+# cause a click, like in Safari.
+- name: widget.macos.force-click-lookup-prevents-click
+  type: bool
+  value: true
+  mirror: always
+
+# For tests: skip showing the dictionary popup, and notify
+# "test-dictionary-popup-skipped" observers with the looked up text instead.
+- name: widget.macos.test.skip-dictionary-popup
+  type: bool
+  value: false
+  mirror: always
 #endif
 
 # Whether native GTK global menubar support is enabled.
@@ -22323,7 +22351,7 @@
 # Whether to enable swipe-to-nav on touchscreen.
 - name: widget.swipe.touchscreen.enabled
   type: bool
-  value: @IS_NIGHTLY_BUILD@
+  value: true
   mirror: always
 
 # Whether to provide haptic feedback when crossing the swipe navigation threshold.

@@ -161,7 +161,6 @@ There are two different species of Talos tests:
 
 In addition we have some variations on existing tests:
 
-- [Heavy]: Run tests with the heavy user profile instead of a blank one
 - [WebExtension]: Run tests with a WebExtension to see the perf impacts extension have
 - [Real-world WebExtensions]: Run tests with a set of 5 popular real-world WebExtensions installed and enabled.
 
@@ -211,7 +210,7 @@ prepending a `%` in front of the line:
 ```
 
 Example:
-{searchfox}`v8.manifest <testing/talos/talos/tests/v8_7/v8.manifest>`
+{searchfox}`kraken.manifest <testing/talos/talos/tests/kraken/kraken.manifest>`
 
 The file you created should be referenced in your test config inside of
 {searchfox}`test.py <testing/talos/talos/test.py>`.
@@ -223,23 +222,6 @@ tpmanifest = "${talos}/page_load_test/svgx/svgx.manifest"
 tpcycles = 1  # run a single cycle
 tppagecycles = 25  # load each page 25 times before moving onto the next page
 ```
-
-### Heavy
-
-All our testing is done with empty blank profiles, this is not ideal for
-finding issues for end users. We recently undertook a task to create a
-daily update to a profile so it is modern and relevant. It browses a
-variety of web pages, and have history and cache to give us a more
-realistic scenario.
-
-The toolchain is documented on
-[github](https://github.com/tarekziade/heavy-profile) and was added
-to Talos in [bug
-1407398](https://bugzilla.mozilla.org/show_bug.cgi?id=1407398).
-
-Currently we have issues with this on windows (takes too long to unpack
-the files from the profile), so we have turned this off there. Our goal
-is to run this on basic pageload and startup tests.
 
 ### WebExtension
 
@@ -316,7 +298,6 @@ Tests which are imported benchmarks are:
 - [kraken](#kraken)
 - motionmark ([animometer](#motionmark_animometer),
   [htmlsuite](#motionmark_htmlsuite), [webgl](#motionmark_webgl))
-- [stylebench](#stylebench)
 
 ### Row major vs. column major
 
@@ -372,6 +353,7 @@ For the sample commands found below, note that the capitalization used is import
   * {searchfox}`geometric mean <testing/talos/talos/output.py>` self reported from the benchmark
 * **Lower is better**
 * unit: geometric mean / benchmark score
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * lower_is_better: True
 * tpmanifest: ${talos}/tests/ares6/ares6.manifest
 * tppagecycles: 1
@@ -453,6 +435,7 @@ For the sample commands found below, note that the capitalization used is import
       | This is the [JetStream](http://browserbench.org/JetStream/in-depth.html)
         javascript benchmark taken verbatim and slightly modified to fit into
         our pageloader extension and Talos harness.
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * tpmanifest: ${talos}/tests/jetstream/jetstream.manifest
 * tppagecycles: 1
 * **Test Task**:
@@ -541,6 +524,7 @@ For the sample commands found below, note that the capitalization used is import
 
 * a11y: True
 * alert_threshold: 5.0
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * preferences: {'dom.send_after_paint_to_content': False}
 * timeout: 600
 * tpchrome: False
@@ -914,6 +898,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * gecko_profile_interval: 1
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * lower_is_better: True
 * preferences: {'full-screen-api.allow-trusted-requests-only': False, 'layers.acceleration.force-enabled': False, 'layers.acceleration.disabled': True, 'gfx.webrender.software': True, 'layout.frame_rate': 0, 'docshell.event_starvation_delay_hint': 1, 'full-screen-api.warning.timeout': 500, 'media.ruin-av-sync.enabled': True}
 * timeout: 10000
@@ -1084,6 +1069,7 @@ For the sample commands found below, note that the capitalization used is import
         the first found. Lower results are better.
 * gecko_profile_extra_threads: CanvasRenderer,MediaSupervisor
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * timeout: 600
@@ -1249,6 +1235,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * extensions: ['${talos}/pageloader', '${talos}/tests/cpstartup/extension']
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * preferences: {'browser.link.open_newwindow': 3, 'browser.link.open_newwindow.restriction': 2}
 * timeout: 600
 * tploadnocache: True
@@ -1409,6 +1396,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * extensions: ['${talos}/pageloader']
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * preferences: {'dom.ipc.processPrelaunch.fission.number': 30}
 * timeout: 100
 * tploadnocache: True
@@ -1792,6 +1780,7 @@ For the sample commands found below, note that the capitalization used is import
         framerate, and the result is how quickly the test was able to mutate and
         re-paint 600 items, one during each frame.
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * preferences: {'layout.frame_rate': 0, 'docshell.event_starvation_delay_hint': 1, 'dom.send_after_paint_to_content': False}
@@ -2002,6 +1991,7 @@ For the sample commands found below, note that the capitalization used is import
   5;yui.html;569.72;602.22;627.02;647.49;692.84;9978.30;10117.54;10121.70;10129.75;10137.24;9278.68;9291.44;9349.00;9370.53;9375.86;475.79;481.92;606.51;607.42;618.73;617.68;618.89;623.30;626.58;631.85;501.81;649.76;653.22;655.69;656.71;510.62;645.56;657.42;657.88;658.39;475.53;476.77;476.80;476.92;476.96;9895.16;9976.15;9988.25;9989.85;9996.40;9483.15;9545.75;9676.37;9808.51;10360.22;8331.29;8397.87;8538.06;8714.69;8803.78;2748.93;2800.93;2802.59;2857.33;2864.46;33757.16;33804.83;33859.32;33931.00;33991.32;7818.65;7846.92;7892.09;8170.55;8217.75;13691.38;13692.86;13693.25;13698.73;13706.66;5378.70;5517.83;5615.86;5616.16;5624.00;2985.63;3002.97;3003.07;3037.73;3038.87;2459.10;2502.52;2504.91;2507.07;2507.26;396.62;405.78;411.43;412.03;412.56;543.45;550.75;568.50;578.59;592.25;6762.21;6901.72;6984.27;7064.22;7122.29;454.78;519.40;539.29;543.96;566.16;3235.39;3266.13;3453.26;3498.79;3518.54;39079.22;39722.80;41350.59;41422.38;41540.17;34435.14;34606.31;34623.31;34661.00;34672.48;29449.12;29530.11;30507.24;31938.52;31961.52;7449.33;7524.62;7629.73;7712.96;7796.42;22917.43;23319.00;23441.41;23582.88;23583.53;29780.40;30272.55;31761.00;31765.84;31839.36;6112.45;6218.35;6476.68;6603.54;6793.66;10385.79;10471.69;10518.53;10552.74;10644.95;9563.52;9571.33;9617.09;9946.35;9976.80;9406.11;9518.48;9806.46;10102.44;10173.19;9482.43;9550.28;9878.21;9902.90;9951.45;8343.17;8511.00;8606.00;8750.21;8869.29;8234.96;8462.70;8473.49;8499.58;8808.91
   ```
 
+* gecko_profile_features: ipcmessages,js,processcpu
 * gecko_profile_interval: 2
 * tpmanifest: ${talos}/tests/dromaeo/css.manifest
 * unit: score
@@ -2148,6 +2138,7 @@ For the sample commands found below, note that the capitalization used is import
        tree.
 
      Please see [dromaeo_css](#dromaeo_css) for examples of data.
+* gecko_profile_features: ipcmessages,js,processcpu
 * gecko_profile_interval: 2
 * tpmanifest: ${talos}/tests/dromaeo/dom.manifest
 * unit: score
@@ -2273,6 +2264,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * gecko_profile_interval: 10
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * preferences: {'layout.frame_rate': 0, 'docshell.event_starvation_delay_hint': 1, 'dom.send_after_paint_to_content': False}
@@ -2447,6 +2439,7 @@ For the sample commands found below, note that the capitalization used is import
         the first found. Lower results are better.
 * gecko_profile_extra_threads: CanvasRenderer,MediaSupervisor
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * timeout: 600
@@ -2632,6 +2625,7 @@ For the sample commands found below, note that the capitalization used is import
   13;stanford-crypto-sha256-iterative;86;85;83;84;86;85;85;86;83;83
   ```
 
+* gecko_profile_features: ipcmessages,js,processcpu
 * gecko_profile_interval: 1
 * preferences: {'dom.send_after_paint_to_content': False}
 * tpchrome: False
@@ -2764,6 +2758,7 @@ For the sample commands found below, note that the capitalization used is import
         repeat this 5 times and report the median value
   * suite: we take a geometric mean of all the subtests (9 for
         animometer, 11 for html suite)
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * tpmanifest: ${talos}/tests/motionmark/animometer.manifest
 * **Test Task**:
 
@@ -2832,6 +2827,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * contact: :jrmuizel and graphics(gfx) team
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * tpmanifest: ${talos}/tests/motionmark/htmlsuite.manifest
 * **Test Task**:
 
@@ -2907,6 +2903,7 @@ For the sample commands found below, note that the capitalization used is import
   * subtest: FPS from the subtest, each subtest is run once for 15
         seconds, report the average FPS over that time.
   * suite: identical to subtest
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * timeout: 600
 * tpmanifest: ${talos}/tests/motionmark/webgl.manifest
 * unit: fps
@@ -3072,6 +3069,7 @@ For the sample commands found below, note that the capitalization used is import
         results are better.
 * gecko_profile_extra_threads: CanvasRenderer,MediaSupervisor
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * timeout: 600
@@ -3291,6 +3289,7 @@ For the sample commands found below, note that the capitalization used is import
         results are better.
 * gecko_profile_extra_threads: CanvasRenderer,MediaSupervisor
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * timeout: 600
@@ -3464,6 +3463,7 @@ For the sample commands found below, note that the capitalization used is import
         results are better.
 * gecko_profile_extra_threads: CanvasRenderer,MediaSupervisor
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * timeout: 600
@@ -3637,6 +3637,7 @@ For the sample commands found below, note that the capitalization used is import
         results are better.
 * gecko_profile_extra_threads: CanvasRenderer,MediaSupervisor
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * timeout: 600
@@ -3810,6 +3811,7 @@ For the sample commands found below, note that the capitalization used is import
         results are better.
 * gecko_profile_extra_threads: CanvasRenderer,MediaSupervisor
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * timeout: 600
@@ -3983,6 +3985,7 @@ For the sample commands found below, note that the capitalization used is import
         results are better.
 * gecko_profile_extra_threads: DOM Worker,CanvasRenderer,MediaSupervisor
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * timeout: 600
@@ -4202,6 +4205,7 @@ For the sample commands found below, note that the capitalization used is import
         results are better.
 * gecko_profile_extra_threads: DOM Worker,CanvasRenderer,MediaSupervisor
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * timeout: 600
@@ -4375,6 +4379,7 @@ For the sample commands found below, note that the capitalization used is import
         results are better.
 * gecko_profile_extra_threads: DOM Worker,CanvasRenderer,MediaSupervisor
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * timeout: 600
@@ -4548,6 +4553,7 @@ For the sample commands found below, note that the capitalization used is import
         results are better.
 * gecko_profile_extra_threads: DOM Worker,CanvasRenderer,MediaSupervisor
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * timeout: 600
@@ -4721,6 +4727,7 @@ For the sample commands found below, note that the capitalization used is import
         results are better.
 * gecko_profile_extra_threads: DOM Worker,CanvasRenderer,MediaSupervisor
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * timeout: 600
@@ -5585,6 +5592,7 @@ For the sample commands found below, note that the capitalization used is import
       (or regressions) to general painting performance or gradient rendering
       will affect this benchmark.
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * lower_is_better: False
 * mac_counters: None
@@ -5757,6 +5765,7 @@ For the sample commands found below, note that the capitalization used is import
       Improvements (or regressions) to general painting performance or SVG are
       likely to affect this benchmark.
 * gecko_profile_interval: 2
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * preferences: {'layout.frame_rate': 0, 'docshell.event_starvation_delay_hint': 1, 'dom.send_after_paint_to_content': False}
@@ -5943,6 +5952,7 @@ For the sample commands found below, note that the capitalization used is import
 
 * cycles: 10
 * extensions: ['${talos}/startup_test/sessionrestore/addon']
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * gecko_profile_startup: True
 * pine: False
 * preferences: {'browser.startup.page': 3}
@@ -6092,6 +6102,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * See [sessionrestore](#sessionrestore).
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * profile_path: ${talos}/startup_test/sessionrestore/profile-manywindows
 * **Test Task**:
 
@@ -6234,6 +6245,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * See [sessionrestore](#sessionrestore).
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * preferences: {'browser.startup.page': 1, 'talos.sessionrestore.norestore': True}
 * timeout: 300
 * **Test Task**:
@@ -6390,6 +6402,7 @@ For the sample commands found below, note that the capitalization used is import
 
 * cycles: 20
 * extensions: ['${talos}/startup_test/startup_about_home_paint/addon']
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * pine: False
 * preferences: {'browser.startup.homepage.abouthome_cache.enabled': False}
 * timeout: 600
@@ -6541,6 +6554,7 @@ For the sample commands found below, note that the capitalization used is import
       | Tests loading about:home on startup with the about:home startup cache enabled.
 * cycles: 20
 * extensions: ['${talos}/startup_test/startup_about_home_paint/addon']
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * pine: False
 * preferences: {'browser.startup.homepage.abouthome_cache.enabled': True}
 * tpmanifest: ${talos}/startup_test/startup_about_home_paint/startup_about_home_paint.manifest
@@ -6699,6 +6713,7 @@ For the sample commands found below, note that the capitalization used is import
 
 * cycles: 20
 * extensions: ['${talos}/startup_test/startup_about_home_paint/addon', '${talos}/getinfooffline']
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * pine: False
 * preferences: {'browser.startup.homepage.abouthome_cache.enabled': False}
 * tpmanifest: ${talos}/startup_test/startup_about_home_paint/startup_about_home_paint.manifest
@@ -6808,25 +6823,6 @@ For the sample commands found below, note that the capitalization used is import
 
 ::::
 
-(stylebench)=
-
-::::{dropdown} stylebench
-:class-container: anchor-id-stylebench
-
-* **Command to Run Locally**
-
-  ```
-  ./mach talos-test -a stylebench
-  ```
-
-* contact: :emilio and Layout team
-* source: {searchfox}`stylebench.manifest <testing/talos/talos/tests/stylebench/stylebench.manifest>`
-* type: [Page load]
-* measuring: speed of dynamic style recalculation
-* reporting: runs/minute score
-* tpmanifest: ${talos}/tests/stylebench/stylebench.manifest
-::::
-
 (tabpaint)=
 
 ::::{dropdown} tabpaint
@@ -6865,6 +6861,7 @@ For the sample commands found below, note that the capitalization used is import
   * subtest: [ignore first] data point, then take the [median] of the remaining 19 data points
   * suite: geometric_mean(subtests)
 * extensions: ['${talos}/tests/tabpaint', '${talos}/pageloader']
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * preferences: {'browser.link.open_newwindow': 3, 'browser.link.open_newwindow.restriction': 2, 'browser.newtab.preload': False}
 * timeout: 600
 * tploadnocache: True
@@ -7288,6 +7285,7 @@ For the sample commands found below, note that the capitalization used is import
 
 * extensions: ['${talos}/pageloader', '${talos}/tests/tart/addon']
 * gecko_profile_interval: 10
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * linux_counters: None
 * mac_counters: None
 * pine: False
@@ -7462,6 +7460,7 @@ For the sample commands found below, note that the capitalization used is import
       | The tp5 is an updated web page test set to 100 pages from April 8th, 2011. Effort was made for the pages to no longer be splash screens/login pages/home pages but to be pages that better reflect the actual content of the site in question.
 * cleanup: ${talos}/xtalos/parse_xperf.py -c ${talos}/bcontroller.json
 * cycles: 1
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * linux_counters: []
 * mac_counters: []
 * mainthread: True
@@ -7629,6 +7628,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * cycles: 1
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * gecko_profile_interval: 2
 * linux_counters: ['XRes']
 * mac_counters: []
@@ -7863,6 +7863,7 @@ For the sample commands found below, note that the capitalization used is import
   * Slowdown in the building of display list
   * Slowdown in rasterization of content
   * Slowdown in composite times
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * gecko_profile_interval: 2
 * preferences: {'layout.frame_rate': 0, 'docshell.event_starvation_delay_hint': 1, 'dom.send_after_paint_to_content': True, 'apz.paint_skipping.enabled': False, 'layout.css.scroll-snap.spring-constant': "'10'", 'layout.css.scroll-behavior.same-physics-as-user-input': False, 'toolkit.framesRecording.bufferSize': 10000}
 * tpcycles: 1
@@ -8012,6 +8013,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * contact: :mixedpuppy and webextension team
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * preferences: {'xpinstall.signatures.required': False}
 * webextensions: ${talos}/webextensions/dummy/dummy.xpi
 * **Test Task**:
@@ -8355,6 +8357,7 @@ For the sample commands found below, note that the capitalization used is import
         browser window (e.g. browser.xul) and it's frame gets created. Fix
         this by ensuring it's display:none by default.
 * cycles: 20
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * gecko_profile_startup: True
 * mainthread: False
 * timeout: 150
@@ -8492,22 +8495,6 @@ For the sample commands found below, note that the capitalization used is import
 
 ::::
 
-(ts_paint_heavy)=
-
-::::{dropdown} ts_paint_heavy
-:class-container: anchor-id-ts_paint_heavy
-
-* **Command to Run Locally**
-
-  ```
-  ./mach talos-test -a ts_paint_heavy
-  ```
-
-* [ts_paint](#ts_paint) test run against a heavy user profile.
-* contact: :mconley, Firefox Desktop Front-end team,
-* profile: simple
-::::
-
 (ts_paint_webext)=
 
 ::::{dropdown} ts_paint_webext
@@ -8520,6 +8507,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * contact: :mconley, Firefox Desktop Front-end team,
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * preferences: {'xpinstall.signatures.required': False}
 * webextensions: ${talos}/webextensions/dummy/dummy.xpi
 * **Test Task**:
@@ -8693,6 +8681,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * gecko_profile_interval: 1
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * pine: False
 * preferences: {'layout.frame_rate': 0, 'docshell.event_starvation_delay_hint': 1, 'dom.send_after_paint_to_content': True, 'apz.paint_skipping.enabled': False, 'layout.css.scroll-snap.spring-constant': "'10'", 'layout.css.scroll-behavior.same-physics-as-user-input': False, 'toolkit.framesRecording.bufferSize': 10000}
 * timeout: 600
@@ -8856,6 +8845,7 @@ For the sample commands found below, note that the capitalization used is import
         ASAP mode, but with APZ paint skipping enabled
         (``apz.paint_skipping.enabled = true``). Comparing it with tscrollx shows
         the effect of paint skipping on scroll throughput.
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * preferences: {'layout.frame_rate': 0, 'docshell.event_starvation_delay_hint': 1, 'dom.send_after_paint_to_content': True, 'apz.paint_skipping.enabled': True, 'layout.css.scroll-snap.spring-constant': "'10'", 'layout.css.scroll-behavior.same-physics-as-user-input': False, 'toolkit.framesRecording.bufferSize': 10000}
 * **Test Task**:
 
@@ -9015,6 +9005,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * gecko_profile_interval: 1
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * timeout: 600
 * tpchrome: False
 * tpcycles: 1
@@ -9151,30 +9142,6 @@ For the sample commands found below, note that the capitalization used is import
 
 ::::
 
-(tsvgm)=
-
-::::{dropdown} tsvgm
-:class-container: anchor-id-tsvgm
-
-* **Command to Run Locally**
-
-  ```
-  ./mach talos-test -a tsvgm
-  ```
-
-* An svg-only number that measures SVG rendering performance for dynamic content only.
-* contact: :jwatt, :dholbert
-* add test details
-* gecko_profile_interval: 10
-* preferences: {'layout.frame_rate': 0, 'docshell.event_starvation_delay_hint': 1, 'dom.send_after_paint_to_content': False}
-* tpchrome: False
-* tpcycles: 1
-* tpmanifest: ${talos}/tests/svgx/svgm.manifest
-* tpmozafterpaint: False
-* tppagecycles: 7
-* unit: ms
-::::
-
 (tsvgr_opacity)=
 
 ::::{dropdown} tsvgr_opacity
@@ -9214,6 +9181,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * gecko_profile_interval: 1
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * timeout: 600
 * tpchrome: False
 * tpcycles: 1
@@ -9398,6 +9366,7 @@ For the sample commands found below, note that the capitalization used is import
 * they just mean that we need to re-baseline our
         expectations from the test.
 * gecko_profile_interval: 10
+* gecko_profile_threads: GeckoMain,Compositor,Renderer,SwComposite,RenderBackend
 * preferences: {'layout.frame_rate': 0, 'docshell.event_starvation_delay_hint': 1, 'dom.send_after_paint_to_content': False, 'places.history.enabled': False}
 * timeout: 600
 * tpchrome: False
@@ -9566,6 +9535,7 @@ For the sample commands found below, note that the capitalization used is import
   ```
 
 * extensions: ['${talos}/pageloader', '${talos}/tests/twinopen']
+* gecko_profile_features: ipcmessages,js,processcpu,stackwalk,screenshots,memory
 * gecko_profile_interval: 1
 * preferences: {'browser.startup.homepage': 'about:blank'}
 * timeout: 300
@@ -9700,32 +9670,6 @@ For the sample commands found below, note that the capitalization used is import
 :::
 
 
-::::
-
-(v8_7)=
-
-::::{dropdown} v8_7
-:class-container: anchor-id-v8_7
-
-* **Command to Run Locally**
-
-  ```
-  ./mach talos-test -a v8_7
-  ```
-
-* description:
-      | This is the V8 (version 7) javascript benchmark taken verbatim and slightly modified
-        to fit into our pageloader extension and Talos harness. The previous version of this
-        test is V8 version 5 which was run on selective branches and operating systems.
-* contact: No longer being maintained by any team/individual
-* gecko_profile_interval: 1
-* lower_is_better: False
-* preferences: {'dom.send_after_paint_to_content': False}
-* resolution: 20
-* tpcycles: 1
-* tpmanifest: ${talos}/tests/v8_7/v8.manifest
-* tpmozafterpaint: False
-* unit: score
 ::::
 
 

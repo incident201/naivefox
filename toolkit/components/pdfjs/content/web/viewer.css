@@ -684,7 +684,7 @@
     touch-action: none;
   }
 
-  :is(span, br) {
+  span {
     color: transparent;
     position: absolute;
     white-space: pre;
@@ -696,7 +696,7 @@
     mix-blend-mode: difference;
   }
 
-  &.debugFonts :is(span, br) {
+  &.debugFonts span {
     color: cyan;
   }
 
@@ -5924,6 +5924,29 @@ button.hasPopupMenu {
         contain: strict;
       }
 
+      > .selectionRectangle {
+        --selection-rectangle-color: var(--indicator-color);
+
+        position: absolute;
+        top: 0;
+        left: 0;
+        z-index: 1;
+        outline: 1px solid var(--selection-rectangle-color);
+        outline-offset: -1px;
+        background-color: color-mix(
+          in srgb,
+          var(--selection-rectangle-color) 20%,
+          transparent
+        );
+        pointer-events: none;
+
+        @media screen and (forced-colors: active) {
+          --selection-rectangle-color: SelectedItem;
+
+          forced-color-adjust: none;
+        }
+      }
+
       &.pasteMode {
         gap: var(--gap-between-input-and-thumbnail);
 
@@ -7107,14 +7130,7 @@ button.hasPopupMenu {
     --sidebar-toolbar-bg-color: var(--toolbar-background-color);
     --toolbar-bg-color: var(--toolbox-background-color);
     --toolbar-bg-image:
-      image(var(--toolbar-background-color)),
-      linear-gradient(
-        96deg,
-        color-mix(var(--toolbox-background-gradient-leading) 50%, transparent)
-          39.84%,
-        color-mix(var(--toolbox-background-gradient-trailing) 50%, transparent)
-          101.72%
-      );
+      image(var(--toolbar-background-color)), var(--toolbox-background-gradient);
     --toolbar-border-color: var(--border-color-deemphasized);
     --toggled-btn-color: var(--toolbarbutton-icon-fill);
     --toggled-btn-text-color: var(--text-color);
@@ -8539,6 +8555,11 @@ dialog :link {
   background-attachment: fixed;
   box-shadow: var(--toolbar-box-shadow);
   border-bottom: var(--toolbar-border-bottom);
+  @media -moz-pref("pdfjs.enableNova") and -moz-pref("browser.nova.enabled") {
+    &:-moz-window-inactive {
+      background-color: var(--toolbox-background-color-inactive);
+    }
+  }
 
   #toolbarViewer {
     width: 100%;

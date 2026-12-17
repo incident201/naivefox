@@ -372,14 +372,7 @@ void nsInlineFrame::Reflow(nsPresContext* aPresContext,
   }
 
   ReflowFrames(aPresContext, aReflowInput, irs, aReflowOutput, aStatus);
-
-  if (!StaticPrefs::layout_abspos_fragment_aware_inline_cb_enabled()) {
-    // This is the legacy, spec-incompatible behavior to reflow abspos children
-    // using only the first inline fragment's rect.
-    ReflowAbsoluteFrames(aPresContext, aReflowOutput, aReflowInput, aStatus);
-  } else {
-    MarkBlockAncestorHavingAbsoluteDescendants(aReflowInput);
-  }
+  MarkBlockAncestorHavingAbsoluteDescendants(aReflowInput);
 
   // Note: the line layout code will properly compute our
   // overflow-rect state for us.
@@ -803,6 +796,10 @@ nsIFrame* nsInlineFrame::PullOneFrame(nsPresContext* aPresContext,
     }
 
     if (frame) {
+      // Make sure to reparent now if we are doing it lazily.
+      if (frame->GetParent() != nextInFlow) {
+        frame->SetParent(nextInFlow);
+      }
       // If our block has no next continuation, then any floats belonging to
       // the pulled frame must belong to our block already. This check ensures
       // we do no extra work in the common non-vertical-breaking case.
@@ -1105,8 +1102,8 @@ void nsFirstLineFrame::Reflow(nsPresContext* aPresContext,
   ReflowFrames(aPresContext, aReflowInput, irs, aReflowOutput, aStatus);
   aReflowInput.mLineLayout->SetInFirstLine(false);
 
-  // If we could be an abspos containing block, then this is where we would call
-  // ReflowAbsoluteFrames. But we can't be, per bug 2036239 comment 1.
+  // Per https://drafts.csswg.org/css-pseudo-4/#first-line-styling, a first-line
+  // frame cannot be an abspos containing block.
   MOZ_ASSERT(!IsAbsoluteContainer(),
              "None of the properties that apply to ::first-line could make it "
              "an abspos containing block!");

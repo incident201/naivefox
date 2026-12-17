@@ -19,8 +19,10 @@ ChromeUtils.defineESModuleGetters(lazy, {
   MockEngineManager: "resource://testing-common/AIWindowTestUtils.sys.mjs",
   newChatConversation: "resource://testing-common/AIWindowTestUtils.sys.mjs",
   Sqlite: "resource://gre/modules/Sqlite.sys.mjs",
-  GENERATE_AITAB: "moz-src:///browser/components/aiwindow/models/Tools.sys.mjs",
-  GET_OPEN_TABS: "moz-src:///browser/components/aiwindow/models/Tools.sys.mjs",
+  GeneratePageTool:
+    "moz-src:///browser/components/aiwindow/models/tools/GeneratePageTool.sys.mjs",
+  GetOpenTabsTool:
+    "moz-src:///browser/components/aiwindow/models/tools/GetOpenTabsTool.sys.mjs",
   GetPageContent: "moz-src:///browser/components/aiwindow/models/Tools.sys.mjs",
   UrlTokenizer:
     "moz-src:///browser/components/aiwindow/ui/modules/UrlTokenizer.sys.mjs",
@@ -129,7 +131,7 @@ async function withAITab(task) {
     chat = conversation
   ) {
     const call = callTool(mockEngine, chat, {
-      toolName: lazy.GENERATE_AITAB,
+      toolName: lazy.GeneratePageTool.name,
       toolParams,
     });
     const { request, respond } = await mockEngine.captureRequest({
@@ -167,7 +169,7 @@ async function withAITab(task) {
    */
   async function refuse(toolParams, chat = conversation) {
     const { body } = await callTool(mockEngine, chat, {
-      toolName: lazy.GENERATE_AITAB,
+      toolName: lazy.GeneratePageTool.name,
       toolParams,
     });
     return body;
@@ -356,7 +358,7 @@ add_task(async function test_open_tabs_flow_supplies_the_url() {
       const {
         body: { tabs },
       } = await callTool(mockEngine, conversation, {
-        toolName: lazy.GET_OPEN_TABS,
+        toolName: lazy.GetOpenTabsTool.name,
         toolParams: {},
       });
       const urls = tabs.map(entry => entry.url);
@@ -1406,6 +1408,68 @@ add_task(async function test_modification_stops_at_the_history_ceiling() {
         "generate a new page instead. Do not try to modify it again.",
       "The revision fails, and says so rather than reporting a page it did " +
         "not revise."
+    );
+
+    const page = await lazy.AITabStore.getBySlug(created.page.slug);
+    Assert.equal(page.version, 1, "The stored page is left as it was.");
+
+    await lazy.ConversationStore.deleteConversationById(page.toolConvId);
+  });
+});
+
+/**
+ * Bug 2088277: the request that asks the model to correct a reply adds that
+ * reply to the history. When this puts the request over the ceiling, it is not
+ * sent, and the revision fails with the history limit and not with the format
+ * error of the reply.
+ */
+add_task(async function test_correction_request_stops_at_the_history_ceiling() {
+  await withAITab(async ({ mockEngine, conversation, run }) => {
+    const { toolResult: created } = await run([SOURCE_URL]);
+    Services.fog.testResetFOG();
+
+    const call = callTool(mockEngine, conversation, {
+      toolName: lazy.GeneratePageTool.name,
+      toolParams: {
+        modify_slug: created.page.slug,
+        modify_instructions: MODIFY_INSTRUCTIONS,
+      },
+    });
+    const { request, respond } = await mockEngine.captureRequest({
+      purpose: lazy.MODEL_FEATURES.AITAB,
+    });
+    const requestLength = JSON.stringify(request.args).length;
+    Assert.less(
+      requestLength,
+      MAX_HISTORY_CHARS,
+      "The modification itself is under the ceiling, so it is sent."
+    );
+
+    // The reply fails validation (an unknown component type), and is large
+    // enough that the history with it is over the ceiling.
+    const invalid = generatedSurface();
+    invalid.components.at(-1).component = "Banner";
+    invalid.components.at(-1).lead = "x".repeat(
+      MAX_HISTORY_CHARS - requestLength
+    );
+    respond(JSON.stringify(invalid));
+
+    // The task's cleanup fails on a pending request, which shows that the
+    // model is not asked a second time.
+    const { body } = await call;
+    Assert.equal(
+      body,
+      "The page could not be updated: No more modifications are supported. " +
+        "Tell the user this page has reached its edit limit, and offer to " +
+        "generate a new page instead. Do not try to modify it again.",
+      "The history limit is the error, not the format of the reply."
+    );
+    const [complete] = Glean.smartWindow.aitabEditComplete.testGetValue();
+    Assert.equal(complete.extra.error, "history_limit", "The error code.");
+    Assert.equal(
+      complete.extra.retry_reason,
+      undefined,
+      "The event records no correction request."
     );
 
     const page = await lazy.AITabStore.getBySlug(created.page.slug);

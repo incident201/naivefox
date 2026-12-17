@@ -4383,7 +4383,12 @@ void PresShell::UnsuppressAndInvalidate() {
     rootFrame->InvalidateFrame();
   }
 
-  if (mPresContext->IsRootContentDocumentCrossProcess()) {
+  // If Document::Reveal has already run, NotifyDidPaintForSubtree sends
+  // ReadyToReplaceRetainedPaint once the first frame of the inbound view
+  // transition has been composited. Sending it now would replace the previous
+  // page too early.
+  if (mPresContext->IsRootContentDocumentCrossProcess() &&
+      !mPresContext->IsReadyToReplaceRetainedPaintWaitingForComposite()) {
     // Deferred for an inbound view transition, see Document::Reveal.
     // TODO(bug 1971055): Defer also for other navigations.
     if (mDocument->HasPendingInboundCrossDocumentViewTransition()) {
@@ -12198,7 +12203,7 @@ Maybe<MobileViewportManager::ManagerType> UseMobileViewportManager(
     }
   }
   if (ShouldSizeLayoutFromViewportInfo(aDocument)) {
-    return Some(MobileViewportManager::ManagerType::VisualAndMetaViewport);
+    return Some(MobileViewportManager::ManagerType::VisualAndLayoutViewport);
   }
   if (nsLayoutUtils::AllowZoomingForDocument(aDocument)) {
     return Some(MobileViewportManager::ManagerType::VisualViewportOnly);

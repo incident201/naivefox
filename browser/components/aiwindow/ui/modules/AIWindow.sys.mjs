@@ -55,7 +55,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/ChatConversation.sys.mjs",
   ChatStore:
     "moz-src:///browser/components/aiwindow/ui/modules/ChatStore.sys.mjs",
-  createAITab: "moz-src:///browser/components/aiwindow/models/Tools.sys.mjs",
+  createAITab:
+    "moz-src:///browser/components/aiwindow/models/tools/GeneratePageTool.sys.mjs",
   MemoryStore:
     "moz-src:///browser/components/aiwindow/models/memories/MemoryStore.sys.mjs",
   NewTabPagePreloading:
@@ -63,7 +64,6 @@ const lazy = XPCOMUtils.declareLazy({
   NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
-  SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   SearchUIUtils: "moz-src:///browser/components/search/SearchUIUtils.sys.mjs",
   SessionStartup:
     "moz-src:///browser/components/sessionstore/SessionStartup.sys.mjs",
@@ -71,6 +71,8 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/models/memories/MemoriesSchedulers.sys.mjs",
   MonitorAgent:
     "moz-src:///browser/components/aiwindow/models/agents/MonitorAgent.sys.mjs",
+  ResearchAgent:
+    "moz-src:///browser/components/aiwindow/models/agents/ResearchAgent.sys.mjs",
   SmartActionsToolbar:
     "moz-src:///browser/components/aiwindow/ui/modules/SmartActionsToolbar.sys.mjs",
   SmartWindowLocation:
@@ -297,6 +299,7 @@ export const AIWindow = {
       this._onAccountLogout();
     }
     lazy.MonitorAgent.onBlockedStateChanged().catch(console.error);
+    lazy.ResearchAgent.onBlockedStateChanged().catch(console.error);
   },
 
   get isDefaultWindow() {
@@ -563,40 +566,49 @@ export const AIWindow = {
 
   /**
    * Performs a search in the default search engine with
-   * passed query in the current tab.
+   * passed query, in the current tab unless told otherwise.
    *
    * @param {string} query
    * @param {Window} window
    * @param {?nsISearchEngine} [defaultEngine] - The default search engine, when
    *   the caller has already looked it up. Passing it means nothing is awaited
    *   before the navigation starts.
+   * @param {object} [options]
+   * @param {string} [options.sapSource] - Where the search came from, for
+   *   telemetry, as a key of BrowserSearchTelemetry.KNOWN_SEARCH_SOURCES.
+   * @param {string} [options.where] - Where to open the results, as for
+   *   openLinkIn. The sidebar keeps the focus only for the current tab.
+   * @param {?boolean} [options.inBackground] - Whether a new tab opens in the
+   *   background, or null for browser.tabs.loadInBackground.
    */
-  async performSearch(query, window, defaultEngine) {
-    let engine = defaultEngine;
-    if (!engine) {
-      try {
-        engine = await lazy.SearchService.getDefault();
-      } catch (error) {
-        console.error(`Failed to get default search engine:`, error);
-      }
-    }
-
+  async performSearch(
+    query,
+    window,
+    defaultEngine,
+    {
+      sapSource = "smartwindow_assistant",
+      where = "current",
+      inBackground = false,
+    } = {}
+  ) {
     const triggeringPrincipal =
       Services.scriptSecurityManager.getSystemPrincipal();
 
     await lazy.SearchUIUtils.loadSearch({
       window,
       searchText: query,
-      where: "current",
-      usePrivate: false,
+      where,
       triggeringPrincipal,
       policyContainer: null,
-      engine,
+      inBackground,
+      engine: defaultEngine,
       searchUrlType: null,
-      sapSource: "smartwindow_assistant",
-      avoidBrowserFocus: true,
+      sapSource,
+      avoidBrowserFocus: where == "current",
     });
-    await lazy.AIWindowUI.focusSidebar(window);
+    if (where == "current") {
+      await lazy.AIWindowUI.focusSidebar(window);
+    }
   },
 
   /**
@@ -638,16 +650,19 @@ export const AIWindow = {
 
   /**
    * Creates a Smart Page from the given tabs without involving a chat. The
-   * selected tab shows its progress in an infobar, then offers to open it.
-   * Closing that tab or its window stops creation.
+   * selected tab shows its progress in an infobar, then offers to open it or
+   * says it could not be created. Closing that tab or its window stops
+   * creation.
    *
    * @param {Window} win
    * @param {string[]} urls - Non-http(s) URLs are dropped since the model
    *   cannot read them.
-   * @param {"tab_list"|"tab_group"} source - Where the page was requested
-   *   from, for telemetry.
+   * @param {"tab_list"|"tab_group"|"toolbar"} source - Where the page was
+   *   requested from, for telemetry.
+   * @param {string} [focus] - What the page focuses on, like "Plan a weekend
+   *   in Lisbon".
    */
-  async createAITab(win, urls, source) {
+  async createAITab(win, urls, source, focus) {
     const pageUrls = lazy.AITab.selectContextUrls(urls);
     if (!pageUrls.length) {
       return;
@@ -670,7 +685,7 @@ export const AIWindow = {
     let result;
     try {
       result = await lazy.createAITab(
-        { url_list: pageUrls },
+        { url_list: pageUrls, focus },
         conversation,
         generation.signal
       );
@@ -684,7 +699,7 @@ export const AIWindow = {
       return;
     }
     if (!result?.uiData) {
-      notification.close();
+      await notification.showFailed();
       return;
     }
     await notification.showReady(result.uiData.properties);
@@ -1069,7 +1084,7 @@ export const AIWindow = {
 
   // AIFeature interface implementation
   // (see toolkit/components/ml/AIFeature.sys.mjs and
-  // browser/components/preferences/OnDeviceModelManager.mjs)
+  // browser/components/preferences/OnDeviceModelManager.sys.mjs)
   /**
    * Returns the unique identifier
    *

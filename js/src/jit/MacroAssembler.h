@@ -649,6 +649,16 @@ class MacroAssembler : public MacroAssemblerSpecific {
   void pushReturnAddress() DEFINED_ON(mips64, arm, arm64, loong64, riscv64);
   void popReturnAddress() DEFINED_ON(mips64, arm, arm64, loong64, riscv64);
 
+  // Copy the return address at |src| to |dest|.
+  inline void copyReturnAddress(const Address& src, const Address& dest,
+                                Register scratch);
+
+  // Strip any pointer authentication code from the return address in the link
+  // register. No-op when PAC is disabled.
+  // This must be used before pushing a link register that may hold a return
+  // address that is already signed by an earlier push, so it isn't re-signed.
+  inline void stripReturnAddress();
+
   // Useful for dealing with two-valued returns.
   void moveRegPair(Register src0, Register src1, Register dst0, Register dst1,
                    MoveOp::Type type = MoveOp::GENERAL);
@@ -4296,10 +4306,12 @@ class MacroAssembler : public MacroAssemblerSpecific {
   // Performs the appropriate check based on the instance call's FailureMode,
   // and traps if the check fails. The resultRegister should likely be
   // ReturnReg, but this depends on whatever you do with registers immediately
-  // after the call. In the case where a trap is generated, the returned
-  // CodeOffset points at the first byte of the instruction following the trap,
-  // and that is where a stackmap, if needed, should be keyed.  If a trap is not
-  // generated, a CodeOffset satisfying !CodeOffset::bound() is returned.
+  // after the call. FailOnInstanceFlag ignores the resultRegister, and instead
+  // checks the flag of the instance in InstanceReg. In the case where a trap is
+  // generated, the returned CodeOffset points at the first byte of the
+  // instruction following the trap, and that is where a stackmap, if needed,
+  // should be keyed.  If a trap is not generated, a CodeOffset satisfying
+  // !CodeOffset::bound() is returned.
   CodeOffset wasmTrapOnFailedInstanceCall(
       Register resultRegister, wasm::FailureMode failureMode,
       wasm::Trap failureTrap, const wasm::TrapSiteDesc& trapSiteDesc);
@@ -5297,6 +5309,13 @@ class MacroAssembler : public MacroAssemblerSpecific {
                                  bool lowerCase, Label* fail);
 
   /**
+   * Follow |hops| links starting from the object in |obj|, where each link is
+   * the object Value at |offset| in the current object, and leave the last
+   * object in |obj|.
+   */
+  void unboxObjectChain(Register obj, int32_t offset, unsigned hops);
+
+  /**
    * Load the BigInt digits from |bigInt| into |digits|.
    */
   void loadBigIntDigits(Register bigInt, Register digits);
@@ -5385,6 +5404,15 @@ class MacroAssembler : public MacroAssemblerSpecific {
   using ContextFieldAddress = AbsoluteAddress;
 #endif
   ContextFieldAddress contextField(size_t offset);
+
+  // For wasm code, which is not compiled for a particular JSContext. Returns a
+  // register that holds the JSContext. This is ContextReg when the platform has
+  // one, or else |scratch| loaded from |instance|. The caller must not write to
+  // the returned register because it may be the pinned ContextReg.
+  Register wasmJSContext(Register instance, Register scratch);
+
+  // As wasmJSContext, for callers that need the JSContext in |dest|.
+  void loadWasmJSContext(Register instance, Register dest);
 
   void loadGlobalObjectData(Register dest);
 
@@ -5728,9 +5756,21 @@ class MacroAssembler : public MacroAssemblerSpecific {
   void iteratorLoadElement(Register obj, int32_t index, Register output);
   void registerIterator(Register enumeratorsList, Register iter, Register temp);
 
-  void prepareOOBStoreElement(Register object, Register index,
-                              Register elements, Register spectreTemp,
-                              Label* failure, LiveRegisterSet volatileLiveRegs);
+  // Store an element at |index|, which must be greater than or equal to the
+  // initialized length. This grows the elements if necessary and fills any
+  // elements between the initialized length and |index| with holes, then stores
+  // |value| to the element, and finally updates the initialized length and
+  // length. Updating the initialized length after the store ensures that
+  // concurrent marking cannot observe an uninitialized element.
+  void storeOOBElement(Register object, Register index, Register elements,
+                       const ConstantOrRegister& value, Register maybeTemp,
+                       Label* failure, LiveRegisterSet volatileLiveRegs);
+
+  // If the ConcurrentMarkingMutatorDelays zeal mode is enabled when the code
+  // runs, sleep to widen race windows for testing. The registers in |save| and
+  // |temp| are preserved. This emits nothing in builds without GC zeal.
+  void maybeSleepForConcurrentMarkingMutatorDelays(LiveRegisterSet save,
+                                                   Register temp);
 
   void toHashableNonGCThing(ValueOperand value, ValueOperand result,
                             FloatRegister tempFloat);

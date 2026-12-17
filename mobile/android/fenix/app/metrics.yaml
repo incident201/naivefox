@@ -3956,14 +3956,18 @@ metrics:
       - menu
       - fab
       - browser_menu
+      - contextual_menu
+      - group_strip
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2029221
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2047039
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2061543
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2029221
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2047039
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2061543
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_sensitivity:
       - interaction
     notification_emails:
@@ -7381,10 +7385,18 @@ tabs_tray:
     description: |
       Fired when a user saves a newly created tab group. Does NOT fire when
       a user edits and saves an existing tab group.
+    extra_keys:
+      access_point:
+        description: |
+          Where the change was made from. One of: tabs_tray, browser_menu,
+          contextual_menu, group_strip.
+        type: string
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2029221
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2029221
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_sensitivity:
       - interaction
     notification_emails:
@@ -7484,15 +7496,48 @@ tabs_tray:
   tab_added_to_group:
     type: event
     description: |
-      Fired when a tab is added to an existing tab group.
+      Fired when an ungrouped tab, or a new tab, is added to an existing tab group,
+      or to a newly created one. Moving a tab out of one group and into another is
+      recorded by tab_moved_to_group.
     extra_keys:
       tab_count:
         description: The number of tabs added to the group.
         type: quantity
+      access_point:
+        description: |
+          Where the change was made from. One of: tabs_tray, browser_menu,
+          contextual_menu, group_strip.
+        type: string
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2029221
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2029221
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - android-probes@mozilla.com
+    expires: never
+
+  tab_moved_to_group:
+    type: event
+    description: |
+      Fired when a tab that is already in a tab group is moved to another tab group,
+      whether an existing one or a newly created one.
+    extra_keys:
+      tab_count:
+        description: The number of tabs moved to the group.
+        type: quantity
+      access_point:
+        description: |
+          Where the change was made from. One of: tabs_tray, browser_menu,
+          contextual_menu, group_strip.
+        type: string
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
+    data_reviews:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_sensitivity:
       - interaction
     notification_emails:
@@ -7577,10 +7622,18 @@ tabs_tray:
     type: event
     description: |
       Fired when a user assigns a name to a tab group.
+    extra_keys:
+      access_point:
+        description: |
+          Where the change was made from. One of: tabs_tray, browser_menu,
+          contextual_menu, group_strip.
+        type: string
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2029227
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_reviews:
       - https://phabricator.services.mozilla.com/D301300
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_sensitivity:
       - interaction
     notification_emails:
@@ -7591,10 +7644,18 @@ tabs_tray:
     type: event
     description: |
       Fired when a user changes an existing tab group's name.
+    extra_keys:
+      access_point:
+        description: |
+          Where the change was made from. One of: tabs_tray, browser_menu,
+          contextual_menu, group_strip.
+        type: string
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2029227
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_reviews:
       - https://phabricator.services.mozilla.com/D301300
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_sensitivity:
       - interaction
     notification_emails:
@@ -7609,10 +7670,17 @@ tabs_tray:
       color:
         description: The color name of the tab group.
         type: string
+      access_point:
+        description: |
+          Where the change was made from. One of: tabs_tray, browser_menu,
+          contextual_menu, group_strip.
+        type: string
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2029221
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_reviews:
       - https://phabricator.services.mozilla.com/D301300
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_sensitivity:
       - interaction
     notification_emails:
@@ -7627,10 +7695,17 @@ tabs_tray:
       tab_group_color_changed:
         description: The new color name of the tab group.
         type: string
+      access_point:
+        description: |
+          Where the change was made from. One of: tabs_tray, browser_menu,
+          contextual_menu, group_strip.
+        type: string
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2029221
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_reviews:
       - https://phabricator.services.mozilla.com/D301300
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2102898
     data_sensitivity:
       - interaction
     notification_emails:
@@ -7709,6 +7784,33 @@ tabs_tray:
       - https://github.com/mozilla-mobile/fenix/pull/20508#issuecomment-901336677
       - https://github.com/mozilla-mobile/fenix/pull/25405#issuecomment-1139058237
       - https://github.com/mozilla-mobile/firefox-android/pull/1875
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - android-probes@mozilla.com
+    expires: never
+    metadata:
+      tags:
+        - Tabs
+  inactive_tabs_removed:
+    type: event
+    description: |
+      Inactive tabs were removed from the browser state. Recorded whether or not the inactive tabs
+      feature is enabled, so that unexpected inactive tab loss can be measured.
+    extra_keys:
+      action_type:
+        description: |
+          The browser state action that removed the tabs. Currently
+          `remove_all_normal`, dispatched when all normal tabs are removed.
+        type: string
+      count:
+        description: |
+          The number of inactive normal tabs removed by the action.
+        type: quantity
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2078346
+    data_reviews:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2078346
     data_sensitivity:
       - interaction
     notification_emails:
@@ -8405,14 +8507,17 @@ search_widget:
       widget_type:
         description: |
           The search widget variant the user tapped. Possible values are:
-          `search_bar`, `search_bar_actions`, `bar_compact` or `legacy`.
+          `search_bar_actions`, `bar_compact` or `legacy`. The `search_bar`
+          variant has no Google Lens button.
         type: string
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2048722
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2080937
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2106568
     data_reviews:
       - https://phabricator.services.mozilla.com/D308320
       - https://phabricator.services.mozilla.com/D333901
+      - https://phabricator.services.mozilla.com/D353294
     data_sensitivity:
       - interaction
     notification_emails:
@@ -13620,10 +13725,17 @@ engine_tab:
         description: |
           Whether or not the tab had unsubmitted form data when it was killed.
         type: boolean
+      in_pip:
+        description: |
+          Whether or not the tab was in picture-in-picture mode when it was
+          killed.
+        type: boolean
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1820211
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2105518
     data_reviews:
       - https://github.com/mozilla-mobile/firefox-android/pull/1343#issuecomment-1478535296
+      - https://phabricator.services.mozilla.com/D352381
     notification_emails:
       - android-probes@mozilla.com
     expires: never
@@ -14755,12 +14867,20 @@ credit_cards:
     type: event
     description: |
       User has autofilled a credit card.
+    extra_keys:
+      card_has_cvv:
+        description: |
+          True if the selected credit card has a saved security code (CVV).
+          This does not tell if the payment form had a security code field.
+        type: boolean
     bugs:
       - https://github.com/mozilla-mobile/fenix/issues/18711
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2086227
     data_reviews:
       - https://github.com/mozilla-mobile/fenix/pull/20909
       - https://github.com/mozilla-mobile/fenix/pull/26123#issuecomment-1190794469
       - https://github.com/mozilla-mobile/firefox-android/pull/2597
+      - https://phabricator.services.mozilla.com/D350822
     data_sensitivity:
       - interaction
     notification_emails:
@@ -14863,12 +14983,21 @@ credit_cards:
     type: event
     description: |
       User saved a credit card using the autofill save prompt.
+    extra_keys:
+      save_security_code:
+        description: |
+          The state of the "Save security codes" toggle in the prompt when
+          the user tapped the button. Not set when the prompt did not show the
+          toggle.
+        type: boolean
     bugs:
       - https://github.com/mozilla-mobile/fenix/issues/25397
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2086227
     data_reviews:
       - https://github.com/mozilla-mobile/fenix/pull/25411
       - https://github.com/mozilla-mobile/fenix/pull/26123#issuecomment-1190794469
       - https://github.com/mozilla-mobile/firefox-android/pull/2597
+      - https://phabricator.services.mozilla.com/D350927
     data_sensitivity:
       - interaction
     notification_emails:
@@ -14881,12 +15010,21 @@ credit_cards:
     type: event
     description: |
       User updated a credit card using the autofill save prompt.
+    extra_keys:
+      save_security_code:
+        description: |
+          The state of the "Save security codes" toggle in the prompt when
+          the user tapped the button. Not set when the prompt did not show the
+          toggle.
+        type: boolean
     bugs:
       - https://github.com/mozilla-mobile/fenix/issues/25397
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2086227
     data_reviews:
       - https://github.com/mozilla-mobile/fenix/pull/25411
       - https://github.com/mozilla-mobile/fenix/pull/26123#issuecomment-1190794469
       - https://github.com/mozilla-mobile/firefox-android/pull/2597
+      - https://phabricator.services.mozilla.com/D350927
     data_sensitivity:
       - interaction
     notification_emails:
@@ -14899,11 +15037,164 @@ credit_cards:
     type: event
     description: |
       The credit card autofill save prompt is shown.
+
+      Since Firefox 164, the prompt records this event after it checks if
+      the card is new or already saved. A prompt that is closed before the
+      check finishes is not counted.
+    extra_keys:
+      card_status:
+        description: |
+          The card in the prompt. One of `new_card` (the card is not saved),
+          `existing_card_without_cvv` (the card is saved without a security
+          code), `existing_card_with_cvv` (the card is saved with a security
+          code, for example when the user changed the security code after
+          autofill) or `unknown` (the prompt could not check the card).
+        type: string
     bugs:
       - https://github.com/mozilla-mobile/fenix/issues/26089
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2086227
     data_reviews:
       - https://github.com/mozilla-mobile/fenix/pull/26095
       - https://github.com/mozilla-mobile/firefox-android/pull/2597
+      - https://phabricator.services.mozilla.com/D350909
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - android-probes@mozilla.com
+    expires: never
+    metadata:
+      tags:
+        - Autofill
+  save_prompt_dismissed:
+    type: event
+    description: |
+      The user dismissed the credit card autofill save prompt without saving.
+      A prompt that is dismissed before it checks if the card is new or
+      already saved is not counted, the same as in
+      `credit_cards.save_prompt_shown`.
+    extra_keys:
+      method:
+        description: |
+          How the user dismissed the prompt. One of `dismiss_button` (the
+          dismiss or "Not now" button, or the close action of the sheet handle
+          with a screen reader) or `outside_sheet` (a tap outside the sheet, a
+          swipe down or the back button).
+        type: string
+      card_status:
+        description: |
+          The card in the prompt, with the same values as `card_status` in
+          `credit_cards.save_prompt_shown`. `unknown` when the prompt could
+          not check the card.
+        type: string
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2086227
+    data_reviews:
+      - https://phabricator.services.mozilla.com/D350923
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - android-probes@mozilla.com
+    expires: never
+    metadata:
+      tags:
+        - Autofill
+  save_prompt_edited:
+    type: event
+    description: |
+      The user edited the card in the edit sheet of the credit card autofill
+      save prompt and tapped on the save button. Only one event is recorded for
+      each save that changed at least one field, and the extras record the
+      changed fields. Saving without a change records no event.
+
+      The user can open the edit sheet more than once in the same prompt, so
+      one prompt can record more than one event. Each edit session compares
+      the fields with the card as it was when the sheet opened, which
+      includes the changes of earlier sessions. So the extras of a later event
+      only show the changes since the last saved edit, not since the original
+      card.
+    extra_keys:
+      card_number:
+        description: |
+          True when the user changed the card number.
+        type: boolean
+      name_on_card:
+        description: |
+          True when the user changed the name on card.
+        type: boolean
+      expiry_month:
+        description: |
+          True when the user changed the expiry month.
+        type: boolean
+      expiry_year:
+        description: |
+          True when the user changed the expiry year.
+        type: boolean
+      security_code:
+        description: |
+          True when the user changed the security code. Clearing the security
+          code counts as a change.
+        type: boolean
+      card_status:
+        description: |
+          The card in the prompt when the user saved the edits, with the same
+          values as `card_status` in `credit_cards.save_prompt_shown`:
+          `new_card` for the Save prompt, and `existing_card_without_cvv` or
+          `existing_card_with_cvv` for the Update prompt. `unknown` when the
+          prompt could not check the card.
+        type: string
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2104131
+    data_reviews:
+      - https://phabricator.services.mozilla.com/D351820
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - android-probes@mozilla.com
+    expires: never
+    metadata:
+      tags:
+        - Autofill
+  settings_save_cvv_toggle_changed:
+    type: event
+    description: |
+      The user changed the "Save security codes" toggle in the payment
+      methods settings.
+    extra_keys:
+      enabled:
+        description: |
+          The new state of the toggle. True when the user turned on saving
+          security codes.
+        type: boolean
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2104131
+    data_reviews:
+      - https://phabricator.services.mozilla.com/D351823
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - android-probes@mozilla.com
+    expires: never
+    metadata:
+      tags:
+        - Autofill
+  settings_cvv_value_changed:
+    type: event
+    description: |
+      The user saved or updated a card in the card editor of the payment methods
+      settings with a security code that is different from the stored one.
+    extra_keys:
+      change:
+        description: |
+          How the security code changed. One of `add` (the user added a new
+          card with a security code), `edit` (the user saved a saved card
+          with a security code that is different from the stored one,
+          including a card that had no stored security code) or `clear` (the
+          user removed the stored security code of a saved card).
+        type: string
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2104131
+    data_reviews:
+      - https://phabricator.services.mozilla.com/D351824
     data_sensitivity:
       - interaction
     notification_emails:
@@ -15520,15 +15811,17 @@ pull_to_refresh_in_browser:
       - android-probes@mozilla.com
     expires: never
 
-app_icon:
+shortcuts_menu:
   new_private_tab_tapped:
     type: event
     description: |
       A user tapped to open new private tab in Firefox Android app shortcuts menu.
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1841153
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2100153
     data_reviews:
       - https://github.com/mozilla-mobile/firefox-android/pull/2725
+      - https://phabricator.services.mozilla.com/D353261
     data_sensitivity:
       - interaction
     notification_emails:
@@ -15537,6 +15830,54 @@ app_icon:
     metadata:
       tags:
         - Tabs
+  new_tab_tapped:
+    type: event
+    description: |
+      A user tapped to open a new tab in Firefox Android app shortcuts menu.
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2100153
+    data_reviews:
+      - https://phabricator.services.mozilla.com/D353264
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - android-probes@mozilla.com
+    expires: never
+    metadata:
+      tags:
+        - Tabs
+  passwords_tapped:
+    type: event
+    description: |
+      A user tapped to open the password manager in Firefox Android app shortcuts menu.
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2100153
+    data_reviews:
+      - https://phabricator.services.mozilla.com/D353270
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - android-probes@mozilla.com
+    expires: never
+    metadata:
+      tags:
+        - Logins
+  app_icon_tapped:
+    type: event
+    description: |
+      A user tapped to open the app icon selection screen in Firefox Android app shortcuts menu.
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2100153
+    data_reviews:
+      - https://phabricator.services.mozilla.com/D353271
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - android-probes@mozilla.com
+    expires: never
+    metadata:
+      tags:
+        - Settings
 
 sync:
   failed:
@@ -16237,6 +16578,27 @@ app_icon_selection:
     notification_emails:
       - android-probes@mozilla.com
     expires: never
+
+nimbus_l10n_validation:
+  test_value_read:
+    type: event
+    description: >
+      Records the test string returned by Nimbus to verify that
+      localized string substitution works as expected.
+    extra_keys:
+      value:
+        type: string
+        description: The string returned by Nimbus.
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2103536
+    data_reviews:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2103536
+    data_sensitivity:
+      - technical
+    notification_emails:
+      - ralkhulaidi@mozilla.com
+      - project-nimbus@mozilla.com
+    expires: 170
 
 nimbus_system:
   recorded_nimbus_context:
@@ -17699,7 +18061,9 @@ toolbar:
       extra:
         description: |
           Sub-position on the bar. Populated only for `source = url_bar` on the home and browser
-          surfaces, where it is one of: browser_start, page_start, page_end, browser_end.
+          surfaces, where it is one of: browser_start, page_start, page_end, browser_end. Not
+          populated for the buttons shown while the address bar is in edit mode:
+          search_engine_selector, clear, microphone, qr_code, lens and lens_qr.
           For the `search_engine_selected` item it instead holds the telemetry name of the chosen
           search engine: the engine name for regular engines (e.g. Google, Bing, DuckDuckGo), or one
           of the fixed values `custom`, `history`, `bookmarks`, `tabs`, or `application` for custom
@@ -17715,10 +18079,12 @@ toolbar:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1971857
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2043252
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2075000
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2106568
     data_reviews:
       - https://phabricator.services.mozilla.com/D264134
       - https://phabricator.services.mozilla.com/D303181
       - https://phabricator.services.mozilla.com/D328944
+      - https://phabricator.services.mozilla.com/D353294
     data_sensitivity:
       - interaction
     notification_emails:
@@ -17748,35 +18114,36 @@ google_lens:
   search_completed:
     type: event
     description: |
-      Recorded when a Google Lens search runs to completion, whether a result is
-      displayed to the user or the search fails to produce one. Not recorded when
-      the search is intentionally skipped, such as in private browsing when the
-      client-side upload fails and the by-URL fallback is deliberately not used.
+      Recorded once for every Google Lens upload attempt that runs to
+      completion, in normal and private browsing, whether it produces a result
+      or fails. Retrying a failed search records another event. Not recorded
+      when the user cancels a running upload, or when a newer context menu
+      search replaces a running one.
     extra_keys:
       succeeded:
         description: |
-          Whether the Google Lens search produced a result that was shown to
-          the user.
+          Whether Google Lens returned a result to open: true only when the
+          upload request got a 2xx response that redirected to a results page.
         type: boolean
       http_status_code:
         description: |
-          The HTTP status code of the Google Lens image upload request, when
-          available. Null when no such request was made, or when the shown
-          result came from the by-URL fallback rather than the client-side
-          upload.
+          The HTTP status code of the Google Lens image upload request. Null
+          when that request got no response: the image could not be read,
+          decoded or downloaded, or the upload hit a network error or timeout.
         type: quantity
       source:
         description: |
           The upload method that initiated the Lens search: `camera` (photo
           captured with the in-app camera), `photo_picker` (image chosen from
-          the system photo picker), `context_menu` (image opened from the
-          "Open with Google Lens" image context menu item), or `unknown` if the
-          source could not be determined.
+          the system photo picker), or `context_menu` (image opened from the
+          "Open with Google Lens" image context menu item).
         type: string
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2053250
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2106568
     data_reviews:
       - https://phabricator.services.mozilla.com/D310944
+      - https://phabricator.services.mozilla.com/D353294
     data_sensitivity:
       - interaction
     notification_emails:

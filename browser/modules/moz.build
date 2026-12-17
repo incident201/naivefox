@@ -74,9 +74,6 @@ with Files("ProcessHangMonitor.sys.mjs"):
 with Files("Sanitizer.sys.mjs"):
     BUG_COMPONENT = ("Toolkit", "Data Sanitization")
 
-with Files("SelectionChangedMenulist.sys.mjs"):
-    BUG_COMPONENT = ("Firefox", "Settings UI")
-
 with Files("SiteDataManager.sys.mjs"):
     BUG_COMPONENT = ("Firefox", "Settings UI")
 
@@ -143,7 +140,6 @@ EXTRA_JS_MODULES += [
     "ProcessHangMonitor.sys.mjs",
     "ReducedProtectionNotification.sys.mjs",
     "Sanitizer.sys.mjs",
-    "SelectionChangedMenulist.sys.mjs",
     "SiteDataManager.sys.mjs",
     "SitePermissions.sys.mjs",
     "TransientPrefs.sys.mjs",
@@ -157,6 +153,8 @@ MOZ_SRC_FILES += [
     "BrowserThumbnails.sys.mjs",
     "CanvasPermissionPromptHelper.sys.mjs",
     "ContextId.sys.mjs",
+    "CustomTitlebar.sys.mjs",
+    "GfxUtils.sys.mjs",
     "ObserverForwarder.sys.mjs",
     "PermissionL10n.sys.mjs",
     "PrivateBrowsingUI.sys.mjs",

@@ -6,21 +6,24 @@
 # drop-in replacement for autoconf 2.13's config.status, with features
 # borrowed from autoconf > 2.5, and additional features.
 
+import gc
 import logging
+import multiprocessing
 import os
 import sys
 import time
 from argparse import ArgumentParser
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from itertools import chain
-from multiprocessing import Pool, get_start_method
-from time import process_time
 
 from mach.logging import LoggingManager
+from mach.util import resource_marker
 
 from mozbuild.backend import backends, get_backend_class
 from mozbuild.backend.configenvironment import ConfigEnvironment
 from mozbuild.base import MachCommandConditions
-from mozbuild.frontend.emitter import TreeMetadataEmitter
+from mozbuild.frontend.emitter import ContextEmitter, TreeMetadataEmitter
 from mozbuild.frontend.reader import BuildReader
 from mozbuild.mozinfo import write_mozinfo
 from mozbuild.util import FileAvoidWrite
@@ -51,15 +54,17 @@ class BackendPool:
     per_process_definitions = None
 
     def __init__(self, definitions, *, processes=None):
-        definitions = list(definitions)
         BackendPool._init_worker(definitions)
-        self.pool = Pool(
+        # Unlike those of multiprocessing.Pool, these worker processes are not
+        # daemonic, so the backends can start processes of their own.
+        self.pool = ProcessPoolExecutor(
+            max_workers=processes,
+            mp_context=multiprocessing.get_context("fork"),
             initializer=BackendPool._init_worker,
             initargs=(definitions,),
-            processes=processes,
         )
 
-    def run(self, backends):
+    def run(self, backends, diff=False):
         # We're trying to spawn a minimal number of new processes there, and
         # limit the number of times we serialize the task state. As a
         # consequence:
@@ -67,19 +72,63 @@ class BackendPool:
         # 2. instead of spawning as many processes as backend, we use current
         #    process to handle one of the backend and asynchronously run the
         #    others.
-        async_tasks = self.pool.map_async(BackendPool._run_worker, backends[1:])
-        BackendPool._run_worker(backends[0])
-        async_tasks.wait()
+        with self.pool:
+            # The worker processes are forked on the first submission.
+            with resource_marker("configure", "start backend processes"):
+                futures = [
+                    self.pool.submit(BackendPool._run_worker, backend, diff)
+                    for backend in backends[1:]
+                ]
+            backends[0].consume(BackendPool.per_process_definitions)
+            summaries = {}
+            for backend, future in zip(backends[1:], futures):
+                summaries[backend], backend.file_diffs = future.result()
+            with resource_marker("configure", "stop backend processes"):
+                self.pool.shutdown()
+            return summaries
 
     @staticmethod
     def _init_worker(state):
         BackendPool.per_process_definitions = state
 
     @staticmethod
-    def _run_worker(backend):
-        return backend.consume(BackendPool.per_process_definitions)
+    def _run_worker(backend, diff):
+        backend.consume(BackendPool.per_process_definitions)
+        file_diffs = {}
+        if diff:
+            file_diffs = {path: list(d) for path, d in backend.file_diffs.items()}
+        return backend.summary(), file_diffs
 
 
+def _cpu_time():
+    # Include the CPU time of the worker processes, once they're terminated.
+    # os.times() only reports it on POSIX systems.
+    t = os.times()
+    return t.user + t.system + t.children_user + t.children_system
+
+
+@contextmanager
+def _freeze_gc_survivors():
+    """Moves the objects that survive a full garbage collection to the
+    permanent generation, so that later collections don't traverse them again.
+
+    The objects stay frozen afterwards: config_status is the last thing the
+    processes that call it do, and unfreezing them would only make the final
+    collection at exit traverse them.
+    """
+
+    def freeze(phase, info):
+        if phase == "stop" and info["generation"] == 2:
+            gc.freeze()
+
+    gc.callbacks.append(freeze)
+    try:
+        yield
+    finally:
+        gc.callbacks.remove(freeze)
+
+
+@_freeze_gc_survivors()
 def config_status(
     topobjdir=".",
     topsrcdir=".",
@@ -154,24 +203,25 @@ def config_status(
     if not options.not_topobjdir:
         topobjdir = os.path.realpath(".")
 
-    env = ConfigEnvironment(
-        topsrcdir,
-        topobjdir,
-        defines=defines,
-        substs=substs,
-        source=source,
-        mozconfig=mozconfig,
-    )
+    with resource_marker("configure", "setup build backends"):
+        env = ConfigEnvironment(
+            topsrcdir,
+            topobjdir,
+            defines=defines,
+            substs=substs,
+            source=source,
+            mozconfig=mozconfig,
+        )
 
-    with FileAvoidWrite(os.path.join(topobjdir, "mozinfo.json")) as f:
-        write_mozinfo(f, env, os.environ)
+        with FileAvoidWrite(os.path.join(topobjdir, "mozinfo.json")) as f:
+            write_mozinfo(f, env, os.environ)
 
-    cpu_start = process_time()
-    time_start = time.monotonic()
+        cpu_start = _cpu_time()
+        time_start = time.monotonic()
 
-    # Make appropriate backend instances, defaulting to RecursiveMakeBackend,
-    # or what is in BUILD_BACKENDS.
-    selected_backends = [get_backend_class(b)(env) for b in options.backend]
+        # Make appropriate backend instances, defaulting to RecursiveMakeBackend,
+        # or what is in BUILD_BACKENDS.
+        selected_backends = [get_backend_class(b)(env) for b in options.backend]
 
     if options.dry_run:
         for b in selected_backends:
@@ -180,7 +230,9 @@ def config_status(
     reader = BuildReader(env)
     emitter = TreeMetadataEmitter(env)
     # This won't actually do anything because of the magic of generators.
-    definitions = emitter.emit(reader.read_topsrcdir())
+    definitions = emitter.emit(
+        reader.read_topsrcdir(parallel=True, process=ContextEmitter(env))
+    )
 
     log_level = logging.DEBUG if options.verbose else logging.INFO
     log_manager.add_terminal_logging(level=log_level)
@@ -188,33 +240,40 @@ def config_status(
 
     print("Reticulating splines...", file=sys.stderr)
 
+    # Reading and emitting all the definitions before the backends consume
+    # them makes them phases of their own in the resource usage profile.
+    with resource_marker(
+        "configure", "read moz.build files and emit build definitions"
+    ):
+        definitions = list(definitions)
+
+    summaries = {}
     # `definitions` objects are unfortunately not picklable, which is a
-    # requirement for "spawn" method. It's fine under "fork" method. This
-    # basically excludes Windows from our optimization, we can live with it.
-    if len(selected_backends) > 1 and get_start_method() == "fork":
+    # requirement for "spawn" method. It's fine under "fork" method.
+    if len(selected_backends) > 1 and "fork" in multiprocessing.get_all_start_methods():
         # See https://github.com/python/cpython/commit/39889864c09741909da4ec489459d0197ea8f1fc
         # For why we cap the process count. There's also an overhead to setup
         # new processes, and not that many backends anyway.
         processes = min(len(selected_backends) - 1, 4)
         pool = BackendPool(definitions, processes=processes)
-        pool.run(selected_backends)
+        summaries = pool.run(selected_backends, diff=options.diff)
     else:
-        if len(selected_backends) > 1:
-            definitions = list(definitions)
-
         for backend in selected_backends:
             backend.consume(definitions)
 
     execution_time = 0.0
     for obj in chain((reader, emitter), selected_backends):
-        summary = obj.summary()
-        print(summary, file=sys.stderr)
-        execution_time += summary.execution_time
+        if obj in summaries:
+            print(summaries[obj], file=sys.stderr)
+        else:
+            summary = obj.summary()
+            print(summary, file=sys.stderr)
+            execution_time += summary.execution_time
         if hasattr(obj, "gyp_summary"):
             summary = obj.gyp_summary()
             print(summary, file=sys.stderr)
 
-    cpu_time = process_time() - cpu_start
+    cpu_time = _cpu_time() - cpu_start
     wall_time = time.monotonic() - time_start
     efficiency = cpu_time / wall_time if wall_time else 100
     untracked = wall_time - execution_time

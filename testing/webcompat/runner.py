@@ -12,7 +12,7 @@ import pytest
 GVE = "org.mozilla.geckoview_example"
 
 
-def run(
+def run(  # noqa: PLR0913
     logger,
     path,
     webdriver_binary,
@@ -154,7 +154,8 @@ def run(
                 logger.suite_end()
 
     finally:
-        os.environ = old_environ
+        os.environ.clear()
+        os.environ.update(old_environ)
 
 
 class WDConfig:

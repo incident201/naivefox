@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 7.0.393
- * pdfjsBuild = 07b82fec0
+ * pdfjsVersion = 7.0.463
+ * pdfjsBuild = 79cabe365
  */
 
 ;// ./web/ui_utils.js
@@ -906,7 +906,7 @@ const {
 } = globalThis.pdfjsLib;
 
 ;// ./web/internal_evt.js
-const INTERNAL_EVT = "064c7c8c-f207-4f22-8b44-dff50f4ef8dd";
+const INTERNAL_EVT = "5d815c2b-72e6-436a-92bd-539b1575a434";
 const internalOpt = Object.freeze({
   internal: INTERNAL_EVT
 });
@@ -5498,6 +5498,7 @@ function normalize(text, options = {}) {
   }
   let normalized = text.normalize("NFD");
   const positions = [0, 0];
+  const eolSpaces = [];
   let rawDiacriticsIndex = 0;
   let syllableIndex = 0;
   let shift = 0;
@@ -5588,7 +5589,9 @@ function normalize(text, options = {}) {
       return p7.slice(0, -1);
     }
     if (p8) {
-      positions.push(i - shift + 1, shift - 1);
+      const position = i - shift;
+      eolSpaces.push(position);
+      positions.push(position + 1, shift - 1);
       shift -= 1;
       shiftOrigin += 1;
       eol += 1;
@@ -5612,15 +5615,22 @@ function normalize(text, options = {}) {
     starts[i >> 1] = positions[i];
     shifts[i >> 1] = positions[i + 1];
   }
-  return [normalized, [starts, shifts], hasDiacritics];
+  return [normalized, [starts, shifts, new Uint32Array(eolSpaces)], hasDiacritics];
 }
-function getOriginalIndex(diffs, pos, len) {
+function getOriginalIndex(diffs, start, length) {
   if (!diffs) {
-    return [pos, len];
+    return [start, length];
   }
-  const [starts, shifts] = diffs;
-  const start = pos;
-  const end = pos + len - 1;
+  const [starts, shifts, eolSpaces] = diffs;
+  let end = start + length - 1;
+  let eolIndex = binarySearchFirstItem(eolSpaces, x => x >= end);
+  while (end >= start && eolSpaces[eolIndex] === end) {
+    --end;
+    --eolIndex;
+  }
+  if (end < start) {
+    return [start, 0];
+  }
   let i = binarySearchFirstItem(starts, x => x >= start);
   if (starts[i] > start) {
     --i;
@@ -5630,9 +5640,8 @@ function getOriginalIndex(diffs, pos, len) {
     --j;
   }
   const oldStart = start + shifts[i];
-  const oldEnd = end + shifts[j];
-  const oldLen = oldEnd + 1 - oldStart;
-  return [oldStart, oldLen];
+  const oldEnd = end + shifts[j] + 1;
+  return [oldStart, oldEnd - oldStart];
 }
 class PDFFindController {
   #state = null;
@@ -9177,7 +9186,11 @@ const SCROLL_OPTIONS = {
 };
 const DRAG_THRESHOLD_IN_PIXELS = 5;
 const PIXELS_TO_SCROLL_WHEN_DRAGGING = 20;
+const AUTOSCROLL_EDGE_IN_PIXELS = 20;
 const SPACE_FOR_DRAG_MARKER_WHEN_NO_NEXT_ELEMENT = 15;
+function exceedsDragThreshold(x, y, startX, startY) {
+  return Math.max(Math.abs(x - startX), Math.abs(y - startY)) > DRAG_THRESHOLD_IN_PIXELS;
+}
 class PDFThumbnailViewer {
   static #draggingScaleFactor = 0;
   #enableSplitMerge = false;
@@ -9188,6 +9201,7 @@ class PDFThumbnailViewer {
   #thumbnailsPositions = null;
   #lastDraggedOverIndex = NaN;
   #selectedPages = null;
+  #cancelSelectionRectangle = null;
   #draggedImageX = 0;
   #draggedImageY = 0;
   #draggedImageWidth = 0;
@@ -9515,6 +9529,7 @@ class PDFThumbnailViewer {
     }
   }
   #resetView() {
+    this.#cancelSelectionRectangle?.();
     this._thumbnails = [];
     this._currentPageNumber = 1;
     this._pageLabels = null;
@@ -10322,7 +10337,215 @@ class PDFThumbnailViewer {
       this.#goToPage(e);
     });
     this.#addDragListeners();
+    if (this.#enableSplitMerge) {
+      this.scrollableContainer.addEventListener("pointerdown", this.#onSelectionPointerDown.bind(this), {
+        signal: this.#abortSignal
+      });
+    }
     this.#addExternalFileDropListeners();
+  }
+  #setSelectedPages(selectedPages) {
+    const currentPages = this.#selectedPages ??= new Set();
+    const changedPages = currentPages.symmetricDifference(selectedPages);
+    if (!changedPages.size) {
+      return;
+    }
+    this.#selectedPages = selectedPages;
+    for (const pageNumber of changedPages) {
+      this._thumbnails[pageNumber - 1]?.toggleSelected(selectedPages.has(pageNumber));
+    }
+    if (!this.#hasUndoBarVisible) {
+      this.#updateSelectionStatus();
+    }
+  }
+  #getScrollViewport() {
+    const {
+      scrollableContainer
+    } = this;
+    const {
+      left,
+      top,
+      width,
+      height
+    } = scrollableContainer.getBoundingClientRect();
+    const {
+      clientLeft,
+      clientTop,
+      clientWidth,
+      clientHeight
+    } = scrollableContainer;
+    return new DOMRect(left + clientLeft, top + clientTop, Math.min(clientWidth, width - clientLeft), Math.min(clientHeight, height - clientTop));
+  }
+  #onSelectionPointerDown(e) {
+    const {
+      container,
+      scrollableContainer
+    } = this;
+    const {
+      target,
+      clientX: startX,
+      clientY: startY,
+      pointerId
+    } = e;
+    if (e.button !== 0 || !e.isPrimary || e.pointerType === "touch" || this.#cancelSelectionRectangle || this.#isInPasteMode || !isNaN(this.#lastDraggedOverIndex) || container.classList.contains("hidden") || target !== scrollableContainer && target !== container && !target.classList.contains("thumbnail")) {
+      return;
+    }
+    const {
+      left,
+      top,
+      right,
+      bottom
+    } = this.#getScrollViewport();
+    if (startX < left || startX >= right || startY < top || startY >= bottom) {
+      return;
+    }
+    const {
+      left: gridLeft,
+      top: gridTop
+    } = container.getBoundingClientRect();
+    const anchorX = startX - gridLeft;
+    const anchorY = startY - gridTop;
+    const {
+      shiftKey
+    } = e;
+    const toggle = FeatureTest.platform.isMac ? e.metaKey || shiftKey : e.ctrlKey;
+    const controller = new AbortController();
+    const {
+      signal
+    } = controller;
+    let rectangle, initialSelection, pointer;
+    let frameId = null;
+    const update = ({
+      clientX,
+      clientY
+    }, autoScroll = false) => {
+      const viewport = this.#getScrollViewport();
+      if (autoScroll) {
+        const edge = Math.min(AUTOSCROLL_EDGE_IN_PIXELS, viewport.height / 2);
+        const distance = clientY - MathClamp(clientY, viewport.top + edge, viewport.bottom - edge);
+        if (distance) {
+          scrollableContainer.scrollTop += Math.sign(distance) * Math.min(Math.ceil(Math.abs(distance) / 2), PIXELS_TO_SCROLL_WHEN_DRAGGING);
+        }
+      }
+      const bounds = container.getBoundingClientRect();
+      const [x0, y0, x1, y1] = Util.normalizeRect([MathClamp(bounds.left + anchorX, bounds.left, bounds.right), bounds.top + anchorY, MathClamp(clientX, bounds.left, bounds.right), MathClamp(clientY, viewport.top, viewport.bottom)]);
+      const pagesInRectangle = new Set();
+      for (const {
+        id,
+        imageContainer
+      } of this._thumbnails) {
+        const box = imageContainer.getBoundingClientRect();
+        if (box.left < x1 && box.right > x0 && box.top < y1 && box.bottom > y0) {
+          pagesInRectangle.add(id);
+        }
+      }
+      const {
+        style
+      } = rectangle;
+      style.translate = `${x0 - bounds.left}px ${y0 - bounds.top}px`;
+      style.width = `${x1 - x0}px`;
+      style.height = `${y1 - y0}px`;
+      let selection = pagesInRectangle;
+      if (toggle) {
+        selection = initialSelection.symmetricDifference(selection);
+      } else if (shiftKey) {
+        selection = initialSelection.union(selection);
+      }
+      this.#setSelectedPages(selection);
+    };
+    const scheduleUpdate = () => {
+      frameId ??= requestAnimationFrame(() => {
+        frameId = null;
+        update(pointer, true);
+      });
+    };
+    const stop = () => {
+      controller.abort();
+      if (frameId !== null) {
+        cancelAnimationFrame(frameId);
+      }
+      this.#cancelSelectionRectangle = null;
+      rectangle?.remove();
+    };
+    const cancel = this.#cancelSelectionRectangle = () => {
+      stop();
+      if (rectangle) {
+        this.#setSelectedPages(initialSelection);
+      }
+    };
+    this.#abortSignal?.addEventListener("abort", cancel, {
+      signal
+    });
+    window.addEventListener("pointermove", ev => {
+      if (ev.pointerId !== pointerId) {
+        return;
+      }
+      if (!rectangle) {
+        if (!exceedsDragThreshold(ev.clientX, ev.clientY, startX, startY)) {
+          return;
+        }
+        if (!container.contains(document.activeElement)) {
+          container.focus({
+            preventScroll: true
+          });
+        }
+        initialSelection = new Set(this.#selectedPages);
+        rectangle = document.createElement("div");
+        rectangle.className = "selectionRectangle";
+        container.append(rectangle);
+        scrollableContainer.addEventListener("scroll", scheduleUpdate, {
+          passive: true,
+          signal
+        });
+      }
+      pointer = ev;
+      scheduleUpdate();
+    }, {
+      passive: true,
+      signal
+    });
+    const onPointerEnd = ev => {
+      if (ev.pointerId !== pointerId) {
+        return;
+      }
+      if (ev.type === "pointercancel") {
+        cancel();
+        return;
+      }
+      if (!rectangle) {
+        stop();
+        return;
+      }
+      update(ev);
+      stop();
+      if (this.#hasUndoBarVisible && initialSelection.symmetricDifference(this.#selectedPages).size) {
+        this.#dismissUndo(false);
+        this.#updateSelectionStatus();
+      }
+    };
+    window.addEventListener("pointerup", onPointerEnd, {
+      signal
+    });
+    window.addEventListener("pointercancel", onPointerEnd, {
+      signal
+    });
+    window.addEventListener("blur", cancel, {
+      signal
+    });
+    window.addEventListener("selectstart", stopEvent, {
+      signal
+    });
+    window.addEventListener("keydown", ev => {
+      if (rectangle) {
+        stopEvent(ev);
+        if (ev.key === "Escape") {
+          cancel();
+        }
+      }
+    }, {
+      capture: true,
+      signal
+    });
   }
   #selectPage(pageNumber, checked) {
     if (this.#hasUndoBarVisible) {
@@ -10334,6 +10557,9 @@ class PDFThumbnailViewer {
     } else {
       set.delete(pageNumber);
     }
+    this.#updateSelectionStatus();
+  }
+  #updateSelectionStatus() {
     this.#updateMenuEntries();
     this.#updateStatus("select");
   }
@@ -10348,7 +10574,7 @@ class PDFThumbnailViewer {
         clientY: clickY,
         pointerId: dragPointerId
       } = e;
-      if (e.button !== 0 || this.#isInPasteMode || this._thumbnails.length === 1 || !isNaN(this.#lastDraggedOverIndex) || !draggedImage.classList.contains("thumbnailImageContainer")) {
+      if (e.button !== 0 || this.#cancelSelectionRectangle || this.#isInPasteMode || this._thumbnails.length === 1 || !isNaN(this.#lastDraggedOverIndex) || !draggedImage.classList.contains("thumbnailImageContainer")) {
         return;
       }
       const thumbnail = draggedImage.parentElement;
@@ -10377,7 +10603,7 @@ class PDFThumbnailViewer {
           pointerId
         } = ev;
         if (isNaN(this.#lastDraggedOverIndex)) {
-          if (pointerId !== dragPointerId || Math.abs(x - clickX) <= DRAG_THRESHOLD_IN_PIXELS && Math.abs(y - clickY) <= DRAG_THRESHOLD_IN_PIXELS) {
+          if (pointerId !== dragPointerId || !exceedsDragThreshold(x, y, clickX, clickY)) {
             return;
           }
           this.#onStartDragging(thumbnail);
@@ -12328,45 +12554,41 @@ class TextHighlighter {
     }
     const {
       findController,
-      pageIdx
-    } = this;
-    const {
-      textContentItemsStr,
+      pageIdx,
       textDivs
     } = this;
     const isSelectedPage = pageIdx === findController.selected.pageIdx;
     const selectedMatchIdx = findController.selected.matchIdx;
     const highlightAll = findController.state.highlightAll;
-    let prevEnd = null;
-    const infinity = {
-      divIdx: -1,
-      offset: undefined
-    };
-    function beginText(begin, className) {
-      const divIdx = begin.divIdx;
-      textDivs[divIdx].textContent = "";
-      return appendTextToDiv(divIdx, 0, begin.offset, className);
-    }
-    function appendTextToDiv(divIdx, fromOffset, toOffset, className) {
-      let div = textDivs[divIdx];
+    let div, text;
+    function beginText({
+      divIdx,
+      offset
+    }, className) {
+      div = textDivs[divIdx];
+      text = div.textContent;
       if (div.nodeType === Node.TEXT_NODE) {
-        const span = document.createElement("span");
-        div.before(span);
-        span.append(div);
-        textDivs[divIdx] = span;
-        div = span;
+        const span = div.ownerDocument.createElement("span");
+        div.replaceWith(span);
+        div = textDivs[divIdx] = span;
+      } else {
+        div.textContent = "";
       }
-      const content = textContentItemsStr[divIdx].substring(fromOffset, toOffset);
-      const node = document.createTextNode(content);
+      appendText(0, offset, className);
+    }
+    function appendText(fromOffset, toOffset, className) {
+      const content = text.substring(fromOffset, toOffset);
       if (className) {
-        const span = document.createElement("span");
+        const span = div.ownerDocument.createElement("span");
         span.className = `${className} appended`;
-        span.append(node);
+        span.textContent = content;
         div.append(span);
-        return className.includes("selected") ? span : null;
+        return span;
       }
-      div.append(node);
-      return 0;
+      if (content) {
+        div.append(content);
+      }
+      return null;
     }
     let i0 = selectedMatchIdx,
       i1 = i0 + 1;
@@ -12376,6 +12598,7 @@ class TextHighlighter {
     } else if (!isSelectedPage) {
       return;
     }
+    let prevEnd = null;
     let lastDivIdx = -1;
     let lastOffset = -1;
     for (let i = i0; i < i1; i++) {
@@ -12390,18 +12613,18 @@ class TextHighlighter {
       const isSelected = isSelectedPage && i === selectedMatchIdx;
       const highlightSuffix = isSelected ? " selected" : "";
       let selectedSpan = null;
-      if (!prevEnd || begin.divIdx !== prevEnd.divIdx) {
-        if (prevEnd !== null) {
-          appendTextToDiv(prevEnd.divIdx, prevEnd.offset, infinity.offset);
+      if (prevEnd?.divIdx === begin.divIdx) {
+        appendText(prevEnd.offset, begin.offset);
+      } else {
+        if (prevEnd) {
+          appendText(prevEnd.offset);
         }
         beginText(begin);
-      } else {
-        appendTextToDiv(prevEnd.divIdx, prevEnd.offset, begin.offset);
       }
       if (begin.divIdx === end.divIdx) {
-        selectedSpan = appendTextToDiv(begin.divIdx, begin.offset, end.offset, "highlight" + highlightSuffix);
+        selectedSpan = appendText(begin.offset, end.offset, "highlight" + highlightSuffix);
       } else {
-        selectedSpan = appendTextToDiv(begin.divIdx, begin.offset, infinity.offset, "highlight begin" + highlightSuffix);
+        selectedSpan = appendText(begin.offset, text.length, "highlight begin" + highlightSuffix);
         for (let n0 = begin.divIdx + 1, n1 = end.divIdx; n0 < n1; n0++) {
           textDivs[n0].className = "highlight middle" + highlightSuffix;
         }
@@ -12417,7 +12640,7 @@ class TextHighlighter {
       }
     }
     if (prevEnd) {
-      appendTextToDiv(prevEnd.divIdx, prevEnd.offset, infinity.offset);
+      appendText(prevEnd.offset);
     }
   }
   _updateMatches(reset = false) {
@@ -12427,10 +12650,7 @@ class TextHighlighter {
     const {
       findController,
       matches,
-      pageIdx
-    } = this;
-    const {
-      textContentItemsStr,
+      pageIdx,
       textDivs
     } = this;
     let clearedUntilDivIdx = -1;
@@ -12438,8 +12658,10 @@ class TextHighlighter {
       const begin = Math.max(clearedUntilDivIdx, match.begin.divIdx);
       for (let n = begin, end = match.end.divIdx; n <= end; n++) {
         const div = textDivs[n];
-        div.textContent = textContentItemsStr[n];
-        div.className = "";
+        if (div.nodeType !== Node.TEXT_NODE) {
+          div.replaceChildren(div.textContent);
+          div.className = "";
+        }
       }
       clearedUntilDivIdx = match.end.divIdx + 1;
     }
@@ -13600,7 +13822,7 @@ class PDFViewer {
   #savedPageViews = null;
   #deletedPageNumbers = null;
   constructor(options) {
-    const viewerVersion = "7.0.393";
+    const viewerVersion = "7.0.463";
     if (version !== viewerVersion) {
       throw new Error(`The API version "${version}" does not match the Viewer version "${viewerVersion}".`);
     }
@@ -19000,11 +19222,7 @@ const PDFViewerApplication = {
       this.setTitle(this._contentDispositionFilename);
     }
     if (info.IsXFAPresent && !info.IsAcroFormPresent && !pdfDocument.isPureXfa) {
-      if (pdfDocument.loadingParams.enableXfa) {
-        console.warn("Warning: XFA Foreground documents are not supported");
-      } else {
-        console.warn("Warning: XFA support is not enabled");
-      }
+      console.warn(pdfDocument.loadingParams.enableXfa ? "Warning: XFA Foreground documents are not supported" : "Warning: XFA support is not enabled");
     } else if ((info.IsAcroFormPresent || info.IsXFAPresent) && !this.pdfViewer.renderForms) {
       console.warn("Warning: Interactive form support is not enabled");
     }

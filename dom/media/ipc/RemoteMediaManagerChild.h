@@ -92,6 +92,14 @@ class RemoteMediaManagerChild final
   // unaffected).
   static RefPtr<CodecSupportPromise> EnsureCodecSupportFor(
       RemoteMediaIn aLocation, bool aForceRefresh = false);
+
+  // Resolves with the support of the decoder that aLocation would create for
+  // the video configuration aParams, see PDMFactory::CheckDecodeSupport().
+  // Rejects with NS_ERROR_DOM_MEDIA_NOT_SUPPORTED_ERR unless aLocation is the
+  // GPU or RDD process and can decode aParams. Can be called from any thread.
+  static RefPtr<PlatformDecoderModule::SupportsDecoderPromise>
+  CheckVideoDecodeSupport(RemoteMediaIn aLocation,
+                          const SupportDecoderParams& aParams);
   static RefPtr<PlatformEncoderModule::CreateEncoderPromise> InitializeEncoder(
       RefPtr<RemoteMediaDataEncoder>&& aEncoder, const EncoderConfig& aConfig);
 
@@ -106,10 +114,14 @@ class RemoteMediaManagerChild final
   // internally and will be ignored if the IPDL actor has been destroyed.
   already_AddRefed<gfx::SourceSurface> Readback(
       const SurfaceDescriptorGPUVideo& aSD) override;
+  already_AddRefed<layers::Image> ReadbackYCbCr(
+      const SurfaceDescriptorGPUVideo& aSD) override;
   already_AddRefed<layers::Image> TransferToImage(
       const SurfaceDescriptorGPUVideo& aSD, const gfx::IntSize& aSize,
-      const gfx::ColorDepth& aColorDepth, gfx::YUVColorSpace aYUVColorSpace,
-      gfx::ColorSpace2 aColorPrimaries, gfx::TransferFunction aTransferFunction,
+      const gfx::ColorDepth& aColorDepth,
+      const Maybe<gfx::ChromaSubsampling>& aChromaSubsampling,
+      gfx::YUVColorSpace aYUVColorSpace, gfx::ColorSpace2 aColorPrimaries,
+      gfx::TransferFunction aTransferFunction,
       gfx::ColorRange aColorRange) override;
   void DeallocateSurfaceDescriptor(
       const SurfaceDescriptorGPUVideo& aSD) override;
@@ -190,6 +202,10 @@ class RemoteMediaManagerChild final
 
   // The location for decoding, Rdd or Gpu process.
   const RemoteMediaIn mLocation;
+
+  // Buffers of ReadbackYCbCr images, reused across readbacks.
+  const RefPtr<layers::BufferRecycleBin> mReadbackRecycleBin =
+      MakeRefPtr<layers::BufferRecycleBin>();
 };
 
 }  // namespace mozilla

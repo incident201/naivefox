@@ -5,8 +5,8 @@
 #include "mozilla/security/lockstore/ProfileKek.h"
 
 #include "LockstoreService.h"
-#include "mozilla/Components.h"
 #include "mozilla/Preferences.h"
+#include "mozilla/RecursiveMutex.h"
 #include "mozilla/RefPtr.h"
 #include "mozilla/StaticPrefs_security.h"
 #include "nsCOMPtr.h"
@@ -15,10 +15,9 @@
 #include "nsIPKCS11Token.h"
 #include "nsIPromptService.h"
 #include "nsISecretDecoderRing.h"
-#include "nsIStringBundle.h"
+#include "nsNSSCertHelper.h"
 #include "nsServiceManagerUtils.h"
 #include "nsString.h"
-#include "nsTArray.h"
 #include "nsThreadUtils.h"
 
 #ifdef XP_MACOSX
@@ -62,19 +61,21 @@ static bool KekExists(LockstoreService* aLockstore, const nsACString& aKekRef) {
   return exists.isOk() && exists.unwrap();
 }
 
-// Requires the password KEK to be unlocked.
+// Move the profile DEKs from the password KEK to the LocalKey, created on
+// demand, and delete the password KEK. Requires the password KEK to be
+// unlocked.
 static nsresult MoveProfileDeksToLocalKey(LockstoreService* aLockstore) {
   auto created = aLockstore->DoCreateKek("local"_ns, kProfileKekId, ""_ns,
                                          /* cache_timeout_ms */ 0);
   if (created.isErr()) {
     return created.unwrapErr();
   }
-  nsresult rv =
-      aLockstore->DoMigrateDeks(kProfilePasswordKek, created.unwrap());
-  NS_ENSURE_SUCCESS(rv, rv);
-  // The migrated-from KEK now wraps nothing, but its record alone is what
-  // later startups read as "the profile uses a password KEK", so drop it.
-  return aLockstore->DoDeleteKek(kProfilePasswordKek);
+  // The migrated-from KEK wraps nothing afterwards, but its record alone is
+  // what later startups read as "the profile uses a password KEK", so it is
+  // dropped in the same step, before a GetActiveProfileKek caller can wrap a
+  // new DEK under it.
+  return aLockstore->DoMigrateDeksAndDeleteKek(kProfilePasswordKek,
+                                               created.unwrap());
 }
 
 // Move the profile DEKs off the password KEK once the link is
@@ -184,15 +185,9 @@ static bool SyncLockstoreWithPrimaryPassword() {
 
   // The wording NSS itself prompts the primary password with, so the dialog
   // reads the same whichever sync brought us here.
-  nsCOMPtr<nsIStringBundleService> sbs =
-      mozilla::components::StringBundle::Service();
-  nsCOMPtr<nsIStringBundle> pipnssBundle;
   nsAutoString promptText;
-  if (!sbs ||
-      NS_FAILED(sbs->CreateBundle("chrome://pipnss/locale/pipnss.properties",
-                                  getter_AddRefs(pipnssBundle))) ||
-      NS_FAILED(pipnssBundle->GetStringFromName("CertPasswordPromptDefault",
-                                                promptText))) {
+  if (NS_FAILED(
+          GetPIPNSSString("pipnss-primary-password-prompt"_ns, promptText))) {
     NS_WARNING("Failed to load the primary password prompt string");
     return syncIsSkippable;
   }
@@ -270,6 +265,33 @@ bool SyncProfileKekAtStartup() {
   Preferences::RegisterCallback(&OnLockstoreUnlockPrefChanged,
                                 "security.lockstore.unlock.enabled"_ns);
   return canContinue;
+}
+
+Result<nsCString, nsresult> GetActiveProfileKek(LockstoreService& aLockstore) {
+  MOZ_ASSERT(!NS_IsMainThread());
+
+  // Held across the probe and the create, so a migration to the password KEK
+  // cannot delete the LocalKey in between and have it created again here.
+  RecursiveMutexAutoLock lock(aLockstore.GetMutex());
+
+  Result exists = aLockstore.DoKekExists(kProfilePasswordKek);
+  if (exists.isErr()) {
+    NS_WARNING("Failed to probe password profile KEK");
+    return Err(exists.unwrapErr());
+  }
+  if (exists.unwrap()) {
+    return nsCString(kProfilePasswordKek);
+  }
+
+  // Get-or-create, so racing callers end up with the same LocalKey, and there
+  // is no need to probe the local KEK separately
+  Result created = aLockstore.DoCreateKek("local"_ns, kProfileKekId, ""_ns,
+                                          /* cache_timeout_ms */ 0);
+  if (created.isErr()) {
+    NS_WARNING("Failed to obtain local profile KEK");
+    return Err(created.unwrapErr());
+  }
+  return created.unwrap();
 }
 
 }  // namespace mozilla::security::lockstore

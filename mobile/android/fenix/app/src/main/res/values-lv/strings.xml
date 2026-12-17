@@ -43,14 +43,108 @@
   <string name="tab_manager_empty_normal_tabs_page_header">Izveidojiet jaunu cilni, lai sāktu meklēšanu</string>
   <!-- Tab tray multi select title in app bar. %1$d is the number of tabs selected -->
   <string name="tab_tray_multi_select_title">Atlasītas: %1$d</string>
+  <!-- Tab tray multi select title in app bar when no tabs are selected -->
+  <string name="tab_tray_multi_select_title_empty">Atlasīt cilnes</string>
   <!-- Label of button in create collection dialog for creating a new collection -->
   <string name="tab_tray_add_new_collection">Pievienot jaunu krājumu</string>
+  <!-- Label of editable text in create collection dialog for naming a new collection -->
+  <string name="tab_tray_add_new_collection_name">Nosaukums</string>
+  <!-- Label of button in save to collection dialog for selecting a current collection -->
+  <string name="tab_tray_select_collection">Izvēlēties kolekciju</string>
+  <!-- Content description for close button while in multiselect mode in tab tray -->
+  <string name="tab_tray_close_multiselect_content_description">Iziet no daudzatlases režīma</string>
+  <!-- The header text displayed on the synced tabs page when the user is not logged into an account. -->
+  <string name="tab_manager_empty_synced_tabs_page_header">Saņemiet cilnes no jebkuras ierīces</string>
   <!-- The supplementary text displayed on the synced tabs page when the user is not logged into an account. -->
   <string name="tab_manager_empty_synced_tabs_page_description">Jāpiesakās, lai pārvaldītu vienādotās cilnes no visām savām ierīcēm.</string>
   <!-- The action text displayed on the synced tabs page when the user is not logged into an account, prompting the user to sign into their account. When clicked, it takes the user to the account sign-in flow. -->
   <string name="tab_manager_empty_synced_tabs_page_sign_in_cta">Pieteikties</string>
+  <!-- Text for the button used to show all stories -->
+  <string name="homepage_all_stories">Visi stāsti</string>
+  <!--
+    Home - Bookmarks
+
+    Title for the home screen section with bookmarks.
+  -->
+  <string name="home_bookmarks_title">Grāmatzīmes</string>
+  <!-- Content description for the button which navigates the user to show all of their bookmarks. -->
+  <string name="home_bookmarks_show_all_content_description">Rādīt visas grāmatzīmes</string>
+  <!-- Text for the menu button to remove a recently saved bookmark from the user's home screen -->
+  <string name="home_bookmarks_menu_item_remove">Noņemt</string>
+  <!-- About content. %1$s is the name of the app (for example "Firefox"). -->
+  <string name="about_content" tools:ignore="BrandUsage">%1$s ir izstrādājusi Mozilla.</string>
+  <!--
+    Private Browsing
+
+    Text to be announced by the accessibility service to inform the user that the private browsing mode is currently active.
+  -->
+  <string name="private_browsing_a11y_session_announcement">Privātā pārlūkošanas sesija</string>
+  <!--
+    True Private Browsing Mode
+
+    Title for info card on private homescreen in True Private Browsing Mode.
+  -->
+  <string name="felt_privacy_desc_card_title">Neatstāj pēdas šajā ierīcē</string>
+  <!--
+    Description of private browsing mode displayed to users on the homepage when they enable private mode.
+    %1$s is the name of the app (for example "Firefox").
+  -->
+  <string name="felt_privacy_info_card_subtitle_3">Aizverot visas privātās cilnes, %1$s dzēš jūsu sīkdatnes, vēsturi un vietņu datus.</string>
+  <!--
+    Clickable portion of the explanation for private browsing that links the user to our
+    about privacy page.
+    This string is used in felt_privacy_info_card_subtitle as the text for the link.
+  -->
+  <string name="felt_privacy_info_card_subtitle_link_text">Kas varētu redzēt manu aktivitāti?</string>
+  <!--
+    Open in App "contextual feature recommendation" (CFR)
+
+    Text for the info message. %1$s is the name of the app (for example "Firefox").
+  -->
+  <string name="open_in_app_cfr_info_message_2">Varat iestatīt, lai %1$s automātiski atvērtu saites lietotnēs.</string>
+  <!-- Text for the positive action button -->
+  <string name="open_in_app_cfr_positive_button_text">Iet uz iestatījumiem</string>
+  <!-- Text for the negative action button -->
+  <string name="open_in_app_cfr_negative_button_text">Noraidīt</string>
+  <!-- Text for the info dialog when camera permissions have been denied but user tries to access a camera feature. -->
+  <string name="camera_permissions_needed_message">Nepieciešama piekļuve kamerai. Ejiet uz Android iestatījumiem, pieskarieties vienumam Atļaujas un pēc tam pieskarieties Atļaut.</string>
+  <!-- Text for the positive action button to go to Android Settings to grant permissions. -->
+  <string name="camera_permissions_needed_positive_button_text">Iet uz iestatījumiem</string>
+  <!-- Text for the negative action button to dismiss the dialog. -->
+  <string name="camera_permissions_needed_negative_button_text">Noraidīt</string>
+  <!-- Text for the banner message to tell users about our auto close feature. -->
+  <string name="tab_tray_close_tabs_banner_message">Iestatiet, lai atvērtās cilnes, kas nav skatītas pēdējās dienas, nedēļas vai mēneša laikā, tiktu automātiski aizvērtas.</string>
+  <!-- Text for the positive action button to go to Settings for auto close tabs. -->
+  <string name="tab_tray_close_tabs_banner_positive_button_text">Skatīt iestatījumus</string>
+  <!-- Text for the negative action button to dismiss the Close Tabs Banner. -->
+  <string name="tab_tray_close_tabs_banner_negative_button_text">Noraidīt</string>
+  <!-- Text for the banner message to tell users about our inactive tabs feature. -->
+  <string name="tab_tray_inactive_onboarding_message">Cilnes, kuras divu nedēļu laikā nav apskatītas, tiek pārvietotas šeit.</string>
+  <!-- Text for the action link to go to Settings for inactive tabs. -->
+  <string name="tab_tray_inactive_onboarding_button_text">Izslēgt iestatījumos</string>
+  <!-- Text for title for the auto-close dialog of the inactive tabs. -->
+  <string name="tab_tray_inactive_auto_close_title">Vai automātiski aizvērt pēc mēneša?</string>
+  <!--
+    Text for the body for the auto-close dialog of the inactive tabs.
+    %1$s is the name of the app (for example "Firefox").
+  -->
+  <string name="tab_tray_inactive_auto_close_body_2">%1$s var aizvērt cilnes, kuras neesat skatījis pēdējā mēneša laikā.</string>
+  <!-- Content description for close button in the auto-close dialog of the inactive tabs. -->
+  <string name="tab_tray_inactive_auto_close_button_content_description">Aizvērt</string>
+  <!-- Text for turn on auto close tabs button in the auto-close dialog of the inactive tabs. -->
+  <string name="tab_tray_inactive_turn_on_auto_close_button_2">Ieslēgt automātisko aizvēršanu</string>
+  <!--
+    Home screen icons - Long press shortcuts
+
+    Shortcut action to open new tab
+  -->
+  <string name="home_screen_shortcut_open_new_tab_2">Jauna cilne</string>
+  <!-- Shortcut action to open new private tab -->
+  <string name="home_screen_shortcut_open_new_private_tab_2">Jauna privātā cilne</string>
   <!-- Shortcut action to open Passwords screen -->
   <string name="home_screen_shortcut_passwords">Paroles</string>
+  <!-- Shortcut action to open uninstall survey -->
+  <string name="home_screen_shortcut_uninstall_survey">Noņemt, kāpēc?</string>
   <!--
     Recent Tabs
 
@@ -108,6 +202,10 @@
   <string name="browser_menu_sign_in">Pieteikties</string>
   <!-- Browser menu label to sign back in to sync on the device when the user's account needs to be reauthenticated -->
   <string name="browser_menu_sign_back_in_to_sync">Pieteikties atkārtoti, lai vienādotu</string>
+  <!-- Browser menu: status label for an authenticated user who has turned on sync on this device -->
+  <string name="browser_menu_sync_on_caption">Vienādošana ir ieslēgta</string>
+  <!-- Browser menu: status label for an authenticated user who has turned off sync on this device -->
+  <string name="browser_menu_sync_off_caption">Vienādošana ir izslēgta</string>
   <!-- Browser menu label that navigates to the Password screen -->
   <string name="browser_menu_passwords">Paroles</string>
   <!-- Content description (not visible, used by screen readers, etc.) for the heading of the menu opened from the customize menu screen to preview pending changes. It is read before the menu items. The items are shown for preview only and do nothing when tapped. -->
@@ -490,6 +588,8 @@
     when tapped, tabs are displayed in an expanded grid or list view, taking up the full screen.
   -->
   <string name="tab_groups_strip_expand_group_content_description">Izvērst, lai parādītu cilnes pilnekrāna skatā</string>
+  <!-- Content description (not visible, for screen readers etc.) for a tab's icon in the tab bar (which lists all the open tabs in the group). Tapping it switches to the corresponding tab. %1$s is the page title, or its URL when the page has no title (e.g. for the homepage, it would read "Homepage tab"). -->
+  <string name="tab_groups_strip_tab_content_description">%1$s cilne</string>
   <!-- Text shown on the edit button for a tab group on the three dot menu -->
   <string name="tab_group_three_dot_menu_edit">Labot</string>
   <!-- Text shown on the share button for a tab group on the three dot menu -->
@@ -537,14 +637,14 @@
   <!-- Broken site reason text for can’t sign in or register -->
   <string name="webcompat_reporter_reason_account2">Nevaru pieteikties vai reģistrēties</string>
   <!-- Unsubmitted crash dialog negative button to never be asked for the submission, displayed in all capital letters. -->
-  <string name="unsubmitted_crash_requested_by_devs_dialog_never_button_2" tools:ignore="UnusedResources">VAIRS NEKAD NERĀDĪT</string>
+  <string name="unsubmitted_crash_requested_by_devs_dialog_never_button_2">VAIRS NEKAD NERĀDĪT</string>
   <!-- Unsubmitted crash dialog positive button to submit crash report, displayed in all capital letters. -->
-  <string name="unsubmitted_crash_dialog_positive_button_3" tools:ignore="UnusedResources">NOSŪTĪT AVĀRIJAS ZIŅOJUMU</string>
+  <string name="unsubmitted_crash_dialog_positive_button_3">NOSŪTĪT AVĀRIJAS ZIŅOJUMU</string>
   <string name="unsubmitted_crash_dialog_learn_more">Uzzināt vairāk</string>
   <!-- Unsubmitted crash dialog button to open a web page with more details on the feature and privacy policy -->
   <string name="unsubmitted_crash_requested_by_devs_learn_more">Uzzināt vairāk</string>
   <!-- Unsubmitted crash dialog button to open a web page with more details on the feature and privacy policy, displayed in all capital letters. -->
-  <string name="unsubmitted_crash_requested_by_devs_learn_more_2" tools:ignore="UnusedResources">UZZINĀT VAIRĀK</string>
+  <string name="unsubmitted_crash_requested_by_devs_learn_more_2">UZZINĀT VAIRĀK</string>
   <!--
     Bookmarks
 
@@ -727,7 +827,7 @@
   <!-- Content description, used by tools like screenreaders, to press on the add new login button. -->
   <string name="saved_logins_add_new_login_button_content_description">Pievienot jaunu pieteikšanās vienumu</string>
   <!-- Message displayed in the authentication prompt shown, asking the user to unlock the device in order to use autofill with saved passwords. -->
-  <string name="logins_biometric_prompt_autofill_message">Atbloķēt, lai izmantotu saglabātās paroles</string>
+  <string name="logins_biometric_prompt_autofill_message">Atslēgt, lai izmantotu saglabātās paroles</string>
   <!-- Text that links to additional information about the Email Masks -->
   <string name="preferences_email_masks_suggest_learn_more">Uzzināt vairāk</string>
   <!-- Title for the browser VPN settings screen (displayed in the app bar) -->
@@ -813,6 +913,8 @@
   <string name="automotive_authentication_setup_dialog_set_up_now">Iestatīt tagad</string>
   <!-- Secondary button of the dialog shown on Android Automotive OS (in cars). Tapping closes the dialogue and cancels the action that triggered the dialogue. -->
   <string name="automotive_authentication_setup_dialog_cancel">Atcelt</string>
+  <!-- Title of the authentication prompt shown on Android Automotive OS (in cars) before allowing users to sign in to their account, which syncs their saved passwords and payment methods to the car -->
+  <string name="automotive_authentication_sign_in_prompt_title">Atslēdziet, lai pieteiktos</string>
   <!-- Title of the "Add address" screen -->
   <string name="addresses_add_address">Pievienot adresi</string>
   <!-- Title of the "Edit address" screen -->
@@ -991,6 +1093,29 @@
     Name of the football club shown in the Wrexham widget header, the Wrexham wallpapers section title and the title of shared match pages. Wrexham AFC is a football club from Wrexham, Wales. “Wrexham AFC” is the club’s name. Use the name the club is known by in your language, if it has one: in Welsh, “CPD Wrecsam”.
   -->
   <string name="wrexham_afc_team_name">Wrexham AFC</string>
+  <!--
+    Title of the sports widget, displayed when the user is being onboarded to the wrexham widget.
+    %1$s is the team name (for example, "Wrexham AFC")..
+  -->
+  <string name="wrex_widget_onboarding_title">Sekojiet %1$s jaunumiem</string>
+  <!--
+    Body of the sports widget, displayed when the user is being onboarded to the Wrexham widget.
+    Includes results, live scores for the Wrexham AFC club.
+  -->
+  <string name="wrex_widget_onboarding_description">Saņemiet spēļu rezultātus un citu informāciju tiešsaistē.</string>
+  <!-- Label for the button in the Wrexham sports widget. -->
+  <string name="wrex_widget_get_started">Sāksim</string>
+  <!--
+    Title of the sports widget, displayed when the current season is over and there are no upcoming matches. Similar to the expression
+    "until next time" used at the end of a show, it uses playful language and the match "kick-off" reference to convey that the widget will be
+    back with matches and standings when the next season starts.
+  -->
+  <string name="wrex_widget_offboarding_title">Līdz nākamajam mača sākumam</string>
+  <!--
+    Body of the sports widget, displayed when the current season is over and there are no upcoming matches. Conveys the user should come back
+    later for match information (when the next season starts).
+  -->
+  <string name="wrex_widget_offboarding_description">Pārbaudiet vēlāk, lai uzzinātu nākamo spēli</string>
   <!-- Label shown on the sports widget scoreboard when a match is currently being played live. -->
   <string name="wrex_widget_match_live">TIEŠRAIDE</string>
   <!-- Label shown on the sports widget match status badge when the start of a match has been delayed. -->

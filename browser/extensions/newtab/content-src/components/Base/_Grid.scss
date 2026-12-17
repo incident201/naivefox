@@ -154,9 +154,7 @@
 }
 
 // The widgets section should have some bottom margin if Recommended stories or Recent Activity are not present.
-.nova-enabled
-.content-full-width:not(:has(.layout-content-column.has-feed, .layout-highlights-column))
-.widgets-section-container {
+.nova-enabled .content-full-width:not(:has(.layout-content-column.has-feed, .layout-highlights-column)) .widgets-section-container {
   margin-block-end: var(--space-xxlarge);
 }
 
@@ -168,12 +166,7 @@
 // .spaces-thematic is listed because a thematic space holds the same pair, so its
 // columns need the same boxes and panels; only the grid they sit in differs, and
 // that lives in _Spaces.scss.
-.nova-enabled
-.content-full-width:is(
-  .side-by-side-content-lead,
-  .side-by-side-widgets-lead,
-  .spaces-thematic
-) {
+.nova-enabled .content-full-width:is(.side-by-side-content-lead, .side-by-side-widgets-lead, .spaces-thematic) {
   // Clears the shortcuts above and the bottom of the page below. The panel
   // bleeds --space-medium outward, so each margin loses that much; the end one
   // is against the page edge and needs more left over than the start does.
@@ -381,15 +374,13 @@
   max-inline-size: --col-span(21);
 }
 
-.nova-enabled
-.content-full-width.side-by-side-content-lead.side-by-side-active.side-by-side-five {
+.nova-enabled .content-full-width.side-by-side-content-lead.side-by-side-active.side-by-side-five {
   @include at-band-fits-pair(4) {
     grid-template-columns: --col-span(16) --col-span(4);
   }
 }
 
-.nova-enabled
-.content-full-width.side-by-side-widgets-lead.side-by-side-active.side-by-side-five {
+.nova-enabled .content-full-width.side-by-side-widgets-lead.side-by-side-active.side-by-side-five {
   @include at-band-fits-pair(4) {
     grid-template-columns: --col-span(4) --col-span(16);
   }
@@ -410,6 +401,38 @@
   grid-row: 1 / span 2;
 }
 
+// The leading and trailing row pairs shrink only against a definite height,
+// and equally, so the content stays centered once it runs out of room.
+.nova-enabled.container.logo-in-content:not(.top-sites-only) {
+  grid-template-rows:
+    repeat(2, minmax(0, var(--row-height)))
+    auto auto auto
+    repeat(2, minmax(0, var(--row-height)))
+    1fr;
+  align-content: start;
+  // Runs over .nova-outer-wrapper's padding-block-end, which the credit below
+  // fills itself.
+  // stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens
+  height: calc(100vh - var(--nova-outer-wrapper-padding-block-start));
+  // stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens
+  margin-block-end: calc(-1 * var(--nova-outer-wrapper-padding-block-end));
+
+  // In the trailing rows, so the credit follows the content once it overflows
+  // rather than staying pinned to #root's bottom edge over the cards. Sized
+  // like the padding-block-end strip it used to sit in.
+  .wallpaper-attribution {
+    position: static;
+    grid-row: 6 / -1;
+    grid-column: 1 / -1;
+    align-self: end;
+    justify-self: start;
+    align-content: end;
+    // stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens
+    block-size: var(--nova-outer-wrapper-padding-block-end);
+    padding-block-end: var(--space-large);
+  }
+}
+
 .nova-enabled.logo-in-content .content {
   grid-row: 3 / span 2;
 }
@@ -419,13 +442,18 @@
   min-height: 75vh;
 }
 
+// Same shrinking leading rows as above, against this layout's own 75vh.
+.nova-enabled.container.logo-in-content.top-sites-only {
+  grid-template-rows: repeat(2, minmax(0, var(--row-height)));
+  align-content: safe center;
+  height: 75vh;
+}
+
 // The layout-*-column wrappers are display: contents outside side-by-side, so their
 // children are the band's own grid items and need the same treatment. Inside it each
 // column is a grid, and these declarations apply to its children instead.
 .nova-enabled :is(.content, .content-full-width) > *,
-.nova-enabled .content-full-width
-> :is(.layout-content-column, .layout-highlights-column)
-> * {
+.nova-enabled .content-full-width > :is(.layout-content-column, .layout-highlights-column) > * {
   grid-column: 1 / -1;
   container-type: inline-size;
   container-name: component;

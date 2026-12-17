@@ -9,10 +9,12 @@
 const BROWSER_TOOLBOX_WINDOW_URL =
   "chrome://devtools/content/framework/browser-toolbox/window.html";
 const CHROME_DEBUGGER_PROFILE_NAME = "chrome_debugger_profile";
+const PROCESS_QUIT_TIMEOUT_MS = 5000;
 
 import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
 import { require } from "resource://devtools/shared/loader/Loader.sys.mjs";
 import { Subprocess } from "resource://gre/modules/Subprocess.sys.mjs";
+import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
 const {
@@ -94,6 +96,7 @@ export class BrowserToolboxLauncher extends EventEmitter {
   #loader;
   #port;
   #telemetry = new Telemetry();
+  #transports = new Set();
 
   /**
    * Constructor for creating a process that will hold a chrome toolbox.
@@ -171,6 +174,7 @@ export class BrowserToolboxLauncher extends EventEmitter {
       webSocket: chromeDebuggingWebSocket,
     };
     const listener = new SocketListener(this.#devToolsServer, socketOptions);
+    listener.on("accepted", transport => this.#transports.add(transport));
     listener.open();
     this.#listener = listener;
     this.#port = listener.port;
@@ -197,11 +201,11 @@ export class BrowserToolboxLauncher extends EventEmitter {
 
     let debuggingProfileDir = Services.dirsvc.get("ProfD", Ci.nsIFile);
     if (bts?.isBackgroundTaskMode) {
-      // Background tasks run with a temporary ephemeral profile.  We move the
-      // browser toolbox profile out of that ephemeral profile so that it has
-      // alonger life then the background task profile.  This preserves
-      // breakpoints, etc, across repeated debugging invocations.  This
-      // directory is close to the background task temporary profile name(s),
+      // Most background tasks run with a temporary ephemeral profile.  We move
+      // the browser toolbox profile out of the background task profile so that
+      // it has a longer life than an ephemeral background task profile.  This
+      // preserves breakpoints, etc, across repeated debugging invocations.
+      // This directory is close to the background task temporary profile name(s),
       // but doesn't match the prefix that will get purged by the stale
       // ephemeral profile cleanup mechanism.
       //
@@ -211,6 +215,10 @@ export class BrowserToolboxLauncher extends EventEmitter {
       // `/tmp/MozillaBackgroundTask-<HASH>-success`
       // and sibling directory browser toolbox profile
       // `/tmp/MozillaBackgroundTask-<HASH>-chrome_debugger_profile-success`
+      //
+      // For tasks with a persistent profile, such as `backgroundupdate`, the
+      // browser toolbox profile is a sibling of the salted persistent profile
+      // directory instead.
       //
       // See `BackgroundTasks::Shutdown` for ephemeral profile cleanup details.
       debuggingProfileDir = debuggingProfileDir.parent;
@@ -244,7 +252,7 @@ export class BrowserToolboxLauncher extends EventEmitter {
     prefsFile.append("prefs.js");
 
     if (bts?.isBackgroundTaskMode) {
-      // Background tasks run under a temporary profile.  In order to set
+      // Background tasks don't run under the default profile.  In order to set
       // preferences for the launched browser toolbox, take the preferences from
       // the default profile.  This is the standard pattern for controlling
       // background task settings.  Without this, there'd be no way to increase
@@ -441,8 +449,38 @@ export class BrowserToolboxLauncher extends EventEmitter {
     // Instead we should let it auto-destroy itself once the last connection is closed.
     this.#devToolsServer = null;
 
-    this.#dbgProcess.stdout.close();
+    const transports = [...this.#transports];
+    this.#transports.clear();
+    // When the parent process quits, nothing waits for close() to finish, and
+    // the parent process can exit before the timeout below. A browser toolbox
+    // process which does not quit by itself, for example because it is still
+    // opening the toolbox, would then outlive the parent process. So while the
+    // parent process quits, close() kills the process right away.
+    if (
+      this.#dbgProcess.exitCode === null &&
+      transports.length &&
+      !Services.startup.shuttingDown
+    ) {
+      // Closing the connections makes the browser toolbox process quit by
+      // itself.
+      for (const transport of transports) {
+        transport.close();
+      }
+
+      let timeoutId;
+      // Wait for the process to exit. If anything goes wrong and it still
+      // runs after the timeout, the kill() below kills it.
+      await Promise.race([
+        this.#dbgProcess.wait(),
+        new Promise(resolve => {
+          timeoutId = setTimeout(resolve, PROCESS_QUIT_TIMEOUT_MS);
+        }),
+      ]);
+      clearTimeout(timeoutId);
+    }
+
     await this.#dbgProcess.kill();
+    this.#dbgProcess.stdout.close();
 
     this.#telemetry.toolClosed("jsbrowserdebugger", this);
 

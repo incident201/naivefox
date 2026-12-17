@@ -55,12 +55,9 @@ namespace js {
 namespace jit {
 
 // Parse the Linux kernel cpuinfo features. This is also used to parse the
-// override features which has some extensions: 'armv7', 'align' and 'hardfp'.
+// override features which has some extensions: 'armv7' and 'hardfp'.
 static auto ParseARMCpuFeatures(const char* features, bool override = false) {
   ARMCapabilities capabilities{};
-
-  // For ease of running tests we want it to be the default to fixup faults.
-  bool fixupAlignmentFault = true;
 
   for (;;) {
     char ch = *features;
@@ -103,12 +100,7 @@ static auto ParseARMCpuFeatures(const char* features, bool override = false) {
       capabilities += ARMCapability::FPHP;
     } else if (name == "armv7") {
       capabilities += ARMCapability::ARMv7;
-    } else if (name == "align") {
-      capabilities +=
-          {ARMCapability::AlignmentFault, ARMCapability::FixupFault};
 #if defined(JS_SIMULATOR_ARM)
-    } else if (name == "nofixup") {
-      fixupAlignmentFault = false;
     } else if (name == "hardfp") {
       capabilities += ARMCapability::UseHardFpABI;
 #endif
@@ -116,10 +108,6 @@ static auto ParseARMCpuFeatures(const char* features, bool override = false) {
       fprintf(stderr, "Warning: unexpected ARM feature at: %s\n", features);
     }
     features = end;
-  }
-
-  if (!fixupAlignmentFault) {
-    capabilities -= ARMCapability::FixupFault;
   }
 
   return capabilities;
@@ -210,9 +198,7 @@ static auto ParseARMHwCapFlags(const char* armHwCap) {
         "  vfpd32   \n"
         "  fphp     \n"
         "  armv7    \n"
-        "  align    - unaligned accesses will trap and be emulated\n"
 #ifdef JS_SIMULATOR_ARM
-        "  nofixup  - disable emulation of unaligned accesses\n"
         "  hardfp   \n"
 #endif
         "\n");
@@ -262,14 +248,9 @@ static auto ReadARMHwCapFlags() {
   ARMCapabilities capabilities{};
 
 #ifdef JS_SIMULATOR_ARM
-  // ARMCapability::FixupFault is on by default even if
-  // ARMCapability::AlignmentFault is not on by default, because some memory
-  // access instructions always fault. Notably, this is true for floating point
-  // accesses.
   capabilities += {
-      ARMCapability::ARMv7,      ARMCapability::VFP,  ARMCapability::VFPv3,
-      ARMCapability::VFPv4,      ARMCapability::Neon, ARMCapability::IDivA,
-      ARMCapability::FixupFault,
+      ARMCapability::ARMv7, ARMCapability::VFP,  ARMCapability::VFPv3,
+      ARMCapability::VFPv4, ARMCapability::Neon, ARMCapability::IDivA,
   };
 #else
 

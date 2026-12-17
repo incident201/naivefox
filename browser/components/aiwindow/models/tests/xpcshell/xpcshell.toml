@@ -5,6 +5,8 @@ run-if = [
 head = "head.js"
 firefox-appdir = "browser"
 
+["test_AITask.js"]
+
 ["test_AuthImplSelector.js"]
 
 ["test_Chat.js"]
@@ -54,6 +56,8 @@ firefox-appdir = "browser"
 ["test_TelemetryUtils.js"]
 
 ["test_TitleGeneration.js"]
+
+["test_ToolBroker.js"]
 
 ["test_ToolDefinitions.js"]
 

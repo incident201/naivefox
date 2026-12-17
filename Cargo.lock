@@ -3630,10 +3630,6 @@ name = "multiversion-macros"
 version = "0.8.0"
 
 [[patch.unused]]
-name = "num-derive"
-version = "0.5.999"
-
-[[patch.unused]]
 name = "objc"
 version = "0.2.7"
 source = "git+https://github.com/glandium/rust-objc?rev=4de89f5aa9851ceca4d40e7ac1e2759410c04324#4de89f5aa9851ceca4d40e7ac1e2759410c04324"

@@ -749,6 +749,28 @@ def target_tasks_promote_desktop(full_task_graph, parameters, graph_config):
     return [l for l, t in full_task_graph.tasks.items() if filter(t)]
 
 
+@register_target_task("promote_partner")
+def target_tasks_promote_partner(full_task_graph, parameters, graph_config):
+    kinds = []
+    if parameters["release_enable_partner_repack"]:
+        kinds.append("release-partner-repack")
+    if parameters["release_enable_partner_attribution"]:
+        kinds.append("release-partner-attribution")
+    return [
+        label
+        for label, task in full_task_graph.tasks.items()
+        if task.kind.startswith(tuple(kinds))
+        and task.attributes.get("shipping_phase") == "promote"
+    ]
+
+
+@register_target_task("push_partner")
+def target_tasks_push_partner(full_task_graph, parameters, graph_config):
+    return [
+        label for label in full_task_graph.tasks if label == "firefox-push-to-release"
+    ]
+
+
 @register_target_task("push_desktop")
 def target_tasks_push_desktop(full_task_graph, parameters, graph_config):
     """Select the set of tasks required to push a build of desktop to cdns.
@@ -903,12 +925,12 @@ def target_tasks_general_perf_testing(full_task_graph, parameters, graph_config)
     Select tasks required for running performance tests 3 times a week.
     """
 
-    def filter(task):
+    def filter(task):  # noqa: PLR0912
         platform = task.attributes.get("test_platform")
         attributes = task.attributes
         if attributes.get("unittest_suite") != "raptor":
             return False
-        if attributes.get("ab_profiles"):
+        if attributes.get("ab_profiles") or attributes.get("ab_task"):
             return False
 
         try_name = attributes.get("raptor_try_name")
@@ -1847,6 +1869,7 @@ def retrigger_perftests_autoland_commits(full_task_graph, parameters, graph_conf
             (
                 "perftest-android-hw-a55-aarch64-shippable-startup-fenix" in task.label
                 and "simple" not in task.label
+                and "storage-applink" not in task.label
             )
             or "test-windows11-64-24h2-shippable/opt-browsertime-benchmark-firefox-speedometer3"
             in task.label

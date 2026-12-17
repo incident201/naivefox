@@ -101,7 +101,6 @@ class MOZ_STACK_CLASS gfxVarsCollectUpdates;
   _(UseGLSwizzle, bool, true)                                      \
   _(ForceSubpixelAAWherePossible, bool, false)                     \
   _(UseAHardwareBufferSharedSurfaceWebglOop, bool, false)          \
-  _(UseEGL, bool, false)                                           \
   _(DrmRenderDevice, nsCString, nsCString())                       \
   _(UseDMABuf, bool, false)                                        \
   _(UseDMABufYUVDirectComposition, bool, false)                    \
@@ -151,6 +150,7 @@ class MOZ_STACK_CLASS gfxVarsCollectUpdates;
   _(AllowMetalAngleWebGL, bool, false)                             \
   _(CanUseVulkanHardwareVideoDecoding, bool, false)                \
   _(AllowVulkanANGLE, bool, false)                                 \
+  _(WaylandWideGamutOutput, bool, false)                           \
   GFX_VARS_LIST_ANDROID(_)                                         \
 /* Add new entries above this line. */
 

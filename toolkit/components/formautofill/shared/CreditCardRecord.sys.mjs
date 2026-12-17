@@ -4,7 +4,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { CreditCard } from "resource://gre/modules/CreditCard.sys.mjs";
-import { FormAutofillNameUtils } from "resource://gre/modules/shared/FormAutofillNameUtils.sys.mjs";
+import { FormAutofillNameUtils } from "moz-src:///toolkit/components/formautofill/shared/FormAutofillNameUtils.sys.mjs";
 import { FormAutofill } from "resource://autofill/FormAutofill.sys.mjs";
 
 /**
@@ -125,6 +125,7 @@ export class CreditCardRecord {
     this.#normalizeCCExpirationDateFields(creditCard);
     this.#normalizeCCTypeFields(creditCard);
     this.#normalizeCCSecurityCodeFields(creditCard);
+    this.#normalizeCCLabelFields(creditCard);
   }
 
   static #normalizeCCNameFields(creditCard) {
@@ -183,6 +184,12 @@ export class CreditCardRecord {
       creditCard["cc-csc"] = securityCode;
     } else {
       delete creditCard["cc-csc"];
+    }
+  }
+
+  static #normalizeCCLabelFields(creditCard) {
+    if (creditCard["cc-label"]) {
+      creditCard["cc-label"] = String(creditCard["cc-label"]).trim();
     }
   }
 }

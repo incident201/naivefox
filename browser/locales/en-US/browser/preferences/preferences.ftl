@@ -466,10 +466,6 @@ preferences-zoom-text-only =
 preferences-text-zoom-override-warning2 =
     .message = If “Zoom text only” is on and your default zoom isn’t 100%, some sites might not display content correctly.
 
-language-header = Language
-
-choose-language-description = Choose your preferred language for displaying pages
-
 website-language-heading =
   .label = Website language
   .description = Some web pages are displayed in multiple languages. Choose languages in your preferred order.
@@ -500,14 +496,6 @@ website-remove-language-button =
   .aria-label = Remove { $locale }
   .title = Remove { $locale }
 
-choose-button =
-    .label = Choose…
-    .accesskey = o
-
-choose-browser-language-description = Choose the languages used to display menus, messages, and notifications from { -brand-short-name }.
-manage-browser-languages-button =
-  .label = Set Alternatives…
-  .accesskey = l
 confirm-browser-language-change-description = Restart { -brand-short-name } to apply these changes
 confirm-browser-language-change-button = Apply and Restart
 
@@ -1969,9 +1957,6 @@ addon-recommendations3 =
     .description = Get extension recommendations to improve your browsing experience.
 
 ## Privacy Section - Security
-##
-## It is important that wording follows the guidelines outlined on this page:
-## https://developers.google.com/safe-browsing/developers_guide_v2#AcceptableUsage
 
 browsing-protection-group2 =
     .label = Deceptive content and dangerous software protection

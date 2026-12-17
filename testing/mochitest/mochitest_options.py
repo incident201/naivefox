@@ -387,15 +387,6 @@ class MochitestArguments(ArgumentContainer):
             },
         ],
         [
-            ["--conditioned-profile"],
-            {
-                "dest": "conditionedProfile",
-                "action": "store_true",
-                "default": False,
-                "help": "Download and run with a full conditioned profile.",
-            },
-        ],
-        [
             ["--testing-modules-dir"],
             {
                 "dest": "testingModulesDir",
@@ -969,7 +960,7 @@ class MochitestArguments(ArgumentContainer):
         "isolated_process": False,
     }
 
-    def validate(self, parser, options, context):
+    def validate(self, parser, options, context):  # noqa: PLR0912, PLR0915
         """Validate generic options."""
 
         # and android/iOS doesn't use 'app' the same way, so skip validation

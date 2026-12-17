@@ -27,6 +27,7 @@ import mozilla.appservices.fxaclient.FxaState
 import mozilla.appservices.syncmanager.DeviceSettings
 import mozilla.components.concept.base.crash.Breadcrumb
 import mozilla.components.concept.base.crash.CrashReporting
+import mozilla.components.concept.fxa.FxaService
 import mozilla.components.concept.sync.AccountEvent
 import mozilla.components.concept.sync.AccountEventsObserver
 import mozilla.components.concept.sync.AccountObserver
@@ -49,6 +50,7 @@ import mozilla.components.service.fxa.SharedPrefAccountStorage
 import mozilla.components.service.fxa.StorageWrapper
 import mozilla.components.service.fxa.emitSyncFailedFact
 import mozilla.components.service.fxa.into
+import mozilla.components.service.fxa.sync.ConnectResult
 import mozilla.components.service.fxa.sync.SharedPrefsSyncStateStorage
 import mozilla.components.service.fxa.sync.SyncConnectionState
 import mozilla.components.service.fxa.sync.SyncManager
@@ -205,8 +207,14 @@ open class FxaAccountManager(
         // new config.
         // Merits of allowing applications to re-configure SyncConfig after initialization are under
         // question, however: currently, we do not use that capability.
+        //
+        // With per-device engine choices, this is only the engines which can be offered as
+        // choices; which are enabled is up to `SyncEnginesStorage`.
         return syncConfig?.supportedEngines
     }
+
+    /** @return Whether the choice of engines to sync is specific to this device. See [SyncConfig.perDeviceSyncing]. */
+    fun isPerDeviceSyncing(): Boolean = syncConfig?.perDeviceSyncing == true
 
     /**
      * Request an immediate synchronization, as configured according to [syncConfig].
@@ -258,6 +266,34 @@ open class FxaAccountManager(
     suspend fun setEngineEnabled(engine: SyncEngine, enabled: Boolean) =
         withContext(coroutineContext) {
             syncManager?.setEngineEnabled(engine, enabled)
+        }
+
+    /**
+     * Connects sync on this device, persisting that sync is connected.
+     *
+     * @return [ConnectResult.Success] once sync is connected, or a [ConnectResult.Failure] describing what is needed
+     *   (authentication or sync authorization) before sync can be connected.
+     * @throws IllegalStateException if sync is not configured.
+     */
+    suspend fun connectSync(): ConnectResult =
+        withContext(coroutineContext) {
+            checkNotNull(syncManager) {
+                    "Sync is not configured. Construct this class with a 'syncConfig'."
+                }
+                .connect()
+        }
+
+    /**
+     * Disconnects sync on this device, persisting that sync is disconnected.
+     *
+     * @throws IllegalStateException if sync is not configured.
+     */
+    suspend fun disconnectSync(): Unit =
+        withContext(coroutineContext) {
+            checkNotNull(syncManager) {
+                    "Sync is not configured. Construct this class with a 'syncConfig'."
+                }
+                .disconnect()
         }
 
     /**
@@ -561,14 +597,25 @@ open class FxaAccountManager(
                         resetAccount()
                         notifyObservers { onLoggedOut() }
                     }
-                    is Event.Account.BeginEmailFlow,
+                    is Event.Account.BeginEmailFlow -> {
+                        resetAccount()
+                        notifyObservers {
+                            val services = setOfNotNull(FxaService.fromString(via.service))
+                            onFlowError(AuthFlowError.FailedToBeginAuth(services))
+                        }
+                    }
                     is Event.Account.BeginPairingFlow -> {
                         resetAccount()
-                        notifyObservers { onFlowError(AuthFlowError.FailedToBeginAuth) }
+                        notifyObservers {
+                            val services = setOfNotNull(FxaService.fromString(via.service))
+                            onFlowError(AuthFlowError.FailedToBeginAuth(services))
+                        }
                     }
                     is Event.Progress.AuthData -> {
                         resetAccount()
-                        notifyObservers { onFlowError(AuthFlowError.FailedToCompleteAuth) }
+                        notifyObservers {
+                            onFlowError(AuthFlowError.FailedToCompleteAuth(via.authData.authType.services))
+                        }
                     }
                     else -> Unit
                 }
@@ -576,7 +623,9 @@ open class FxaAccountManager(
                 when (via) {
                     is Event.Account.Start -> {
                         if (authenticationSideEffects()) {
-                            notifyObservers { onAuthenticated(account, AuthType.Existing) }
+                            notifyObservers {
+                                onAuthenticated(account = account, authType = AuthType.Existing)
+                            }
                             refreshProfile(ignoreCache = false)
                         } else {
                             throw AccountManagerException.AuthenticationSideEffectsFailed()
@@ -584,7 +633,9 @@ open class FxaAccountManager(
                     }
                     is Event.Progress.AuthData -> {
                         if (authenticationSideEffects()) {
-                            notifyObservers { onAuthenticated(account, via.authData.authType) }
+                            notifyObservers {
+                                onAuthenticated(account = account, authType = via.authData.authType)
+                            }
                             ensureCapabilities()
                             refreshProfile(ignoreCache = false)
                         } else {
@@ -595,7 +646,9 @@ open class FxaAccountManager(
                     Event.Account.AccessTokenKeyError -> {
                         // Should we also call authenticationSideEffects here?
                         // (https://bugzilla.mozilla.org/show_bug.cgi?id=1865086)
-                        notifyObservers { onAuthenticated(account, AuthType.Recovered) }
+                        notifyObservers {
+                            onAuthenticated(account = account, authType = AuthType.Recovered)
+                        }
                         ensureCapabilities()
                         refreshProfile(ignoreCache = true)
                     }
@@ -701,11 +754,11 @@ open class FxaAccountManager(
             val reason =
                 when (authType) {
                     is AuthType.OtherExternal,
-                    AuthType.Signin,
-                    AuthType.Signup,
+                    is AuthType.Signin,
+                    is AuthType.Signup,
                     AuthType.MigratedReuse,
                     AuthType.MigratedCopy,
-                    AuthType.Pairing -> SyncReason.FirstSync
+                    is AuthType.Pairing -> SyncReason.FirstSync
                     AuthType.Existing,
                     AuthType.Recovered -> SyncReason.Startup
                 }

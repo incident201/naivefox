@@ -70,7 +70,6 @@ import mozilla.components.feature.prompts.dialog.SaveLoginDialogFragment
 import mozilla.components.feature.prompts.dialog.WebAuthnRelatedOriginDialogFragment
 import mozilla.components.feature.prompts.emailmask.EmailMaskDelegate
 import mozilla.components.feature.prompts.facts.AddressAutofillDialogFacts
-import mozilla.components.feature.prompts.facts.CreditCardAutofillDialogFacts
 import mozilla.components.feature.prompts.file.FilePicker.Companion.FILE_PICKER_ACTIVITY_REQUEST_CODE
 import mozilla.components.feature.prompts.login.LoginDelegate
 import mozilla.components.feature.prompts.login.LoginPicker
@@ -3566,61 +3565,6 @@ class PromptFeatureTest {
     }
 
     @Test
-    fun `WHEN SaveCreditCard is handled THEN the credit card save prompt shown fact is emitted`() =
-        runTest(testDispatcher) {
-            val feature =
-                PromptFeature(
-                    activity = mock(),
-                    store = store,
-                    fragmentManager = fragmentManager,
-                    tabsUseCases = mock(),
-                    creditCardValidationDelegate = mock(),
-                    isCreditCardAutofillEnabled = { true },
-                    fileUploadsDirCleaner = mock(),
-                    isEmailMaskFeatureEnabled = { false },
-                    isSuggestEmailMaskEnabled = { false },
-                    onNeedToRequestPermissions = {},
-                )
-            val creditCardEntry =
-                CreditCardEntry(
-                    guid = "1",
-                    name = "CC",
-                    number = "4111111111111110",
-                    expiryMonth = "5",
-                    expiryYear = "2030",
-                    cardType = "",
-                    cardCvv = null,
-                )
-            val request =
-                PromptRequest.SaveCreditCard(
-                    creditCard = creditCardEntry,
-                    onConfirm = {},
-                    onDismiss = {},
-                )
-            val session: TabSessionState = mock()
-            val sessionId = "sessionId"
-            `when`(session.id).thenReturn(sessionId)
-
-            CollectionProcessor.withFactCollection { facts ->
-                feature.handleDialogsRequest(
-                    promptRequest = request,
-                    session = session,
-                )
-
-                val fact =
-                    facts.find {
-                        it.item == CreditCardAutofillDialogFacts.Items.AUTOFILL_CREDIT_CARD_SAVE_PROMPT_SHOWN
-                    }!!
-                assertEquals(Component.FEATURE_PROMPTS, fact.component)
-                assertEquals(Action.DISPLAY, fact.action)
-                assertEquals(
-                    CreditCardAutofillDialogFacts.Items.AUTOFILL_CREDIT_CARD_SAVE_PROMPT_SHOWN,
-                    fact.item,
-                )
-            }
-        }
-
-    @Test
     fun `GIVEN isAddressAutofillEnabled is false WHEN SaveAddress request is handled THEN dismiss SaveAddress`() =
         runTest(testDispatcher) {
             val promptRequest =
@@ -3731,7 +3675,55 @@ class PromptFeatureTest {
         }
 
     @Test
-    fun `WHEN promptRequest is updated THEN the replaced active prompt will be dismissed`() =
+    fun `WHEN promptRequest is updated THEN the active prompt is updated in place`() =
+        runTest(testDispatcher) {
+            val feature =
+                spy(
+                    PromptFeature(
+                        activity = mock(),
+                        store = store,
+                        fragmentManager = fragmentManager,
+                        mainDispatcher = testDispatcher,
+                        tabsUseCases = mock(),
+                        shareDelegate = mock(),
+                        exitFullscreenUsecase = mock(),
+                        fileUploadsDirCleaner = mock(),
+                        isEmailMaskFeatureEnabled = { false },
+                        isSuggestEmailMaskEnabled = { false },
+                        onNeedToRequestPermissions = {},
+                    )
+                )
+            feature.start()
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val previousPrompt =
+                SingleChoice(
+                    choices = arrayOf(),
+                    onConfirm = {},
+                    onDismiss = {},
+                )
+            val updatedPrompt = previousPrompt.copy(choices = arrayOf(Choice(id = "1", label = "Option")))
+            store.dispatch(ContentAction.UpdatePromptRequestAction(tabId, previousPrompt))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val fragment = mock<ChoiceDialogFragment>()
+            whenever(fragment.shouldDismissOnLoad).thenReturn(true)
+            whenever(fragment.isStateSaved).thenReturn(true)
+            whenever(fragment.promptRequestUID).thenReturn(previousPrompt.uid)
+            feature.activePrompt = WeakReference(fragment)
+
+            store.dispatch(ContentAction.UpdatePromptRequestAction(tabId, updatedPrompt))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            verify(fragment).updateChoices(updatedPrompt.choices)
+            verify(feature, times(1)).onPromptRequested(any())
+            verify(fragment, never()).dismiss()
+            verify(fragment, never()).dismissAllowingStateLoss()
+            assertEquals(fragment, feature.activePrompt?.get())
+        }
+
+    @Test
+    fun `WHEN promptRequest is updated THEN the replaced active prompt will be dismissed if different type`() =
         runTest(testDispatcher) {
             val feature =
                 spy(
@@ -3759,7 +3751,7 @@ class PromptFeatureTest {
                     onDismiss = {},
                 )
             val updatedPrompt =
-                SingleChoice(
+                MultipleChoice(
                     choices = arrayOf(),
                     onConfirm = {},
                     onDismiss = {},

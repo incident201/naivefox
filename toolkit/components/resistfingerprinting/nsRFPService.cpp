@@ -439,6 +439,10 @@ void nsRFPService::PrefChanged(const char* aPref) {
       NS_WARNING_ASSERTION(NS_SUCCEEDED(rv),
                            "Failed to refresh the fingerprinting overrides");
     }
+    // nsContentUtils' RFP pref callback may run before this one and see the
+    // stale override list, so refresh the sandboxes again now that it's
+    // updated.
+    xpc::RefreshSandboxesRTPCallerType();
   } else if (pref.EqualsLiteral(GLEAN_DATA_SUBMISSION_PREF)) {
     if (XRE_IsParentProcess() &&
         !Preferences::GetBool(GLEAN_DATA_SUBMISSION_PREF, false)) {
@@ -1355,9 +1359,6 @@ nsresult nsRFPService::GetBrowsingSessionKey(
           RFPTarget::CanvasRandomization) &&
       !nsContentUtils::ShouldResistFingerprinting(
           "Checking the target activation globally without local context",
-          RFPTarget::WebGLRandomization) &&
-      !nsContentUtils::ShouldResistFingerprinting(
-          "Checking the target activation globally without local context",
           RFPTarget::EfficientCanvasRandomization)) {
     return NS_ERROR_NOT_AVAILABLE;
   }
@@ -1459,8 +1460,6 @@ Maybe<nsTArray<uint8_t>> nsRFPService::GenerateKey(nsIChannel* aChannel) {
   // protection currently.
   if (!nsContentUtils::ShouldResistFingerprinting(
           aChannel, RFPTarget::CanvasRandomization) &&
-      !nsContentUtils::ShouldResistFingerprinting(
-          aChannel, RFPTarget::WebGLRandomization) &&
       !nsContentUtils::ShouldResistFingerprinting(
           aChannel, RFPTarget::EfficientCanvasRandomization)) {
     return Nothing();
@@ -1697,7 +1696,7 @@ nsresult nsRFPService::GenerateCanvasKeyFromImageData(
   // There is no random key for this cookieJarSettings. This means that the
   // randomization is disabled. So, we can bail out from here without doing
   // anything.
-  if (NS_FAILED(rv)) {
+  if (NS_FAILED(rv) || randomKey.Length() != 32) {
     return NS_ERROR_FAILURE;
   }
 
@@ -3359,7 +3358,7 @@ nsresult nsRFPService::GenerateRandomizationKeyFromHash(
     nsACString& aHex) {
   MOZ_ASSERT(aHex.IsEmpty(), "aHex should be empty");
 
-  if (aRandomizationKeyStr.IsEmpty()) {
+  if (aRandomizationKeyStr.Length() != 32) {
     return NS_ERROR_INVALID_ARG;
   }
 

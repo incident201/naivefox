@@ -2,19 +2,24 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+virtual-list {
+  /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens -- matches the spacing between vertical tabs */
+  row-gap: var(--sidebar-panel-list-item-gap);
+}
+
 sidebar-tab-row {
   border-radius: var(--border-radius-circle);
   height: var(--sidebar-panel-list-item-height, var(--size-item-large));
   align-items: center;
 
   &:hover:not([selected]) {
-    background-color: var(--button-background-color-ghost-hover);
-    color: var(--button-text-color-ghost-hover);
+    background-color: var(--lwt-sidebar-item-background-color-hover, var(--button-background-color-ghost-hover));
+    color: var(--lwt-sidebar-item-text-color-hover, var(--button-text-color-ghost-hover));
   }
 
   &:active {
-    background-color: var(--button-background-color-ghost-active);
-    color: var(--button-text-color-ghost-active);
+    background-color: var(--lwt-sidebar-item-background-color-active, var(--button-background-color-ghost-active));
+    color: var(--lwt-sidebar-item-text-color-active, var(--button-text-color-ghost-active));
   }
 
   &:focus-visible {

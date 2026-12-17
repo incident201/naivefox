@@ -307,6 +307,17 @@ class Settings(
             default = { homescreenSections[HomeScreenSection.TOP_SITES] == true },
         )
 
+    /** Indicates whether the user last left the homepage shortcuts expanded. */
+    var topSitesExpanded by
+        booleanPreference(
+            appContext.getPreferenceKey(R.string.pref_key_top_sites_expanded),
+            default = false,
+        )
+
+    /** Indicates whether the homepage shortcuts should start expanded. */
+    val shouldExpandTopSites: Boolean
+        get() = FxNimbus.features.homepageShortcutsRememberExpanded.value().enabled && topSitesExpanded
+
     /** Indicates whether or not the top frecent sites are shown along with the pinned top sites. */
     var showTopFrecentSites by
         booleanPreference(
@@ -3597,6 +3608,29 @@ class Settings(
         booleanPreference(
             key = appContext.getPreferenceKey(R.string.pref_key_enable_sync_decoupling),
             default = { FxNimbus.features.accountSyncDecouple.value().enabled },
+        )
+
+    /**
+     * Whether per-device sync semantics are enabled. Once enabled, by Nimbus or the secret setting, they stay enabled,
+     * as going back could change the sync choices of other devices on the account, so setting `false` is ignored.
+     */
+    var syncPerDeviceEnabled: Boolean
+        get() {
+            if (!syncPerDeviceStored && FxNimbus.features.accountSyncPerDevice.value().enabled) {
+                syncPerDeviceStored = true
+            }
+            return syncPerDeviceStored
+        }
+        set(value) {
+            if (value) {
+                syncPerDeviceStored = true
+            }
+        }
+
+    private var syncPerDeviceStored by
+        booleanPreference(
+            key = appContext.getPreferenceKey(R.string.pref_key_sync_per_device_enabled),
+            default = false,
         )
 
     /**

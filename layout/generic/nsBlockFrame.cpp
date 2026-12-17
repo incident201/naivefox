@@ -2272,8 +2272,7 @@ void nsBlockFrame::Reflow(nsPresContext* aPresContext, ReflowOutput& aMetrics,
   // the bit will be cleared when no abspos descendant is found (we do not
   // proactively traverse this block's subtree to clear the bit when an abspos
   // frame is removed).
-  if (StaticPrefs::layout_abspos_fragment_aware_inline_cb_enabled() &&
-      HasAnyStateBits(NS_BLOCK_HAS_INLINE_ABSPOS_DESCENDANT) &&
+  if (HasAnyStateBits(NS_BLOCK_HAS_INLINE_ABSPOS_DESCENDANT) &&
       !aReflowInput.WillReflowAgainForClearance() &&
       !aPresContext->HasPendingInterrupt()) {
     ReflowAbsoluteDescendantsInInlineFrame(aPresContext, aReflowInput, aMetrics,
@@ -3160,7 +3159,7 @@ void nsBlockFrame::AlignContent(BlockReflowState& aState,
                           alignment == StyleAlignFlags::SPACE_AROUND ||
                           alignment == StyleAlignFlags::SPACE_EVENLY;
   const bool isEndAlign = alignment == StyleAlignFlags::END ||
-                          alignment == StyleAlignFlags::FLEX_END ||
+                          alignment == StyleAlignFlags::FLOW_END ||
                           alignment == StyleAlignFlags::LAST_BASELINE;
   if (!isEndAlign && !isCentered && !aState.mAlignContentShift) {
     // desired shift = 0, no cached shift to undo
@@ -8461,10 +8460,13 @@ void nsBlockFrame::RemoveFrameFromLine(nsIFrame* aChild,
                                        nsLineList::iterator aLine,
                                        nsFrameList& aFrameList,
                                        nsLineList& aLineList) {
-  aFrameList.RemoveFrame(aChild);
+  // Fix up mFirstChild before calling RemoveFrame, which would null out the
+  // next sibling.
   if (aChild == aLine->mFirstChild) {
-    aLine->mFirstChild = aChild->GetNextSibling();
+    aLine->mFirstChild =
+        aLine->GetChildCount() > 1 ? aChild->GetNextSibling() : nullptr;
   }
+  aFrameList.RemoveFrame(aChild);
   aLine->NoteFrameRemoved(aChild);
   if (aLine->GetChildCount() > 0) {
     aLine->MarkDirty();
@@ -8864,7 +8866,7 @@ static void DisplayLine(nsDisplayListBuilder* aBuilder,
   }
 
   if (aTextOverflow && aLineInLine) {
-    aTextOverflow->ProcessLine(collection, aLine.get(),
+    aTextOverflow->ProcessLine(aBuilder, collection, aLine.get(),
                                aLineNumberForTextOverflow);
   }
 

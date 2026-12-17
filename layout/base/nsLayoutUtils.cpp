@@ -1212,6 +1212,18 @@ bool nsLayoutUtils::IsProperAncestorFrameConsideringContinuations(
   return f && commonFirstContinuation == ancestorFirstContinuation;
 }
 
+/* static */
+bool nsLayoutUtils::IsAccessibleCaretFrame(const nsIFrame* aFrame) {
+  nsIContent* content = aFrame->GetContent();
+  if (!content || !content->IsInNativeAnonymousSubtree() ||
+      !content->IsElement()) {
+    return false;
+  }
+  const nsAttrValue* classes = content->AsElement()->GetClasses();
+  return classes &&
+         classes->Contains(nsGkAtoms::mozAccessiblecaret, eCaseMatters);
+}
+
 // static
 const nsIFrame* nsLayoutUtils::FillAncestors(
     const nsIFrame* aFrame, const nsIFrame* aStopAtAncestor,
@@ -7371,6 +7383,8 @@ SurfaceFromElementResult nsLayoutUtils::SurfaceFromElement(
       imgIContainer::FLAG_SYNC_DECODE | imgIContainer::FLAG_ASYNC_NOTIFY;
   if (aSurfaceFlags & SFE_NO_COLORSPACE_CONVERSION) {
     frameFlags |= imgIContainer::FLAG_DECODE_NO_COLORSPACE_CONVERSION;
+  } else if (aSurfaceFlags & SFE_TO_SRGB_COLORSPACE) {
+    frameFlags |= imgIContainer::FLAG_DECODE_TO_SRGB_COLORSPACE;
   }
   if (aSurfaceFlags & SFE_ALLOW_NON_PREMULT) {
     frameFlags |= imgIContainer::FLAG_DECODE_NO_PREMULTIPLY_ALPHA;
@@ -7687,8 +7701,8 @@ static bool IsInLetterFrame(nsIFrame* aFrame) {
 
 /* static */
 void nsLayoutUtils::AssertTreeOnlyEmptyNextInFlows(nsIFrame* aSubtreeRoot) {
-  NS_ASSERTION(aSubtreeRoot->GetPrevInFlow(),
-               "frame tree not empty, but caller reported complete status");
+  MOZ_ASSERT(aSubtreeRoot->GetPrevInFlow(),
+             "frame tree not empty, but caller reported complete status");
 
   // Also assert that text frames map no text.
   auto [start, end] = aSubtreeRoot->GetOffsets();
@@ -7699,8 +7713,8 @@ void nsLayoutUtils::AssertTreeOnlyEmptyNextInFlows(nsIFrame* aSubtreeRoot) {
   // done this, GetOffsets returns incorrect values.
   // For examples, see list of tests in
   // https://bugzilla.mozilla.org/show_bug.cgi?id=619021#c29
-  NS_ASSERTION(start == end || IsInLetterFrame(aSubtreeRoot),
-               "frame tree not empty, but caller reported complete status");
+  MOZ_ASSERT(start == end || IsInLetterFrame(aSubtreeRoot),
+             "frame tree not empty, but caller reported complete status");
 
   for (const auto& childList : aSubtreeRoot->ChildLists()) {
     for (nsIFrame* child : childList.mList) {
@@ -9228,6 +9242,14 @@ Maybe<ScrollMetadata> nsLayoutUtils::GetRootMetadata(
     nsSize scrollPortSize = frame->GetSize();
     if (isRootContent && rootScrollContainerFrame) {
       scrollPortSize = rootScrollContainerFrame->GetScrollPortRect().Size();
+    }
+    // Unless the metadata is for a menu popup, it sends the pending scroll
+    // updates of the root scroll container frame to APZ. Notify the frame, so
+    // that it removes these updates and calculates its next relative scroll
+    // updates from the position that APZ has.
+    if (rootScrollContainerFrame &&
+        content == rootScrollContainerFrame->GetContent()) {
+      aBuilder->AddScrollContainerFrameToNotify(rootScrollContainerFrame);
     }
     return Some(nsLayoutUtils::ComputeScrollMetadata(
         frame, rootScrollContainerFrame, content, frame,

@@ -27,8 +27,19 @@ class TasksRegex(Schema, kw_only=True):
     exclude: Optional[list[str]] = None
 
 
+class AbConfig(Schema, kw_only=True):
+    # The push whose builds the AB tasks use as their base side.
+    base_revision: str
+    base_project: Optional[str] = None
+    # Build labels and task ids of that push, which the decision task looks up.
+    base_builds: Optional[dict[str, str]] = None
+
+
 class TryTaskConfig(Schema, kw_only=True):
     tasks: Optional[list[str]] = None
+    # The base push of the AB tasks among `tasks`, from `mach try perf --ab`.
+    # Without it, AB tasks run this push's build on both sides.
+    ab: Optional[AbConfig] = None
     browsertime: Optional[bool] = None
     disable_pgo: Optional[bool] = None
     env: Optional[dict[str, str]] = None
@@ -80,7 +91,6 @@ class GeckoParametersSchema(Schema, kw_only=True, rename=None):
     release_history: dict[str, dict]
     release_partners: Optional[list[str]]
     release_partner_config: Optional[dict]
-    release_partner_build_number: int
     release_type: str
     release_product: Optional[str]
     shipping: bool
@@ -133,7 +143,6 @@ def get_defaults(repo_root=None):
         "release_history": {},
         "release_partners": [],
         "release_partner_config": None,
-        "release_partner_build_number": 1,
         "release_product": None,
         "release_type": "nightly",
         # This refers to the upstream repo rather than the local checkout, so

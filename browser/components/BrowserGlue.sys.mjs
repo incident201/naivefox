@@ -21,6 +21,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   ContentBlockingPrefs:
     "moz-src:///browser/components/protections/ContentBlockingPrefs.sys.mjs",
+  CrashMonitor:
+    "moz-src:///toolkit/components/crashmonitor/CrashMonitor.sys.mjs",
   DAPIncrementality: "resource://gre/modules/DAPIncrementality.sys.mjs",
   DAPTelemetrySender: "resource://gre/modules/DAPTelemetrySender.sys.mjs",
   DAPVisitCounter: "resource://gre/modules/DAPVisitCounter.sys.mjs",
@@ -32,7 +34,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   DownloadsViewableInternally:
     "moz-src:///browser/components/downloads/DownloadsViewableInternally.sys.mjs",
   ExtensionsUI: "resource:///modules/ExtensionsUI.sys.mjs",
-  FormAutofillUtils: "resource://gre/modules/shared/FormAutofillUtils.sys.mjs",
+  FormAutofillUtils:
+    "moz-src:///toolkit/components/formautofill/shared/FormAutofillUtils.sys.mjs",
   Interactions: "moz-src:///browser/components/places/Interactions.sys.mjs",
   LoginBreaches:
     "moz-src:///browser/components/aboutlogins/LoginBreaches.sys.mjs",
@@ -135,6 +138,9 @@ ChromeUtils.defineLazyGetter(lazy, "gBrowserBundle", function () {
 const LATE_TASKS_IDLE_TIME_SEC = 20;
 // Time after we stop tracking startup crashes.
 const STARTUP_CRASHES_END_DELAY_MS = 30 * 1000;
+const RECEIVE_PUSH_MESSAGES_ARGUMENT = "receive-push-messages";
+// The CrashMonitor mark of a --receive-push-messages run that opens no window.
+export const RECEIVE_PUSH_MESSAGES_MARK = "receive-push-messages";
 
 /*
  * OS X has the concept of zero-window sessions and therefore ignores the
@@ -152,6 +158,9 @@ BrowserInitState.isLaunchOnLogin = false;
 // Whether this launch was initiated by a taskbar tab shortcut. A launch from
 // a taskbar tab shortcut will contain the "taskbar-tab" flag.
 BrowserInitState.isTaskbarTab = false;
+
+// Whether this launch was started with the "receive-push-messages" argument
+BrowserInitState.isReceivePushMessages = false;
 
 export function BrowserGlue() {
   XPCOMUtils.defineLazyServiceGetter(
@@ -216,11 +225,15 @@ BrowserGlue.prototype = {
   observe: async function BG_observe(subject, topic, data) {
     switch (topic) {
       case "notifications-open-settings":
-        this._openPreferences("privacy-permissions").catch(console.error);
+        this._openPreferences("panePermissionsData-notifications").catch(
+          console.error
+        );
         break;
       case "notifications-disable-when-closed":
         lazy.PushNotificationHelper.setEnabled(false);
-        this._openPreferences("privacy-permissions").catch(console.error);
+        this._openPreferences("panePermissionsData-notifications").catch(
+          console.error
+        );
         break;
       case "final-ui-startup":
         this._beforeUIStartup();
@@ -331,8 +344,19 @@ BrowserGlue.prototype = {
           "os-autostart",
           false
         );
+        BrowserInitState.isReceivePushMessages =
+          subject.findFlag(RECEIVE_PUSH_MESSAGES_ARGUMENT, false) != -1;
         break;
       }
+      case "command-line-startup":
+        Services.obs.removeObserver(this, "command-line-startup");
+        if (BrowserInitState.isReceivePushMessages) {
+          lazy.CrashMonitor.keepPreviousCheckpoints({
+            mark: RECEIVE_PUSH_MESSAGES_MARK,
+            until: "browser-window-before-show",
+          });
+        }
+        break;
     }
   },
 
@@ -342,6 +366,7 @@ BrowserGlue.prototype = {
     [
       "notifications-open-settings",
       "notifications-disable-when-closed",
+      "command-line-startup",
       "final-ui-startup",
       "browser-delayed-startup-finished",
       "sessionstore-windows-restored",
@@ -546,7 +571,7 @@ BrowserGlue.prototype = {
       }
 
       // Don't display the blank window with the --receive-push-messages argument
-      if (cmdLine.findFlag("receive-push-messages", false) != -1) {
+      if (cmdLine.findFlag(RECEIVE_PUSH_MESSAGES_ARGUMENT, false) != -1) {
         return false;
       }
 
@@ -1474,7 +1499,7 @@ BrowserGlue.prototype = {
     // Use an increasing number to keep track of the current state of the user's
     // profile, so we can move data around as needed as the browser evolves.
     // Completely unrelated to the current Firefox release number.
-    const APP_DATA_VERSION = 185;
+    const APP_DATA_VERSION = 186;
     const PREF = "browser.migration.version";
 
     let profileDataVersion = Services.prefs.getIntPref(PREF, -1);

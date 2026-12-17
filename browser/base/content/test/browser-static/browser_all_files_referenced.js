@@ -45,6 +45,7 @@ var gExceptionPaths = [
   "chrome://browser/content/asrouter/assets/desktop-to-mobile-non-eu-QR.svg",
   "chrome://browser/content/asrouter/assets/desktop-to-mobile-eu-QR.svg",
   "chrome://activity-stream/content/data/content/assets/fox-doodle-backup-restore.svg",
+  "chrome://browser/content/asrouter/assets/import-multi-icon.svg",
   "chrome://browser/content/asrouter/assets/kit-peek-bottom.svg",
   "chrome://browser/content/asrouter/assets/kit-peek.svg",
   "chrome://browser/content/asrouter/assets/tabgroups/vert-animated-dark.svg",
@@ -228,6 +229,9 @@ var allowlist = [
   // toolkit/components/antitracking/bouncetrackingprotection/BounceTrackingProtection.cpp
   { file: "resource://gre/localization/en-US/toolkit/global/antiTracking.ftl" },
 
+  // security/manager/ssl/nsNSSCertHelper.cpp
+  { file: "resource://gre/localization/en-US/security/pipnss/pipnss.ftl" },
+
   // Files from upstream library
   { file: "resource://pdf.js/web/debugger.mjs" },
   { file: "resource://pdf.js/web/debugger.css" },
@@ -245,10 +249,6 @@ var allowlist = [
   { file: "chrome://pippki/content/resetpassword.xhtml" },
   // Bug 1337345
   { file: "moz-src:///dom/manifest/Manifest.sys.mjs" },
-  // Bug 2101757
-  {
-    file: "moz-src:///toolkit/components/pageextractor/StructuredMetadataReader.sys.mjs",
-  },
   // Bug 1494170
   // (The references to these files are dynamically generated, so the test can't
   // find the references)
@@ -319,6 +319,9 @@ var allowlist = [
   { file: "resource://gre/localization/en-US/dom/deprecations.ftl" },
   { file: "resource://gre/localization/en-US/dom/dialogs.ftl" },
   { file: "resource://gre/localization/en-US/dom/form-validation.ftl" },
+  { file: "resource://gre/localization/en-US/dom/htmlparser.ftl" },
+  { file: "resource://gre/localization/en-US/dom/csp.ftl" },
+  { file: "resource://gre/localization/en-US/dom/security.ftl" },
 
   // accessible/basetypes/Accessible.cpp
   { file: "resource://gre/localization/en-US/dom/accessible.ftl" },
@@ -331,30 +334,8 @@ var allowlist = [
   {
     file: "moz-src:///browser/components/backup/resources/CookiesBackupResource.sys.mjs",
   },
-
-  // Bug 2088187: Smart Window Digests will use this form for setup.
-  {
-    file: "chrome://browser/content/aiwindow/components/smartwindow-digest-form.mjs",
-  },
-
-  // Bug 2088187: Smart Window Digests will use this modal.
-  {
-    file: "chrome://browser/content/aiwindow/components/smartwindow-digest-modal.mjs",
-  },
-  // Bug 2088187: Smart Window Digests Toasts.
-  {
-    file: "chrome://browser/content/aiwindow/components/smartwindow-digest-toast.mjs",
-  },
-  // Bug 2088187: Smart Window Digests will use this to confirm deleting.
-  {
-    file: "chrome://browser/content/aiwindow/components/smartwindow-confirmation-card.mjs",
-  },
-  {
-    file: "chrome://browser/content/aiwindow/components/smartwindow-confirmation-modal.mjs",
-  },
-  {
-    file: "chrome://browser/content/aiwindow/components/smartwindow-digest-delete-modal.mjs",
-  },
+  // Bug 2094826: The PDF viewer will use this info bar.
+  { file: "chrome://global/content/pdf-default-info-bar.mjs" },
 ];
 
 if (AppConstants.NIGHTLY_BUILD) {

@@ -933,9 +933,8 @@ class HTMLMediaElement::MediaStreamRenderer {
     }
     mWatchManager.Unwatch(mFirstFrameVideoOutput->mFirstFrameRendered,
                           &MediaStreamRenderer::SetFirstFrameRendered);
-    mWatchManager.Unwatch(mFirstFrameVideoOutput->mAttachment,
-                          &MediaStreamRenderer::UpdateVideoTrackListeners);
-    mFirstFrameVideoOutput = nullptr;
+    // Drops mFirstFrameVideoOutput now if detached, or when it gets there.
+    UpdateVideoTrackListeners();
   }
 
   void SetProgressingCurrentTime(bool aProgress) {
@@ -1184,6 +1183,14 @@ class HTMLMediaElement::MediaStreamRenderer {
   }
 
   void UpdateVideoTrackListeners() {
+    if (mFirstFrameVideoOutput && mFirstFrameVideoOutput->mFirstFrameRendered &&
+        mFirstFrameVideoOutput->mAttachment == VideoOutput::State::Detached) {
+      // The first frame has been rendered and the first-frame VideoOutput has
+      // detached. We are done with it.
+      mWatchManager.Unwatch(mFirstFrameVideoOutput->mAttachment,
+                            &MediaStreamRenderer::UpdateVideoTrackListeners);
+      mFirstFrameVideoOutput = nullptr;
+    }
     if (mFirstFrameVideoOutput &&
         mFirstFrameVideoOutput->mAttachment == VideoOutput::State::Detached &&
         mVideoTrack.Ref()) {
@@ -1205,6 +1212,13 @@ class HTMLMediaElement::MediaStreamRenderer {
       mVideoOutput = nullptr;
     }
     if (mRendering && mVideoTrack.Ref() && !mVideoOutput) {
+      if (mFirstFrameVideoOutput && mFirstFrameVideoOutput->mAttachment ==
+                                        VideoOutput::State::Detaching) {
+        // The first-frame VideoOutput is still detaching from a previous
+        // mVideoTrack. Wait for it, so that it attaches to mVideoTrack before
+        // mVideoOutput does. We run again when its mAttachment changes.
+        return;
+      }
       // There is no attached VideoOutput but there should be one because we are
       // rendering a track. Create one and attach now.
       MOZ_ASSERT_IF(
@@ -3544,22 +3558,10 @@ MediaResult HTMLMediaElement::LoadResource(
     mChannelLoader = nullptr;
   }
 
-  // Set the media element's CORS mode only when loading a resource
-  mCORSMode = AttrValueToCORSMode(GetParsedAttr(nsGkAtoms::crossorigin));
-
-  HTMLMediaElement* other = LookupMediaElementURITable(mLoadingSrc);
-  if (other && other->mDecoder) {
-    // Clone it.
-    // TODO: remove the cast by storing ChannelMediaDecoder in the URI table.
-    nsresult rv = InitializeDecoderAsClone(
-        static_cast<ChannelMediaDecoder*>(other->mDecoder.get()));
-    if (NS_SUCCEEDED(rv)) {
-      return rv;
-    }
-  }
-
   LOG(LogLevel::Debug, ("{} LoadResource", fmt::ptr(this)));
   if (mMediaSource) {
+    mCORSMode = CORS_NONE;
+
     MediaDecoderInit decoderInit(
         this, this, mMuted ? 0.0 : mVolume, mPreservesPitch,
         ClampPlaybackRate(mPlaybackRate),
@@ -3587,6 +3589,20 @@ MediaResult HTMLMediaElement::LoadResource(
     return MediaResult(rv, "Failed to set up decoder");
   }
 
+  // Set the media element's CORS mode only when loading a resource
+  mCORSMode = AttrValueToCORSMode(GetParsedAttr(nsGkAtoms::crossorigin));
+
+  HTMLMediaElement* other = LookupMediaElementURITable(mLoadingSrc);
+  if (other && other->mDecoder) {
+    // Clone it.
+    // TODO: remove the cast by storing ChannelMediaDecoder in the URI table.
+    nsresult rv = InitializeDecoderAsClone(
+        static_cast<ChannelMediaDecoder*>(other->mDecoder.get()));
+    if (NS_SUCCEEDED(rv)) {
+      return rv;
+    }
+  }
+
   AssertReadyStateIsNothing();
 
   RefPtr<ChannelLoader> loader = new ChannelLoader(aCallingLocation);
@@ -3601,6 +3617,7 @@ nsresult HTMLMediaElement::LoadWithChannel(nsIChannel* aChannel,
                                            nsIStreamListener** aListener) {
   NS_ENSURE_ARG_POINTER(aChannel);
   NS_ENSURE_ARG_POINTER(aListener);
+  MOZ_ASSERT(mCORSMode == CORS_NONE);
 
   *aListener = nullptr;
 
@@ -3899,7 +3916,10 @@ void HTMLMediaElement::PauseInternal() {
   ClearResumeDelayedMediaPlaybackAgentIfNeeded();
 
   if (!oldPaused) {
-    FireTimeUpdate(TimeupdateType::eMandatory);
+    QueueTimeupdateTaskIfNeeded(TimeupdateType::eMandatory);
+    if (mTextTrackManager) {
+      mTextTrackManager->DispatchTimeMarchesOn();
+    }
     QueueEvent(u"pause"_ns);
     AsyncRejectPendingPlayPromises(NS_ERROR_DOM_MEDIA_ABORT_ERR);
   }
@@ -7362,30 +7382,27 @@ void HTMLMediaElement::PrincipalChanged(MediaStreamTrack* aTrack) {
        fmt::ptr(this), fmt::ptr(aTrack->GetPrincipal()),
        fmt::ptr(mSrcStreamVideoPrincipal.get())));
 
-  if (mVideoFrameContainer) {
-    UpdateSrcStreamVideoPrincipal(
-        mVideoFrameContainer->GetLastPrincipalHandle());
-  }
+  UpdateSrcStreamVideoPrincipal();
 }
 
-void HTMLMediaElement::UpdateSrcStreamVideoPrincipal(
-    const PrincipalHandle& aPrincipalHandle) {
-  nsTArray<RefPtr<VideoStreamTrack>> videoTracks;
-  mSrcStream->GetVideoTracks(videoTracks);
+void HTMLMediaElement::UpdateSrcStreamVideoPrincipal() {
+  if (!mSelectedVideoStreamTrack || !mVideoFrameContainer) {
+    return;
+  }
 
-  for (const RefPtr<VideoStreamTrack>& track : videoTracks) {
-    if (PrincipalHandleMatches(aPrincipalHandle, track->GetPrincipal()) &&
-        !track->Ended()) {
-      // When the PrincipalHandle for the VideoFrameContainer changes to that of
-      // a live track in mSrcStream we know that a removed track was displayed
-      // but is no longer so.
-      LOG(LogLevel::Debug, ("HTMLMediaElement {} VideoFrameContainer's "
-                            "PrincipalHandle matches track {}. That's all we "
-                            "need.",
-                            fmt::ptr(this), fmt::ptr(track.get())));
-      mSrcStreamVideoPrincipal = track->GetPrincipal();
-      break;
-    }
+  // The settled handle only changes once every frame that came before the
+  // change has been flushed out of the VideoFrameContainer. When it matches the
+  // selected track's principal, everything it holds came after that principal
+  // was applied, so no frame from an earlier principal is left. The principals
+  // of other tracks say nothing about which frames are displayed.
+  if (PrincipalHandleMatches(mVideoFrameContainer->GetSettledPrincipalHandle(),
+                             mSelectedVideoStreamTrack->GetPrincipal())) {
+    LOG(LogLevel::Debug,
+        ("HTMLMediaElement {} VideoFrameContainer's "
+         "PrincipalHandle matches the selected track {}. "
+         "That's all we need.",
+         fmt::ptr(this), fmt::ptr(mSelectedVideoStreamTrack.get())));
+    mSrcStreamVideoPrincipal = mSelectedVideoStreamTrack->GetPrincipal();
   }
 }
 
@@ -7402,7 +7419,7 @@ void HTMLMediaElement::PrincipalHandleChangedForVideoFrameContainer(
                         "VideoFrameContainer.",
                         fmt::ptr(this)));
 
-  UpdateSrcStreamVideoPrincipal(aNewPrincipalHandle);
+  UpdateSrcStreamVideoPrincipal();
 }
 
 already_AddRefed<nsMediaEventRunner> HTMLMediaElement::GetEventRunner(
@@ -7922,19 +7939,24 @@ bool HTMLMediaElement::ShouldQueueTimeupdateAsyncTask(
   return true;
 }
 
+void HTMLMediaElement::QueueTimeupdateTaskIfNeeded(TimeupdateType aType) {
+  if (!ShouldQueueTimeupdateAsyncTask(aType)) {
+    return;
+  }
+  RefPtr<nsMediaEventRunner> runner =
+      GetEventRunner(u"timeupdate"_ns, aType == TimeupdateType::eMandatory
+                                           ? EventFlag::eMandatory
+                                           : EventFlag::eNone);
+  QueueTask(std::move(runner));
+  mQueueTimeUpdateRunnerTime = TimeStamp::Now();
+  mLastCurrentTime = CurrentTime();
+}
+
 void HTMLMediaElement::FireTimeUpdate(TimeupdateType aType) {
   NS_ASSERTION(NS_IsMainThread(), "Should be on main thread.");
   RefPtr<HTMLMediaElement> kungFuDeathGrip(this);
 
-  if (ShouldQueueTimeupdateAsyncTask(aType)) {
-    RefPtr<nsMediaEventRunner> runner =
-        GetEventRunner(u"timeupdate"_ns, aType == TimeupdateType::eMandatory
-                                             ? EventFlag::eMandatory
-                                             : EventFlag::eNone);
-    QueueTask(std::move(runner));
-    mQueueTimeUpdateRunnerTime = TimeStamp::Now();
-    mLastCurrentTime = CurrentTime();
-  }
+  QueueTimeupdateTaskIfNeeded(aType);
   if (mFragmentEnd >= 0.0 && CurrentTime() >= mFragmentEnd) {
     Pause();
     mFragmentEnd = -1.0;

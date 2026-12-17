@@ -25,6 +25,12 @@ import "chrome://browser/content/aiwindow/components/monitor-status-chip.mjs";
 // eslint-disable-next-line import-x/no-unassigned-import
 import "chrome://browser/content/aiwindow/components/smartwindow-chip.mjs";
 import { monitorErrorL10nId } from "chrome://browser/content/aiwindow/components/monitor-error-copy.mjs";
+import {
+  getCheckedAtFormat,
+  getTimeOptions,
+  getWeekdaysInLocaleOrder,
+  nextTimeOption,
+} from "chrome://browser/content/aiwindow/components/monitor-schedule.mjs";
 
 // What a finished check can say about the condition. A run that failed reports
 // neither met nor not-met: it never got to compare anything.
@@ -35,15 +41,16 @@ const RESULT_STATES = Object.freeze({
 });
 
 const RESULT_BADGE_L10N_IDS = Object.freeze({
-  [RESULT_STATES.MET]: "ai-tasks-alert-condition-met",
-  [RESULT_STATES.NOT_MET]: "ai-tasks-alert-condition-not-met",
-  [RESULT_STATES.COULD_NOT_CHECK]: "ai-tasks-alert-condition-could-not-check",
+  [RESULT_STATES.MET]: "smartwindow-tasks-history-match",
+  [RESULT_STATES.NOT_MET]: "smartwindow-tasks-history-no-match",
+  [RESULT_STATES.COULD_NOT_CHECK]: "smartwindow-tasks-history-could-not-check",
 });
 
 const LAST_RESULT_L10N_IDS = Object.freeze({
-  [RESULT_STATES.MET]: "ai-tasks-alert-last-result-met",
-  [RESULT_STATES.NOT_MET]: "ai-tasks-alert-last-result-not-met",
-  [RESULT_STATES.COULD_NOT_CHECK]: "ai-tasks-alert-last-result-could-not-check",
+  [RESULT_STATES.MET]: "smartwindow-tasks-last-result-match",
+  [RESULT_STATES.NOT_MET]: "smartwindow-tasks-last-result-no-match",
+  [RESULT_STATES.COULD_NOT_CHECK]:
+    "smartwindow-tasks-last-result-could-not-check",
 });
 
 const SCHEDULE_TYPES = Object.freeze({
@@ -72,28 +79,6 @@ const SUGGESTING_ICON = "chrome://global/skin/icons/loading.svg";
 // How many of the drafts "Write it for me" wrote are sent along with a retry
 const MAX_PREVIOUS_DRAFTS = 3;
 
-// Check times offered by the create card in 30-minute increments
-const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
-  const hour24 = Math.floor(i / 2);
-  const minute = i % 2 ? 30 : 0;
-
-  // Create a date object with the specific time for localization
-  const timeDate = new Date();
-  timeDate.setHours(hour24, minute, 0, 0);
-
-  // Use toLocaleTimeString for locale-appropriate formatting
-  const label = timeDate.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-
-  return {
-    value: `${String(hour24).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
-    label,
-  };
-});
-
 /**
  * Swaps a saved 'scheduleTime' ("HH:MM", with 'weekday' for weekly tasks) for
  * the 'time' timestamp DATETIME needs. It is built at render time so the time
@@ -120,37 +105,6 @@ export function resolveScheduleTime(args) {
   }
   return { ...rest, time: time.getTime() };
 }
-
-/**
- * Rounds the user's local time up to the nearest TIME_OPTIONS slot, giving the
- * time input a more useful default than always starting at 9:00. Seconds are
- * ignored, so 2:00:10 PM still yields 2:00 PM while 2:01 PM yields 2:30 PM.
- *
- * @param {Date} [now] - The time to round up from
- * @returns {string} An "HH:MM" value matching one of TIME_OPTIONS
- */
-function nextTimeOption(now = new Date()) {
-  const minutesSinceMidnight = now.getHours() * 60 + now.getMinutes();
-  const slot = Math.ceil(minutesSinceMidnight / 30);
-
-  // Wrap past the final 11:30 PM option back to midnight.
-  if (slot >= TIME_OPTIONS.length) {
-    return TIME_OPTIONS[0].value;
-  }
-
-  return TIME_OPTIONS[slot].value;
-}
-
-// Indexed by the weekday values used by the scheduler (0 = Sunday)
-const WEEKDAYS = [
-  { value: 0, ftlId: "ai-tasks-alert-weekday-sunday" },
-  { value: 1, ftlId: "ai-tasks-alert-weekday-monday" },
-  { value: 2, ftlId: "ai-tasks-alert-weekday-tuesday" },
-  { value: 3, ftlId: "ai-tasks-alert-weekday-wednesday" },
-  { value: 4, ftlId: "ai-tasks-alert-weekday-thursday" },
-  { value: 5, ftlId: "ai-tasks-alert-weekday-friday" },
-  { value: 6, ftlId: "ai-tasks-alert-weekday-saturday" },
-];
 
 /**
  * A single monitor card:
@@ -377,11 +331,11 @@ export class AgentMonitorItem extends MozLitElement {
   // The button names what a press does: write a first draft, or another one
   get #suggestButtonL10nId() {
     if (this.suggesting) {
-      return "ai-tasks-alert-suggest-generating-button";
+      return "smartwindow-tasks-form-suggest-generating-button";
     }
     return this.suggested
-      ? "ai-tasks-alert-suggest-retry-button"
-      : "ai-tasks-alert-suggest-button";
+      ? "smartwindow-tasks-form-suggest-retry-button"
+      : "smartwindow-tasks-form-suggest-button";
   }
 
   // Leaves the busy state. An answer that arrives after this is dropped.
@@ -411,7 +365,9 @@ export class AgentMonitorItem extends MozLitElement {
   #failSuggestion() {
     const restoreFocus = this.#suggestButtonHadFocus;
     this.#endSuggestion();
-    this.suggestionError = { id: "ai-tasks-alert-error-suggestion-failed" };
+    this.suggestionError = {
+      id: "smartwindow-tasks-form-error-suggestion-failed",
+    };
     if (restoreFocus) {
       this.#restoreSuggestButtonFocus();
     }
@@ -575,8 +531,10 @@ export class AgentMonitorItem extends MozLitElement {
     if (schedule) {
       this.checkFrequency = schedule.frequency ?? this.checkFrequency;
       this.scheduleTime = schedule.time ?? this.scheduleTime;
-      this.scheduleWeekday = schedule.weekday
-        ? Number(schedule.weekday)
+      // Chat cards store the weekday as a number, so 0 (Sunday) is valid.
+      const weekday = parseInt(schedule.weekday, 10);
+      this.scheduleWeekday = Number.isInteger(weekday)
+        ? weekday
         : this.scheduleWeekday;
     }
   }
@@ -738,13 +696,15 @@ export class AgentMonitorItem extends MozLitElement {
     }
     const errors = { name: null, condition: null, pages: null };
     if (this.mode === "create" && !this.#monitorName.trim()) {
-      errors.name = { id: "ai-tasks-alert-error-name-required" };
+      errors.name = { id: "smartwindow-tasks-form-error-name-required" };
     }
     if (!this.alertDescription?.trim()) {
-      errors.condition = { id: "ai-tasks-alert-error-condition-required" };
+      errors.condition = {
+        id: "smartwindow-tasks-form-error-condition-required",
+      };
     }
     if (!this.pageUrls.length) {
-      errors.pages = { id: "ai-tasks-alert-error-no-pages" };
+      errors.pages = { id: "smartwindow-tasks-form-error-no-pages" };
     }
     this.fieldErrors = errors;
     const invalid = ["name", "condition", "pages"].filter(key => errors[key]);
@@ -847,7 +807,7 @@ export class AgentMonitorItem extends MozLitElement {
     if (!normalized) {
       return {
         valid: false,
-        error: { id: "ai-tasks-alert-error-invalid-url" },
+        error: { id: "smartwindow-tasks-form-error-invalid-url" },
         normalized: "",
       };
     }
@@ -866,12 +826,14 @@ export class AgentMonitorItem extends MozLitElement {
       return;
     }
     if (this.pageUrls.some(existing => this.#isSameUrl(existing, normalized))) {
-      this.pendingUrlError = { id: "ai-tasks-alert-error-duplicate-url" };
+      this.pendingUrlError = {
+        id: "smartwindow-tasks-form-error-duplicate-url",
+      };
       return;
     }
     if (this.#isAtMaxUrls) {
       this.pendingUrlError = {
-        id: "ai-tasks-alert-error-max-urls",
+        id: "smartwindow-tasks-form-error-max-urls",
         args: { maxUrls: this.maxWatchUrls },
       };
       return;
@@ -1005,7 +967,7 @@ export class AgentMonitorItem extends MozLitElement {
       <div class="field">
         <moz-textarea
           class="monitor-condition-input"
-          data-l10n-id="ai-tasks-alert-alert"
+          data-l10n-id="smartwindow-tasks-form-condition"
           data-l10n-attrs="placeholder,label,description"
           required
           ?invalid=${!!this.fieldErrors.condition}
@@ -1041,7 +1003,7 @@ export class AgentMonitorItem extends MozLitElement {
               class="form-input page-url-input"
               required
               ?invalid=${!!this.pendingUrlError || !!this.fieldErrors.pages}
-              data-l10n-id="ai-tasks-alert-pages"
+              data-l10n-id="smartwindow-tasks-form-pages"
               data-l10n-attrs="placeholder,label"
               data-l10n-args=${JSON.stringify({
                 maxPages: this.maxWatchUrls,
@@ -1057,7 +1019,7 @@ export class AgentMonitorItem extends MozLitElement {
                   type="icon ghost"
                   class="add-page-btn"
                   iconsrc="chrome://global/skin/icons/plus.svg"
-                  data-l10n-id="ai-tasks-alert-add-url"
+                  data-l10n-id="smartwindow-tasks-form-add-page"
                   data-l10n-attrs="aria-label"
                   @click=${() => this.#handleAddUrl()}
                 ></moz-button>`}
@@ -1085,33 +1047,22 @@ export class AgentMonitorItem extends MozLitElement {
     `;
   }
 
+  #hasValidCheckedAt(item) {
+    return (
+      !!item.checkedAt && !Number.isNaN(new Date(item.checkedAt).getTime())
+    );
+  }
+
   #transformHistoryItem(item) {
-    // Only process items with valid timestamps
-    if (!item.checkedAt) {
+    if (!this.#hasValidCheckedAt(item)) {
       return null;
     }
-
-    // Format the timestamp
-    const date = new Date(item.checkedAt);
-    const displayTime =
-      date.toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      }) +
-      " - " +
-      date.toLocaleTimeString(undefined, {
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      });
 
     // A failed run has no comparison to report, so the badge says so and the
     // note explains the failure. resultExplanation holds the raw error message
     // for a failed run, so it is deliberately not shown to the user.
     if (item.status === "error") {
       return {
-        when: displayTime,
         resultState: RESULT_STATES.COULD_NOT_CHECK,
         note: "",
         noteL10nId: monitorErrorL10nId(item.errorCode),
@@ -1123,7 +1074,6 @@ export class AgentMonitorItem extends MozLitElement {
     // Handle conditionMet cases
     if (item.conditionMet) {
       return {
-        when: displayTime,
         resultState: RESULT_STATES.MET,
         note: item.resultExplanation || "",
         status: item.status,
@@ -1133,12 +1083,11 @@ export class AgentMonitorItem extends MozLitElement {
 
     // Handle condition not met
     return {
-      when: displayTime,
       resultState: RESULT_STATES.NOT_MET,
       note: item.resultExplanation || "",
       noteL10nId: item.resultExplanation
         ? null
-        : "smartwindow-agent-monitor-history-no-match",
+        : "smartwindow-tasks-chat-history-no-match",
       status: item.status,
       low: true,
     };
@@ -1149,11 +1098,12 @@ export class AgentMonitorItem extends MozLitElement {
     if (!historyItems.length) {
       return nothing;
     }
+    const checkedAtFormat = getCheckedAtFormat();
 
     return html`
       <div
         class="section-toggle"
-        data-l10n-id="ai-tasks-alert-change-history"
+        data-l10n-id="smartwindow-tasks-details-history"
       ></div>
       <div class="history">
         ${historyItems.map(item => {
@@ -1163,9 +1113,10 @@ export class AgentMonitorItem extends MozLitElement {
           if (!normalizedItem) {
             return nothing;
           }
+          const when = checkedAtFormat.format(new Date(item.checkedAt));
 
           return html`<div class="history-item">
-            <span class="when">${normalizedItem.when}</span>
+            <span class="when">${when}</span>
             <span
               class="condition-badge ${normalizedItem.resultState}"
               data-l10n-id=${RESULT_BADGE_L10N_IDS[normalizedItem.resultState]}
@@ -1185,7 +1136,7 @@ export class AgentMonitorItem extends MozLitElement {
         })}
       </div>
       <div class="history-note">
-        <p data-l10n-id="ai-tasks-alert-change-history-description"></p>
+        <p data-l10n-id="smartwindow-tasks-details-history-description"></p>
       </div>
     `;
   }
@@ -1220,13 +1171,13 @@ export class AgentMonitorItem extends MozLitElement {
     if (schedule.frequency === SCHEDULE_TYPES.WEEKLY) {
       // Map weekday index to the specific Fluent string ID
       const weekdayFluent = [
-        "ai-tasks-alert-schedule-weekly-sunday",
-        "ai-tasks-alert-schedule-weekly-monday",
-        "ai-tasks-alert-schedule-weekly-tuesday",
-        "ai-tasks-alert-schedule-weekly-wednesday",
-        "ai-tasks-alert-schedule-weekly-thursday",
-        "ai-tasks-alert-schedule-weekly-friday",
-        "ai-tasks-alert-schedule-weekly-saturday",
+        "smartwindow-tasks-details-schedule-weekly-sunday",
+        "smartwindow-tasks-details-schedule-weekly-monday",
+        "smartwindow-tasks-details-schedule-weekly-tuesday",
+        "smartwindow-tasks-details-schedule-weekly-wednesday",
+        "smartwindow-tasks-details-schedule-weekly-thursday",
+        "smartwindow-tasks-details-schedule-weekly-friday",
+        "smartwindow-tasks-details-schedule-weekly-saturday",
       ];
 
       const fluentId = weekdayFluent[schedule.weekday];
@@ -1246,7 +1197,7 @@ export class AgentMonitorItem extends MozLitElement {
     return html`
       <span
         class="val"
-        data-l10n-id="ai-tasks-alert-schedule-daily-at"
+        data-l10n-id="smartwindow-tasks-details-schedule-daily"
         data-l10n-args=${JSON.stringify({ time: timeDate.getTime() })}
       ></span>
     `;
@@ -1256,7 +1207,7 @@ export class AgentMonitorItem extends MozLitElement {
     return html`<div class="form-section-half">
       <label
         class="form-label"
-        data-l10n-id="ai-tasks-alert-time-label"
+        data-l10n-id="smartwindow-tasks-form-time-label"
       ></label>
 
       <moz-select
@@ -1264,7 +1215,7 @@ export class AgentMonitorItem extends MozLitElement {
         .value=${this.scheduleTime}
         @change=${this.#onScheduleTimeChange}
       >
-        ${TIME_OPTIONS.map(
+        ${getTimeOptions().map(
           opt =>
             html`<moz-option
               value=${opt.value}
@@ -1283,7 +1234,7 @@ export class AgentMonitorItem extends MozLitElement {
           <div class="form-section-half">
             <label
               class="form-label"
-              data-l10n-id="ai-tasks-alert-check-label"
+              data-l10n-id="smartwindow-tasks-form-frequency-label"
             ></label>
             <moz-select
               class="form-select"
@@ -1292,12 +1243,12 @@ export class AgentMonitorItem extends MozLitElement {
             >
               <moz-option
                 value=${SCHEDULE_TYPES.DAILY}
-                data-l10n-id="ai-tasks-alert-schedule-daily"
+                data-l10n-id="smartwindow-tasks-form-schedule-daily"
                 iconsrc=${this.#optionIcon(SCHEDULE_ICON)}
               ></moz-option>
               <moz-option
                 value=${SCHEDULE_TYPES.WEEKLY}
-                data-l10n-id="ai-tasks-alert-schedule-weekly"
+                data-l10n-id="smartwindow-tasks-form-schedule-weekly"
                 iconsrc=${this.#optionIcon(SCHEDULE_ICON)}
               ></moz-option>
             </moz-select>
@@ -1306,14 +1257,14 @@ export class AgentMonitorItem extends MozLitElement {
             ? html`<div class="form-section-half">
                 <label
                   class="form-label"
-                  data-l10n-id="ai-tasks-alert-day-label"
+                  data-l10n-id="smartwindow-tasks-form-day-label"
                 ></label>
                 <moz-select
                   class="form-select"
                   value=${this.scheduleWeekday}
                   @change=${this.#onWeekdayChange}
                 >
-                  ${WEEKDAYS.map(
+                  ${getWeekdaysInLocaleOrder().map(
                     day =>
                       html`<moz-option
                         value=${day.value}
@@ -1345,7 +1296,7 @@ export class AgentMonitorItem extends MozLitElement {
                       <monitor-icon size="small"></monitor-icon>
                       <h2
                         class="monitor-card-state-title"
-                        data-l10n-id="ai-tasks-alert-modal-title"
+                        data-l10n-id="smartwindow-tasks-form-title"
                       ></h2>
                     </div>`
                   : nothing}
@@ -1371,7 +1322,7 @@ export class AgentMonitorItem extends MozLitElement {
                     ${this.suggesting
                       ? html`<span
                           class="sr-only"
-                          data-l10n-id="ai-tasks-alert-suggest-generating-button"
+                          data-l10n-id="smartwindow-tasks-form-suggest-generating-button"
                         ></span>`
                       : this.#renderFieldError(this.suggestionError)}
                   </div>`
@@ -1382,7 +1333,7 @@ export class AgentMonitorItem extends MozLitElement {
           <div class="monitor-name-field">
             <moz-input-text
               class="monitor-name-input"
-              data-l10n-id="ai-tasks-alert-name"
+              data-l10n-id="smartwindow-tasks-form-name"
               data-l10n-attrs="label"
               required
               ?invalid=${!!this.fieldErrors.name}
@@ -1398,7 +1349,7 @@ export class AgentMonitorItem extends MozLitElement {
 
         <p
           class="required-note"
-          data-l10n-id="ai-tasks-alert-required-note"
+          data-l10n-id="smartwindow-tasks-form-required-note"
         ></p>
 
         <div class="monitor-card-actions">
@@ -1406,13 +1357,13 @@ export class AgentMonitorItem extends MozLitElement {
           <moz-button
             id="cancel-create-button"
             type="default"
-            data-l10n-id="ai-tasks-alert-cancel-button"
+            data-l10n-id="smartwindow-tasks-form-cancel-button"
             data-l10n-attrs="label"
             @click=${this.#onCancel}
           ></moz-button>
           <moz-button
             type="primary"
-            data-l10n-id="ai-tasks-alert-create-button"
+            data-l10n-id="smartwindow-tasks-form-create-button"
             data-l10n-attrs="label"
             @click=${this.#onSubmit}
           ></moz-button>
@@ -1428,9 +1379,16 @@ export class AgentMonitorItem extends MozLitElement {
         <div class="monitor-card-head">
           <div class="monitor-card-head-left">
             ${this.#renderStatusChip()}
-            <span class="monitor-card-title"
-              ><span class="monitor-card-name">${agent.monitorName}</span></span
-            >
+            <span class="monitor-card-title">
+              <span
+                class="monitor-card-name"
+                title=${agent.monitorName || nothing}
+                data-l10n-id=${agent.monitorName
+                  ? nothing
+                  : "smartwindow-tasks-chat-default-name"}
+                .textContent=${agent.monitorName || ""}
+              ></span>
+            </span>
           </div>
           <div class="monitor-card-head-right">
             ${this.showLastResult
@@ -1440,7 +1398,7 @@ export class AgentMonitorItem extends MozLitElement {
               type="button"
               class="chev"
               aria-expanded=${this.expanded}
-              data-l10n-id="ai-tasks-alert-show-details"
+              data-l10n-id="smartwindow-tasks-show-details"
               data-l10n-attrs="aria-label"
               @click=${this.#onToggle}
             ></button>
@@ -1462,7 +1420,7 @@ export class AgentMonitorItem extends MozLitElement {
           : html`<div class="task-section">
                 <div
                   class="task-header"
-                  data-l10n-id="ai-tasks-alert-the-alert"
+                  data-l10n-id="smartwindow-tasks-details-condition"
                 ></div>
                 <div class="task-content">${agent.condition}</div>
               </div>
@@ -1470,7 +1428,7 @@ export class AgentMonitorItem extends MozLitElement {
                 ? html`<div class="url-section">
                     <div
                       class="section-toggle"
-                      data-l10n-id="ai-tasks-alert-on-this-page"
+                      data-l10n-id="smartwindow-tasks-details-pages"
                     ></div>
                     <div class="url-chips">
                       ${agent.watchUrls.map(
@@ -1503,7 +1461,7 @@ export class AgentMonitorItem extends MozLitElement {
                   id="edit-button"
                   type="default"
                   @click=${this.#onEditToggle}
-                  data-l10n-id="ai-tasks-alert-edit-button"
+                  data-l10n-id="smartwindow-tasks-edit-button"
                   data-l10n-attrs="label"
                 ></moz-button>
                 <moz-button
@@ -1519,8 +1477,8 @@ export class AgentMonitorItem extends MozLitElement {
                     });
                   }}
                   data-l10n-id=${agent.status?.kind === "paused"
-                    ? "ai-tasks-alert-resume-button"
-                    : "ai-tasks-alert-pause-button"}
+                    ? "smartwindow-tasks-resume-button"
+                    : "smartwindow-tasks-pause-button"}
                   data-l10n-attrs="label"
                 ></moz-button>
                 <moz-button
@@ -1531,7 +1489,7 @@ export class AgentMonitorItem extends MozLitElement {
                     this.#dispatch("agent-monitor-item:check-now", {
                       id: agent.id,
                     })}
-                  data-l10n-id="ai-tasks-alert-check-now-button"
+                  data-l10n-id="smartwindow-tasks-check-now-button"
                   data-l10n-attrs="label"
                 ></moz-button>`
             : nothing}
@@ -1542,13 +1500,13 @@ export class AgentMonitorItem extends MozLitElement {
                   id="cancel-edit-button"
                   type="secondary"
                   @click=${this.#onEditToggle}
-                  data-l10n-id="ai-tasks-alert-cancel-button"
+                  data-l10n-id="smartwindow-tasks-form-cancel-button"
                   data-l10n-attrs="label"
                 ></moz-button
                 ><moz-button
                   type="primary"
                   @click=${this.#onSubmit}
-                  data-l10n-id="ai-tasks-alert-save-button"
+                  data-l10n-id="smartwindow-tasks-form-save-button"
                   data-l10n-attrs="label"
                 ></moz-button>`
             : html`
@@ -1556,7 +1514,7 @@ export class AgentMonitorItem extends MozLitElement {
                   class="delete-button"
                   type="icon"
                   iconsrc="chrome://global/skin/icons/delete.svg"
-                  data-l10n-id="ai-tasks-alert-delete-button"
+                  data-l10n-id="smartwindow-tasks-delete-button"
                   data-l10n-attrs="aria-label"
                   @click=${() =>
                     this.#dispatch("agent-monitor-item:delete", {

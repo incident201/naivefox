@@ -125,7 +125,7 @@ export class CustomKeysParent extends JSWindowActorParent {
     // Gather as many keys as we can from the menu bar menus.
     const mainMenuBar = topWin.document.getElementById("main-menubar");
     for (const item of mainMenuBar.querySelectorAll("menuitem[key]")) {
-      const menu = item.closest("menu");
+      let menu = item.closest("menu");
       if (
         menu?.id == "historyUndoMenu" ||
         menu?.id == "historyUndoWindowMenu"
@@ -133,6 +133,11 @@ export class CustomKeysParent extends JSWindowActorParent {
         // The reopen last tab/window commands have the label of the actual
         // tab/window they will reopen. We handle those specially later.
         continue;
+      }
+      // On macOS the find items are in an Edit > Find submenu. Keep them in
+      // the Edit category along with the find shortcuts added below.
+      if (menu?.id == "menu_findMenu") {
+        menu = menu.parentNode.closest("menu");
       }
       // Items which aren't inside a menu (like the ones used to build the
       // macOS application menu) are listed under the "tools" category for now,
@@ -149,6 +154,7 @@ export class CustomKeysParent extends JSWindowActorParent {
     let cat = keys[fileCat];
     add(cat, "key_duplicateTab", "customkeys-file-duplicate-tab");
     add(cat, "key_copyTabURL", "customkeys-file-copy-tab-url");
+    add(cat, "key_unloadTab", "customkeys-file-unload-tab");
     const isMac = AppConstants.platform === "macosx";
     if (!isMac) {
       add(

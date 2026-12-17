@@ -29,6 +29,7 @@ import {
   DELETE_AITAB_VERSIONS_BEFORE,
 } from "moz-src:///browser/components/aiwindow/ui/modules/AITabSql.sys.mjs";
 import { SQLiteStoreBase } from "moz-src:///browser/components/aiwindow/ui/modules/SQLiteStoreBase.sys.mjs";
+import { isTaskHost } from "chrome://browser/content/aiwindow/modules/TrustedInternalURLs.mjs";
 import {
   parseJSONOrNull,
   toJSONOrNull,
@@ -411,7 +412,9 @@ class AITabStore extends SQLiteStoreBase {
    */
   async #mintSlug(base) {
     const dated = `${base}_${formatLocalDate(new Date())}`;
-    const candidates = [base, dated];
+    // The slug is the host of the page's ai: origin, and UUID-shaped hosts
+    // are reserved for AI tasks.
+    const candidates = isTaskHost(base) ? [dated] : [base, dated];
     for (let suffix = 1; suffix <= MAX_SLUG_SUFFIX; suffix++) {
       candidates.push(`${dated}_${suffix}`);
     }

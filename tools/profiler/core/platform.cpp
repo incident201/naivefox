@@ -530,17 +530,21 @@ constinit /* static */ mozilla::UniquePtr<Json::Value> ProfilingLog::gLog;
 // It provides a mechanism to determine if it is locked or not in order for
 // memory hooks to avoid re-entering the profiler locked state.
 // Locking order: Profiler, ThreadRegistry, ThreadRegistration.
+// Locking order: Profiler, ProfilerParent.
+// Locking order: Profiler, ProfilerChild.
 class MOZ_RAII PSAutoLock {
  public:
   PSAutoLock()
       : mLock([]() -> mozilla::baseprofiler::detail::BaseProfilerMutex& {
           // In DEBUG builds, *before* we attempt to lock gPSMutex, we want to
-          // check that the ThreadRegistry, ThreadRegistration, and ProfilingLog
-          // mutexes are *not* locked on this thread, to avoid inversion
-          // deadlocks.
+          // check that the ThreadRegistry, ThreadRegistration, ProfilingLog,
+          // ProfilerParent and ProfilerChild mutexes are *not* locked on this
+          // thread, to avoid inversion deadlocks.
           MOZ_ASSERT(!ThreadRegistry::IsRegistryMutexLockedOnCurrentThread());
           MOZ_ASSERT(!ThreadRegistration::IsDataMutexLockedOnCurrentThread());
           MOZ_ASSERT(!ProfilingLog::IsLockedOnCurrentThread());
+          MOZ_ASSERT(!ProfilerParent::IsLockedOnCurrentThread());
+          MOZ_ASSERT(!ProfilerChild::IsLockedOnCurrentThread());
           return gPSMutex;
         }()) {}
 
@@ -5618,12 +5622,11 @@ void SamplerThread::SpyOnUnregisteredThreads() {
       /* aProcessType = */ ProcType::Unknown,
       /* aOrigin = */ ""_ns,
       /* aWindowInfo = */ nsTArray<WindowInfo>{},
-      /* aUtilityInfo = */ nsTArray<UtilityInfo>{},
-      /* aChild = */ 0
-#  ifdef XP_MACOSX
+      /* aUtilityInfo = */ nsTArray<UtilityInfo>{}
+#ifdef XP_MACOSX
       ,
-      /* aChildTask = */ MACH_PORT_NULL
-#  endif  // XP_DARWIN
+      /* aChildTask = */ mach_task_self()
+#endif  // XP_MACOSX
   );
 
   const ProcInfoPromise::ResolveOrRejectValue procInfoOrError =
@@ -6700,13 +6703,49 @@ void profiler_get_start_params(int* aCapacity, Maybe<double>* aDuration,
   }
 }
 
-ProfileBufferControlledChunkManager* profiler_get_controlled_chunk_manager() {
+Maybe<uint32_t> profiler_get_controlled_chunk_manager_session() {
   MOZ_RELEASE_ASSERT(CorePS::Exists());
   PSAutoLock lock;
   if (NS_WARN_IF(!ActivePS::Exists(lock))) {
+    return Nothing();
+  }
+  return Some(ActivePS::Generation(lock));
+}
+
+static ProfileBufferControlledChunkManager* LockedControlledChunkManager(
+    PSLockRef aLock, uint32_t aSession) {
+  if (!ActivePS::Exists(aLock) || ActivePS::Generation(aLock) != aSession) {
     return nullptr;
   }
-  return &ActivePS::ControlledChunkManager(lock);
+  return &ActivePS::ControlledChunkManager(aLock);
+}
+
+void profiler_set_controlled_chunk_manager_update_callback(
+    uint32_t aSession,
+    ProfileBufferControlledChunkManager::UpdateCallback&& aCallback) {
+  if (!CorePS::Exists()) {
+    return;
+  }
+  PSAutoLock lock;
+  if (ProfileBufferControlledChunkManager* chunkManager =
+          LockedControlledChunkManager(lock, aSession)) {
+    chunkManager->SetUpdateCallback(std::move(aCallback));
+  }
+}
+
+void profiler_destroy_controlled_chunks_at_or_before(
+    uint32_t aSession, const TimeStamp& aDoneTimeStamp) {
+  if (!CorePS::Exists()) {
+    return;
+  }
+  UniquePtr<ProfileBufferChunk> chunksToDestroy;
+  {
+    PSAutoLock lock;
+    if (ProfileBufferControlledChunkManager* chunkManager =
+            LockedControlledChunkManager(lock, aSession)) {
+      chunksToDestroy = chunkManager->DiscardChunksAtOrBefore(aDoneTimeStamp);
+    }
+  }
 }
 
 namespace mozilla {

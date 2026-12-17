@@ -48,12 +48,11 @@ class IMEContentObserver final : public nsStubMutationObserver,
  public:
   using SelectionChangeData = widget::IMENotification::SelectionChangeData;
   using TextChangeData = widget::IMENotification::TextChangeData;
-  using TextChangeDataBase = widget::IMENotification::TextChangeDataBase;
   using IMENotificationRequest = widget::IMENotificationRequest;
   using IMENotificationRequests = widget::IMENotificationRequests;
   using IMEMessage = widget::IMEMessage;
 
-  IMEContentObserver();
+  IMEContentObserver() = default;
 
   NS_DECL_CYCLE_COLLECTING_ISUPPORTS_FINAL
   NS_DECL_CYCLE_COLLECTION_CLASS_AMBIGUOUS(IMEContentObserver,
@@ -199,7 +198,8 @@ class IMEContentObserver final : public nsStubMutationObserver,
    * Doesn't do anything in child processes where flushing happens
    * asynchronously unless aAllowAsync is false.
    */
-  void TryToFlushPendingNotifications(bool aAllowAsync);
+  MOZ_CAN_RUN_SCRIPT_BOUNDARY void TryToFlushPendingNotifications(
+      bool aAllowAsync);
 
   /**
    * MaybeNotifyCompositionEventHandled() posts composition event handled
@@ -271,7 +271,8 @@ class IMEContentObserver final : public nsStubMutationObserver,
   State GetState() const;
   bool InitWithEditor(nsPresContext& aPresContext, dom::Element* aElement,
                       EditorBase& aEditorBase);
-  void OnIMEReceivedFocus();
+  class IMENotificationSender;
+  void OnIMEReceivedFocus(const IMENotificationSender&);
   void Clear();
 
   dom::Element* ComputeRootElement(PresShell* aPresShell) const;
@@ -307,18 +308,44 @@ class IMEContentObserver final : public nsStubMutationObserver,
 
   void PostFocusSetNotification();
   void MaybeNotifyIMEOfFocusSet();
+  void ClearNotifyingIMEOfFocusSet() { mNeedsToNotifyIMEOfFocusSet = false; }
   void PostTextChangeNotification();
-  void MaybeNotifyIMEOfTextChange(const TextChangeDataBase& aTextChangeData);
+  void MaybeNotifyIMEOfTextChange(const TextChangeData&);
   void CancelNotifyingIMEOfTextChange();
+  void ClearNotifyingIMEOfTextChange() {
+    mTextChangeData.Clear();
+    mPendingTextChange.Clear();
+    mNeedsToNotifyIMEOfTextChange = false;
+  }
   void PostSelectionChangeNotification();
   void MaybeNotifyIMEOfSelectionChange(bool aCausedByComposition,
                                        bool aCausedBySelectionEvent,
                                        bool aOccurredDuringComposition);
+  void ClearNotifyingIMEOfSelectionChange() {
+    mNeedsToNotifyIMEOfSelectionChange = false;
+  }
   enum class Immediately : bool { No, Yes };
-  void PostPositionChangeNotification(Immediately aImmediately);
-  void MaybeNotifyIMEOfPositionChange(Immediately aImmediately);
-  void CancelNotifyingIMEOfPositionChange();
+  void PostLayoutChangeNotification(Immediately aImmediately);
+  void MaybeNotifyIMEOfLayoutChange(Immediately aImmediately);
+  void CancelNotifyingIMEOfLayoutChange();
+  void ClearNotifyingIMEOfLayoutChange() {
+    mTicksUntilNotifyIMEOfLayoutChange = 0;
+  }
   void PostCompositionEventHandledNotification();
+  void ClearNotifyingIMEOfCompositionEventHandled() {
+    mNeedsToNotifyIMEOfCompositionEventHandled = false;
+  }
+
+  [[nodiscard]] bool HasPendingContentChangeNotification() const {
+    return mIMEHasFocus && (mNeedsToNotifyIMEOfTextChange ||
+                            mNeedsToNotifyIMEOfSelectionChange ||
+                            mTicksUntilNotifyIMEOfLayoutChange);
+  }
+  void ClearNotifyingIMEOfContentChange() {
+    ClearNotifyingIMEOfTextChange();
+    ClearNotifyingIMEOfSelectionChange();
+    ClearNotifyingIMEOfLayoutChange();
+  }
 
   void ContentAdded(nsINode* aContainer, nsIContent* aFirstContent,
                     nsIContent* aLastContent);
@@ -355,7 +382,7 @@ class IMEContentObserver final : public nsStubMutationObserver,
   /**
    * Merge aTextChangeData into mTextChangeData without posting a notification.
    */
-  void MergeTextChangeData(const TextChangeDataBase& aTextChangeData);
+  void MergeTextChangeData(const TextChangeData& aTextChangeData);
 
   void ObserveEditableNode();
   /**
@@ -367,36 +394,30 @@ class IMEContentObserver final : public nsStubMutationObserver,
    */
   void UnregisterObservers();
   void FlushMergeableNotifications();
-  bool NeedsTextChangeNotification() const {
+  [[nodiscard]] bool NeedsTextChangeNotification() const {
     return mIMENotificationRequests && mIMENotificationRequests->contains(
                                            IMENotificationRequest::TextChange);
   }
-  bool NeedsPositionChangeNotification() const {
+  [[nodiscard]] bool NeedsLayoutChangeNotification() const {
     return mIMENotificationRequests &&
            mIMENotificationRequests->contains(
-               IMENotificationRequest::PositionChange);
+               IMENotificationRequest::LayoutChange);
   }
   void ClearPendingNotifications() {
-    mNeedsToNotifyIMEOfFocusSet = false;
-    mNeedsToNotifyIMEOfTextChange = false;
-    mNeedsToNotifyIMEOfSelectionChange = false;
-    mTicksUntilNotifyIMEOfPositionChange = 0;
-    mNeedsToNotifyIMEOfCompositionEventHandled = false;
-    mTextChangeData.Clear();
-    mPendingTextChange.Clear();
+    ClearNotifyingIMEOfFocusSet();
+    ClearNotifyingIMEOfContentChange();
+    ClearNotifyingIMEOfCompositionEventHandled();
   }
-  bool NeedsToNotifyIMEOfSomething() const {
-    return mNeedsToNotifyIMEOfFocusSet || mNeedsToNotifyIMEOfTextChange ||
-           mNeedsToNotifyIMEOfSelectionChange ||
-           mTicksUntilNotifyIMEOfPositionChange ||
-           mNeedsToNotifyIMEOfCompositionEventHandled;
+  [[nodiscard]] bool HasPendingNotifications() const {
+    return mNeedsToNotifyIMEOfFocusSet ||
+           HasPendingContentChangeNotification() ||
+           (mIMEHasFocus && mNeedsToNotifyIMEOfCompositionEventHandled);
   }
 
   /**
    * UpdateSelectionCache() updates mSelectionData with the latest selection.
-   * This should be called only when IsSafeToNotifyIME() returns true.
    */
-  MOZ_CAN_RUN_SCRIPT bool UpdateSelectionCache(bool aRequireFlush = true);
+  MOZ_CAN_RUN_SCRIPT_BOUNDARY bool UpdateSelectionCache();
 
   /**
    * Return the document node if aNode is in the design mode.  Return the
@@ -426,13 +447,25 @@ class IMEContentObserver final : public nsStubMutationObserver,
 
   class AChangeEvent : public Runnable {
    protected:
-    enum ChangeEventType {
-      eChangeEventType_Focus,
-      eChangeEventType_Selection,
-      eChangeEventType_Text,
-      eChangeEventType_Position,
-      eChangeEventType_CompositionEventHandled
+    enum class ChangeEventType {
+      Focus,
+      ContentChange,
+      ContentLayoutChangeOnly,
+      CompositionEventHandled
     };
+    friend auto format_as(ChangeEventType aType) {
+      switch (aType) {
+        case ChangeEventType::Focus:
+          return "ChangeEventType::Focus";
+        case ChangeEventType::ContentChange:
+          return "ChangeEventType::ContentChange";
+        case ChangeEventType::ContentLayoutChangeOnly:
+          return "ChangeEventType::ContentLayoutChangeOnly";
+        case ChangeEventType::CompositionEventHandled:
+          return "ChangeEventType::CompositionEventHandled";
+      }
+      return "<illegal value>";
+    }
 
     explicit AChangeEvent(const char* aName,
                           IMEContentObserver* aIMEContentObserver)
@@ -453,31 +486,63 @@ class IMEContentObserver final : public nsStubMutationObserver,
     /**
      * CanNotifyIME() checks if mIMEContentObserver can and should notify IME.
      */
-    bool CanNotifyIME(ChangeEventType aChangeEventType) const;
+    [[nodiscard]] bool CanNotifyIME(IMEContentObserver&,
+                                    ChangeEventType aChangeEventType) const;
 
     /**
-     * IsSafeToNotifyIME() checks if it's safe to noitify IME.
+     * IsSafeToNotifyIME() checks if it's safe to notify IME.
      */
-    bool IsSafeToNotifyIME(ChangeEventType aChangeEventType) const;
+    [[nodiscard]] bool IsSafeToNotifyIME(IMEContentObserver&,
+                                         ChangeEventType) const;
+
+    enum class PreSendingNotificationState {
+      // Cannot send the notification anymore
+      Abort,
+      // Send the notification later
+      SendLater,
+      // Can send the notification right now
+      Send,
+    };
+
+    /**
+     * Flush the pending notifications of the document.
+     */
+    [[nodiscard]] PreSendingNotificationState
+    FlushPendingNotificationsOfDocument(IMEContentObserver&, ChangeEventType);
   };
 
   class IMENotificationSender : public AChangeEvent {
    public:
     explicit IMENotificationSender(IMEContentObserver* aIMEContentObserver)
-        : AChangeEvent("IMENotificationSender", aIMEContentObserver),
-          mIsRunning(false) {}
-    MOZ_CAN_RUN_SCRIPT_BOUNDARY NS_IMETHOD Run() override;
+        : AChangeEvent("IMENotificationSender", aIMEContentObserver) {}
+    MOZ_CAN_RUN_SCRIPT_BOUNDARY NS_IMETHOD Run() override {
+      return RunInternal(true);
+    }
 
-    void Dispatch(nsIDocShell* aDocShell);
+    void Dispatch(IMEContentObserver&);
+
+    MOZ_CAN_RUN_SCRIPT void RunSync() { RunInternal(false); }
 
    private:
-    MOZ_CAN_RUN_SCRIPT void SendFocusSet();
-    MOZ_CAN_RUN_SCRIPT void SendSelectionChange();
-    void SendTextChange();
-    void SendPositionChange();
-    void SendCompositionEventHandled();
+    MOZ_CAN_RUN_SCRIPT nsresult RunInternal(bool aCalledAsync);
+    MOZ_CAN_RUN_SCRIPT void SendFocusSet(IMEContentObserver&);
+    MOZ_CAN_RUN_SCRIPT void MaybeSendContentChange(IMEContentObserver&);
+    void SendCompositionEventHandled(IMEContentObserver&);
 
-    bool mIsRunning;
+    [[nodiscard]] static bool AllowToNotifyIMEOfLayoutChange(
+        const IMEContentObserver&);
+
+    enum class ContentChangeEventType {
+      Text,
+      Selection,
+      Layout,
+    };
+    using ContentChangeEventTypes = EnumSet<ContentChangeEventType>;
+    [[nodiscard]] static ContentChangeEventTypes ComputeContentChangeEventTypes(
+        const IMEContentObserver&);
+
+    bool mIsEnqueued = false;
+    bool mIsRunning = false;
   };
 
   // mQueuedSender is, it was put into the event queue but not run yet.
@@ -644,7 +709,7 @@ class IMEContentObserver final : public nsStubMutationObserver,
 
     /**
      * Merge the composition state of a mutation into the members below with
-     * the same rules as TextChangeDataBase::MergeWith().
+     * the same rules as TextChangeData::MergeWith().
      */
     void MergeCompositionState(bool aCausedByComposition,
                                bool aOccurredDuringComposition);
@@ -654,7 +719,7 @@ class IMEContentObserver final : public nsStubMutationObserver,
     // New flattened text length minus old flattened text length.
     int64_t mDifference = 0;
     // The composition state of the merged changes.  See the members of
-    // TextChangeDataBase which have the same names.
+    // TextChangeData which have the same names.
     bool mCausedOnlyByComposition = true;
     bool mIncludingChangesDuringComposition = false;
     bool mIncludingChangesWithoutComposition = false;
@@ -691,7 +756,7 @@ class IMEContentObserver final : public nsStubMutationObserver,
 
   // If this is set to non-zero, we need to notify IME of a position change when
   // it becomes 0.
-  uint8_t mTicksUntilNotifyIMEOfPositionChange = 0;
+  uint8_t mTicksUntilNotifyIMEOfLayoutChange = 0;
 
   bool mIsObserving = false;
   bool mIsTextControl = false;

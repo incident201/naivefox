@@ -1764,9 +1764,6 @@ pref("extensions.install_origins.enabled", false);
 pref("extensions.browser_style_mv3.supported", false);
 pref("extensions.browser_style_mv3.same_as_mv2", false);
 
-// Experimental Inference API
-pref("extensions.ml.enabled", true);
-
 // Local model management page enabled
 pref("extensions.htmlaboutaddons.local_model_management", true);
 
@@ -3115,11 +3112,7 @@ pref("extensions.webextensions.restrictedDomains", "accounts-static.cdn.mozilla.
 pref("extensions.guards.fxa", "accounts.firefox.com");
 
 // Whether the add-on manager loads generated widgets.
-#ifdef NIGHTLY_BUILD
 pref("extensions.widgets.generated.enabled", false);
-#else
-pref("extensions.widgets.generated.enabled", false, locked);
-#endif
 
 // Extensions are prevented from accessing Quarantined Domains by default.
 pref("extensions.quarantinedDomains.enabled", true);

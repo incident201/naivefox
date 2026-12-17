@@ -9,6 +9,8 @@ support-files = [
 
 ["browser_aitab_context_urls.js"]
 
+["browser_aitab_converter.js"]
+
 ["browser_aitab_creation_notification.js"]
 
 ["browser_aitab_heading_font.js"]
@@ -17,6 +19,8 @@ support-files = [
 support-files = [
   "!/browser/components/aiwindow/ui/test/browser/smartbar/test_context_url_page.html",
 ]
+
+["browser_aitab_render.js"]
 
 ["browser_aitab_sidebar.js"]
 

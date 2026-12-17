@@ -93,6 +93,45 @@ function startCopier(closeSource, closeSink) {
   copier.asyncCopy(copyObserver, null);
 }
 
+// The copier runs on another thread, so wait for it to have copied the data
+// instead of assuming it did after a fixed delay.
+function whenDataCopied(callback) {
+  pipe2.inputStream
+    .QueryInterface(Ci.nsIAsyncInputStream)
+    .asyncWait(
+      { onInputStreamReady: callback },
+      0,
+      0,
+      Services.tm.currentThread
+    );
+}
+
+// The copier may already have closed the source in reaction to the cancel or
+// to the closed sink.
+function writeToSource(
+  source = pipe1.outputStream,
+  sourceClosed = test_source_closed
+) {
+  try {
+    source.write("a", 1);
+  } catch (ex) {
+    Assert.ok(
+      sourceClosed,
+      `Writing to the source should only fail if the copier closed it: ${ex}`
+    );
+  }
+}
+
+// Cancel() only flags the copier. If it is already waiting for more data, it
+// only notices once the source is readable, so write a byte to the source.
+// The copier may still be copying when the data reaches the sink and would
+// then copy that byte too, so give it time to start waiting first.
+function wakeCopierAfterCancel() {
+  let source = pipe1.outputStream;
+  let sourceClosed = test_source_closed;
+  do_timeout(20, () => writeToSource(source, sourceClosed));
+}
+
 function do_test() {
   test_nr++;
   test_content = "test" + test_nr;
@@ -113,9 +152,9 @@ function do_test() {
       startCopier(test_source_closed, test_sink_closed);
       pipe1.outputStream.write(test_content, test_content.length);
       pipe1.outputStream.flush();
-      do_timeout(20, function () {
+      whenDataCopied(() => {
         copier.cancel(test_result);
-        pipe1.outputStream.write("a", 1);
+        wakeCopierAfterCancel();
       });
       break;
     case 5:
@@ -151,11 +190,11 @@ function do_test() {
       pipe1.outputStream.flush();
       // we will close the sink
       test_sink_closed = true;
-      do_timeout(20, function () {
+      whenDataCopied(() => {
         pipe2.outputStream
           .QueryInterface(Ci.nsIAsyncOutputStream)
           .closeWithStatus(test_result);
-        pipe1.outputStream.write("a", 1);
+        writeToSource();
       });
       break;
     case 13:

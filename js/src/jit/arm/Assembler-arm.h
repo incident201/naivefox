@@ -9,7 +9,6 @@
 #include "mozilla/MathAlgorithms.h"
 
 #include <algorithm>
-#include <type_traits>
 
 #include "jit/arm/Architecture-arm.h"
 #include "jit/arm/disasm/Disasm-arm.h"
@@ -152,11 +151,6 @@ class ABIArgGenerator : public ABIArgGeneratorShared {
  public:
   explicit ABIArgGenerator(ABIKind kind);
 
-  void setUseHardFp(bool useHardFp) {
-    MOZ_ASSERT(intRegIndex_ == 0 && floatRegIndex_ == 0);
-    MOZ_ASSERT_IF(kind_ == ABIKind::Wasm, useHardFp);
-    useHardFp_ = useHardFp;
-  }
   ABIArg next(MIRType argType);
   ABIArg& current() { return current_; }
 };
@@ -974,7 +968,6 @@ class BOffImm {
   }
 
   bool isInvalid() const { return data_ == INVALID; }
-  Instruction* getDest(Instruction* src) const;
 };
 
 class Imm16 {
@@ -1210,10 +1203,8 @@ class Assembler : public AssemblerShared {
 
  protected:
   // Shim around AssemblerBufferWithConstantPools::allocEntry.
-  BufferOffset allocLiteralLoadEntry(size_t numInst, unsigned numPoolEntries,
-                                     PoolHintPun& php, uint8_t* data,
-                                     const LiteralDoc& doc,
-                                     bool loadToPC = false);
+  BufferOffset allocLiteralLoadEntry(unsigned numPoolEntries, PoolHintPun& php,
+                                     uint8_t* data, const LiteralDoc& doc);
 
   Instruction* editSrc(BufferOffset bo) { return m_buffer.getInst(bo); }
 
@@ -1228,8 +1219,8 @@ class Assembler : public AssemblerShared {
   void finishDisassembler();
   void spew(Instruction* i, BufferOffset offs);
   void spewBranch(Instruction* i, BufferOffset offs, const LabelDoc& target);
-  void spewLiteralLoad(PoolHintPun& php, bool loadToPC, const Instruction* i,
-                       BufferOffset offs, const LiteralDoc& doc);
+  void spewLiteralLoad(PoolHintPun php, const Instruction* i, BufferOffset offs,
+                       const LiteralDoc& doc);
 #endif
 
  public:
@@ -1302,21 +1293,14 @@ class Assembler : public AssemblerShared {
     }
   }
 
-  enum RelocBranchStyle { B_MOVWT, B_LDR_BX, B_LDR, B_MOVW_ADD };
-
-  enum RelocStyle { L_MOVWT, L_LDR };
-
  public:
-  // Given the start of a Control Flow sequence, grab the value that is
-  // finally branched to given the start of a function that loads an address
-  // into a register get the address that ends up in the register.
-  template <class Iter>
-  static const uint32_t* GetCF32Target(Iter* iter);
+  // Given the start of a JitCode jump relocation, return the address we're
+  // branching to.
+  static const uint32_t* GetJumpRelocationTarget(InstructionIterator iter);
 
   static uintptr_t GetPointer(uint8_t*);
   template <class Iter>
-  static const uint32_t* GetPtr32Target(Iter iter, Register* dest = nullptr,
-                                        RelocStyle* rs = nullptr);
+  static const uint32_t* GetPtr32Target(Iter iter, Register* dest = nullptr);
 
   bool oom() const;
 
@@ -1493,9 +1477,6 @@ class Assembler : public AssemblerShared {
   BufferOffset as_dtr(LoadStore ls, int size, Index mode, Register rt,
                       DTRAddr addr, Condition c = Always);
 
-  static void as_dtr_patch(LoadStore ls, int size, Index mode, Register rt,
-                           DTRAddr addr, Condition c, uint32_t* dest);
-
   // Handles all of the other integral data transferring functions:
   // ldrsb, ldrsh, ldrd, etc. The size is given in bits.
   BufferOffset as_extdtr(LoadStore ls, int size, bool IsSigned, Index mode,
@@ -1503,13 +1484,6 @@ class Assembler : public AssemblerShared {
 
   BufferOffset as_dtm(LoadStore ls, Register rn, uint32_t mask, DTMMode mode,
                       DTMWriteBack wb, Condition c = Always);
-
-  // Overwrite a pool entry with new data.
-  static void WritePoolEntry(Instruction* addr, Condition c, uint32_t data);
-
-  // Load a 32 bit immediate from a pool into a register.
-  BufferOffset as_Imm32Pool(Register dest, uint32_t value,
-                            Condition c = Always);
 
   // Load a 64 bit floating point immediate from a pool into a register.
   BufferOffset as_FImm64Pool(VFPRegister dest, double value,
@@ -1520,12 +1494,6 @@ class Assembler : public AssemblerShared {
 
   // Atomic instructions: ldrexd, ldrex, ldrexh, ldrexb, strexd, strex, strexh,
   // strexb.
-  //
-  // The doubleword, halfword, and byte versions are available from ARMv6K
-  // forward.
-  //
-  // The word versions are available from ARMv6 forward and can be used to
-  // implement the halfword and byte versions on older systems.
 
   // LDREXD rt, rt2, [rn].  Constraint: rt even register, rt2=rt+1.
   BufferOffset as_ldrexd(Register rt, Register rt2, Register rn,
@@ -1556,11 +1524,6 @@ class Assembler : public AssemblerShared {
   BufferOffset as_dmb(BarrierOption option = BarrierSY);
   BufferOffset as_dsb(BarrierOption option = BarrierSY);
   BufferOffset as_isb();
-
-  // Memory synchronization for architectures before ARMv7.
-  BufferOffset as_dsb_trap();
-  BufferOffset as_dmb_trap();
-  BufferOffset as_isb_trap();
 
   // Speculation barrier
   BufferOffset as_csdb();
@@ -1725,8 +1688,7 @@ class Assembler : public AssemblerShared {
 #endif
   }
 
-  static bool SupportsFloatingPoint() { return ARMFlags::HasVFP(); }
-  static bool SupportsUnalignedAccesses() { return ARMFlags::HasARMv7(); }
+  static bool SupportsFloatingPoint() { return ARMFlags::HasVFPv3(); }
   // Note, returning false here is technically wrong, but one has to go via the
   // as_vldr_unaligned and as_vstr_unaligned instructions to get proper behavior
   // and those are NEON-specific and have to be asked for specifically.
@@ -1995,56 +1957,6 @@ static_assert(sizeof(Instruction) == 4);
 inline void InstructionIterator::advanceRaw(ptrdiff_t instructions) {
   inst_ = inst_ + instructions;
 }
-
-// Data Transfer Instructions.
-class InstDTR : public Instruction {
- public:
-  enum IsByte_ { IsByte = 0x00400000, IsWord = 0x00000000 };
-  static const int IsDTR = 0x04000000;
-  static const int IsDTRMask = 0x0c000000;
-
-  // TODO: Replace the initialization with something that is safer.
-  InstDTR(LoadStore ls, IsByte_ ib, Index mode, Register rt, DTRAddr addr,
-          Assembler::Condition c)
-      : Instruction(std::underlying_type_t<LoadStore>(ls) |
-                        std::underlying_type_t<IsByte_>(ib) |
-                        std::underlying_type_t<Index>(mode) | RT(rt) |
-                        addr.encode() | IsDTR,
-                    c) {}
-
-  static bool IsTHIS(const Instruction& i);
-  static InstDTR* AsTHIS(const Instruction& i);
-};
-static_assert(sizeof(InstDTR) == sizeof(Instruction));
-
-class InstLDR : public InstDTR {
- public:
-  InstLDR(Index mode, Register rt, DTRAddr addr, Assembler::Condition c)
-      : InstDTR(IsLoad, IsWord, mode, rt, addr, c) {}
-
-  static bool IsTHIS(const Instruction& i);
-  static InstLDR* AsTHIS(const Instruction& i);
-
-  int32_t signedOffset() const {
-    int32_t offset = encode() & 0xfff;
-    if (IsUp_(encode() & IsUp) != IsUp) {
-      return -offset;
-    }
-    return offset;
-  }
-  uint32_t* dest() const {
-    int32_t offset = signedOffset();
-    // When patching the load in PatchConstantPoolLoad, we ensure that the
-    // offset is a multiple of 4, offset by 8 bytes from the actual
-    // location.  Indeed, when the base register is PC, ARM's 3 stages
-    // pipeline design makes it that PC is off by 8 bytes (= 2 *
-    // sizeof(uint32*)) when we actually executed it.
-    MOZ_ASSERT(offset % 4 == 0);
-    offset >>= 2;
-    return (uint32_t*)raw() + offset + 2;
-  }
-};
-static_assert(sizeof(InstDTR) == sizeof(InstLDR));
 
 class InstNOP : public Instruction {
  public:

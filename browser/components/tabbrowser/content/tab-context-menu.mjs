@@ -33,6 +33,36 @@ const lazy = XPCOMUtils.declareLazy({
   },
 });
 
+/** @type {WeakMap<XULElement, string>} */
+const classicL10nIds = new WeakMap();
+
+/**
+ * Swap in alternate Fluent ids for items that need different wording in the
+ * alt layout. We cache the authored id so a pref toggle back to classic can
+ * restore it. Runs only when the layout is (re)applied.
+ *
+ * @param {XULPopupElement} aPopupMenu
+ * @param {boolean} altEnabled
+ */
+function updateL10nIds(aPopupMenu, altEnabled) {
+  let items = /** @type {Iterable<XULElement>} */ (
+    aPopupMenu.querySelectorAll("[data-alt-l10n-id]")
+  );
+  for (let item of items) {
+    if (classicL10nIds.get(item) == null) {
+      classicL10nIds.set(
+        item,
+        item.getAttribute("data-lazy-l10n-id") ??
+          item.getAttribute("data-l10n-id")
+      );
+    }
+    let id = altEnabled ? item.dataset.altL10nId : classicL10nIds.get(item);
+    if (id) {
+      item.setAttribute("data-l10n-id", id);
+    }
+  }
+}
+
 /**
  * @param {string} id
  * @returns {XULElement}
@@ -456,31 +486,12 @@ export const TabContextMenu = {
         dynamicItemSelectors: this.DYNAMIC_MENU_ITEM_SELECTORS,
       }).arrange(aPopupMenu);
       this._hideUnusedSectionItems(layout);
-      this._updateL10nIds(aPopupMenu, this._altTabContextMenu);
+      updateL10nIds(aPopupMenu, this._altTabContextMenu);
       this._updateSharePanelClasses(this._altTabContextMenu);
     } catch (ex) {
       console.error(ex);
     }
     this._tabContextMenuArranged = true;
-  },
-
-  /*
-   * Swap in alternate Fluent ids for items that need different wording in the
-   * alt layout. We cache the authored id so a pref toggle back to classic can
-   * restore it. Runs only when the layout is (re)applied.
-   */
-  _updateL10nIds(aPopupMenu, altEnabled) {
-    for (let item of aPopupMenu.querySelectorAll("[data-alt-l10n-id]")) {
-      if (item._classicL10nId == null) {
-        item._classicL10nId =
-          item.getAttribute("data-lazy-l10n-id") ??
-          item.getAttribute("data-l10n-id");
-      }
-      let id = altEnabled ? item.dataset.altL10nId : item._classicL10nId;
-      if (id) {
-        item.setAttribute("data-l10n-id", id);
-      }
-    }
   },
 
   _updateSharePanelClasses(altEnabled) {
@@ -884,11 +895,7 @@ export const TabContextMenu = {
     byId("context_reloadSelectedTabs").hidden = !this.multiselected;
     let unloadTabItem = byId("context_unloadTab");
     if (lazy.unloadTabInContextMenu) {
-      // linkedPanel is false if the tab is already unloaded
-      // Cannot unload about: pages, etc., so skip browsers that are not remote
-      let unloadableTabs = this.contextTabs.filter(
-        t => t.linkedPanel && t.linkedBrowser?.isRemoteBrowser
-      );
+      let unloadableTabs = gBrowser.getUnloadableTabs(this.contextTabs);
       unloadTabItem.hidden = unloadableTabs.length === 0;
       unloadTabItem.setAttribute(
         "data-l10n-args",

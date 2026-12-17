@@ -19,7 +19,6 @@ import { Search } from "content-src/components/Search/Search";
 import { TopSites } from "content-src/components/TopSites/TopSites";
 import { Sections } from "content-src/components/Sections/Sections";
 import { Logo } from "content-src/components/Logo/Logo";
-import { Weather } from "content-src/components/Weather/Weather";
 import { WidgetsSidebar } from "content-src/components/Widgets/WidgetsSidebar";
 import { DownloadModalToggle } from "content-src/components/DownloadModalToggle/DownloadModalToggle";
 import { Notifications } from "content-src/components/Notifications/Notifications";
@@ -39,8 +38,8 @@ import {
   hasContentAreaWidgets,
   isWeatherAvailable,
   isWidgetEnabled,
-  isWidgetToggleVisible,
   isWidgetsContainerVisible,
+  resolveWidgetSize,
 } from "common/WidgetsRegistry.mjs";
 import {
   isSideBySideActive,
@@ -635,12 +634,7 @@ export class BaseContent extends React.PureComponent {
   }
 
   applyBodyClasses() {
-    const { body, documentElement } = this.props.document;
-
-    if (documentElement) {
-      // @nova-cleanup(remove-conditional): Nova is always on; use classList.add.
-      documentElement.classList.toggle("nova-tokens", true);
-    }
+    const { body } = this.props.document;
 
     if (!body) {
       return;
@@ -1027,6 +1021,10 @@ export class BaseContent extends React.PureComponent {
     const mayHaveInferredPersonalization =
       prefs[PREF_INFERRED_PERSONALIZATION_SYSTEM];
     const mayHaveWeather = isWeatherAvailable(prefs);
+    const weatherSize = resolveWidgetSize(
+      WIDGET_REGISTRY.find(widget => widget.id === "weather"),
+      prefs
+    );
     const mayHaveWebNotifications =
       prefs["system.showWebNotifications"] ||
       prefs.trainhopConfig?.webNotifications?.enabled;
@@ -1035,44 +1033,7 @@ export class BaseContent extends React.PureComponent {
     // Widget toggle visibility is resolved by the shared registry helpers, which
     // are additive across the system pref, the legacy widgetsConfig variable,
     // trainhopConfig.widgets (addable), and trainhopConfig.widgetsSettings.
-    // @nova-cleanup(remove-conditional): Delete widgetVisibleById, the eight
-    // mayHave*Widget constants below and the now-unused isWidgetToggleVisible
-    // import once the classic widget toggle block in ContentSection.jsx is
-    // deleted. Keep mayHaveWidgets: the Nova widgets section and the standalone
-    // Weather row both read it.
-    const widgetVisibleById = id =>
-      isWidgetToggleVisible(
-        WIDGET_REGISTRY.find(w => w.id === id),
-        prefs
-      );
     const mayHaveWidgets = isWidgetsContainerVisible(prefs);
-    const mayHaveListsWidget = widgetVisibleById("lists");
-    const mayHaveTimerWidget = widgetVisibleById("focusTimer");
-    const mayHaveClocksWidget = widgetVisibleById("clocks");
-    const mayHavePrivacyWidget = widgetVisibleById("privacy");
-    const mayHaveCrosswordWidget = widgetVisibleById("crossword");
-    const mayHavePictureOfTheDayWidget = widgetVisibleById("pictureOfTheDay");
-    const mayHaveRecentSearchesWidget = widgetVisibleById("recentSearches");
-
-    // These prefs set the initial values on the Customize panel toggle switches
-    // @nova-cleanup(remove-conditional): Delete every *Enabled member of
-    // enabledWidgets once the classic widget toggle block in ContentSection.jsx
-    // is deleted; keep widgetsMaximized and widgetsMayBeMaximized, which the
-    // widget size telemetry in ContentSection.jsx reads.
-    const enabledWidgets = {
-      listsEnabled: prefs["widgets.lists.enabled"],
-      timerEnabled: prefs["widgets.focusTimer.enabled"],
-      clocksEnabled: prefs["widgets.clocks.enabled"],
-      weatherEnabled: novaEnabled
-        ? prefs["widgets.weather.enabled"]
-        : prefs.showWeather,
-      privacyEnabled: prefs["widgets.privacy.enabled"],
-      crosswordEnabled: prefs["widgets.crossword.enabled"],
-      pictureOfTheDayEnabled: prefs["widgets.pictureOfTheDay.enabled"],
-      recentSearchesEnabled: prefs["widgets.recentSearches.enabled"],
-      widgetsMaximized: prefs["widgets.maximized"],
-      widgetsMayBeMaximized: prefs["widgets.system.maximized"],
-    };
 
     // Mobile Download Promo Pref Checks
     const mobileDownloadPromoEnabled = prefs["mobileDownloadModal.enabled"];
@@ -1086,12 +1047,6 @@ export class BaseContent extends React.PureComponent {
       mobileDownloadPromoVariantAEnabled ||
       mobileDownloadPromoVariantBEnabled ||
       mobileDownloadPromoVariantCEnabled;
-    const mobileDownloadPromoWrapperHeightModifier =
-      prefs["weather.display"] === "detailed" &&
-      weatherEnabled &&
-      mayHaveWeather
-        ? "is-tall"
-        : "";
     const sectionsEnabled = prefs["discoverystream.sections.enabled"];
     const sectionsCustomizeMenuPanelEnabled =
       prefs["discoverystream.sections.customizeMenuPanel.enabled"];
@@ -1261,7 +1216,7 @@ export class BaseContent extends React.PureComponent {
             aria-hidden="true"
           />
           <ErrorBoundary>
-            <Search showLogo={false} {...props.Search} />
+            <Search {...props.Search} />
           </ErrorBoundary>
         </>
       );
@@ -1424,7 +1379,6 @@ export class BaseContent extends React.PureComponent {
                 openPreferences={this.openPreferences}
                 setPref={this.setPref}
                 enabledSections={enabledSections}
-                enabledWidgets={enabledWidgets}
                 wallpapersEnabled={wallpapersEnabled}
                 wallpapersUserEnabled={wallpapersUserEnabled}
                 activeWallpaper={activeWallpaper}
@@ -1434,23 +1388,7 @@ export class BaseContent extends React.PureComponent {
                 mayHaveWeather={mayHaveWeather}
                 mayHaveWebNotifications={mayHaveWebNotifications}
                 mayHaveWidgets={mayHaveWidgets}
-                // @nova-cleanup(remove-conditional): Delete the eight
-                // mayHave*Widget props from this render site once the classic
-                // widget toggle block in ContentSection.jsx is deleted. Keep
-                // enabledWidgets: its widgetsMaximized and widgetsMayBeMaximized
-                // members are read by the widget size telemetry in
-                // ContentSection.jsx.
-                mayHaveTimerWidget={mayHaveTimerWidget}
-                mayHaveListsWidget={mayHaveListsWidget}
-                mayHaveClocksWidget={mayHaveClocksWidget}
-                mayHavePrivacyWidget={mayHavePrivacyWidget}
-                mayHaveCrosswordWidget={mayHaveCrosswordWidget}
-                mayHavePictureOfTheDayWidget={mayHavePictureOfTheDayWidget}
-                mayHaveRecentSearchesWidget={mayHaveRecentSearchesWidget}
-                mayHaveWeatherForecast={
-                  prefs["widgets.system.weatherForecast.enabled"]
-                }
-                weatherDisplay={prefs["weather.display"]}
+                weatherSize={weatherSize}
                 showing={customizeMenuVisible}
                 toggleSectionsMgmtPanel={this.toggleSectionsMgmtPanel}
                 activeSubpanel={this.state.activeSubpanel}
@@ -1489,16 +1427,7 @@ export class BaseContent extends React.PureComponent {
     return (
       <BaseContext.Provider value={baseContextValue}>
         <div className={featureClassName}>
-          <div className="weatherWrapper">
-            {!novaEnabled && weatherEnabled && (
-              <ErrorBoundary>
-                <Weather />
-              </ErrorBoundary>
-            )}
-          </div>
-          <div
-            className={`mobileDownloadPromoWrapper ${mobileDownloadPromoWrapperHeightModifier}`}
-          >
+          <div className="mobileDownloadPromoWrapper">
             {mobileDownloadPromoEnabled && mobileDownloadPromoVariantABorC && (
               <ErrorBoundary>
                 <DownloadModalToggle
@@ -1526,12 +1455,7 @@ export class BaseContent extends React.PureComponent {
               {prefs.showSearch && (
                 <div className="non-collapsible-section">
                   <ErrorBoundary>
-                    <Search
-                      showLogo={
-                        noSectionsEnabled || prefs["logowordmark.alwaysVisible"]
-                      }
-                      {...props.Search}
-                    />
+                    <Search {...props.Search} />
                   </ErrorBoundary>
                 </div>
               )}
@@ -1600,7 +1524,6 @@ export class BaseContent extends React.PureComponent {
               openPreferences={this.openPreferences}
               setPref={this.setPref}
               enabledSections={enabledSections}
-              enabledWidgets={enabledWidgets}
               wallpapersEnabled={wallpapersEnabled}
               wallpapersUserEnabled={wallpapersUserEnabled}
               activeWallpaper={activeWallpaper}
@@ -1610,17 +1533,7 @@ export class BaseContent extends React.PureComponent {
               mayHaveWeather={mayHaveWeather}
               mayHaveWebNotifications={mayHaveWebNotifications}
               mayHaveWidgets={mayHaveWidgets}
-              mayHaveTimerWidget={mayHaveTimerWidget}
-              mayHaveListsWidget={mayHaveListsWidget}
-              mayHaveClocksWidget={mayHaveClocksWidget}
-              mayHavePrivacyWidget={mayHavePrivacyWidget}
-              mayHaveCrosswordWidget={mayHaveCrosswordWidget}
-              mayHavePictureOfTheDayWidget={mayHavePictureOfTheDayWidget}
-              mayHaveRecentSearchesWidget={mayHaveRecentSearchesWidget}
-              mayHaveWeatherForecast={
-                prefs["widgets.system.weatherForecast.enabled"]
-              }
-              weatherDisplay={prefs["weather.display"]}
+              weatherSize={weatherSize}
               showing={customizeMenuVisible}
               toggleSectionsMgmtPanel={this.toggleSectionsMgmtPanel}
               activeSubpanel={this.state.activeSubpanel}

@@ -23,7 +23,7 @@ import six
 from mozlog import structured
 from mozlog.formatters import JSONFormatter
 from mozlog.handlers import StreamHandler
-from runxpcshelltests import XPCShellTests
+from runxpcshelltests import TBPL_RETRY, XPCShellTests, XPCShellTestThread
 
 TEST_PASS_STRING = "TEST-PASS"
 TEST_FAIL_STRING = "TEST-UNEXPECTED-FAIL"
@@ -407,6 +407,19 @@ function run_test() {
 }
 """
 
+# A failed assertion in a cleanup function doesn't skip the later ones.
+CLEANUP_FAILED_ASSERTION = """
+function run_test() {
+  registerCleanupFunction(function last_cleanup() {
+    info("The last cleanup function ran");
+  });
+
+  registerCleanupFunction(function failing_cleanup() {
+    Assert.ok(false, "Failing assertion in a cleanup function");
+  });
+}
+"""
+
 # A test to check that add_test() tests run without run_test()
 NO_RUN_TEST_ADD_TEST = """
 add_test(function no_run_test_add_test() {
@@ -524,6 +537,7 @@ class XPCShellTestsTests(unittest.TestCase):
 
         if sys.platform == "win32":
             self.xpcshellBin += ".exe"
+        self.app_binary = None
         self.utility_path = os.path.join(objdir, "dist", "bin")
         self.symbols_path = None
         candidate_path = os.path.join(self.build_obj.distdir, "crashreporter-symbols")
@@ -598,6 +612,7 @@ prefs = [
         headless=False,
         retry=None,
         verify=False,
+        testClass=XPCShellTestThread,
     ):
         """
         Assert that self.x.runTests with manifest=self.manifest
@@ -631,7 +646,7 @@ prefs = [
 
         self.assertEqual(
             expected,
-            self.x.runTests(kwargs),
+            self.x.runTests(kwargs, testClass=testClass),
             msg="""Tests should have {}, log:
 ========
 {}
@@ -1140,6 +1155,53 @@ add_test({
         self.assertInLog("TEST-UNEXPECTED-TIMEOUT")
 
         self.x.harness_timeout = old_timeout
+
+    def testLaunchFailure(self):
+        """
+        Check that failing to launch xpcshell asks for an infra retry in
+        automation, fails the run elsewhere, and neither retries the tests nor
+        leaves their timeout timers armed.
+        """
+        self.writeFile("test_basic.js", SIMPLE_PASSING_TEST)
+        self.writeFile("test_basic2.js", SIMPLE_PASSING_TEST)
+        self.writeManifest(["test_basic.js", "test_basic2.js"])
+
+        threads = []
+
+        class FailedLaunchThread(XPCShellTestThread):
+            def launchProcess(self, *args, **kwargs):
+                threads.append(self)
+                raise PermissionError(13, "Access is denied")
+
+        in_automation = os.environ.get("MOZ_AUTOMATION") == "1"
+        self.assertTestResult(
+            TBPL_RETRY if in_automation else False,
+            retry=True,
+            testClass=FailedLaunchThread,
+        )
+        self.assertTrue(threads)
+        for thread in threads:
+            self.assertIsNone(thread.timer)
+        self.assertInLog("INFRA-ERROR" if in_automation else "TEST-UNEXPECTED-FAIL")
+        self.assertInLog("Access is denied")
+        self.assertInLog("in launchProcess")
+        self.assertNotInLog("will retry")
+
+    def testLaunchMissingBinary(self):
+        """
+        Check that a launch failure caused by a missing binary is not treated as
+        an infra failure.
+        """
+        self.writeFile("test_basic.js", SIMPLE_PASSING_TEST)
+        self.writeManifest(["test_basic.js"])
+
+        class MissingBinaryThread(XPCShellTestThread):
+            def launchProcess(self, *args, **kwargs):
+                raise FileNotFoundError(2, "No such file or directory")
+
+        with self.assertRaises(FileNotFoundError):
+            self.assertTestResult(False, retry=False, testClass=MissingBinaryThread)
+        self.assertNotInLog("INFRA-ERROR")
 
     def testPassFail(self):
         """
@@ -1709,6 +1771,19 @@ add_test({
         self.assertInLog('"123456" == "123456"')
         self.assertInLog("At this stage, the test has succeeded")
         self.assertInLog("Throwing an error to force displaying the log")
+
+    def testCleanupFailedAssertion(self):
+        """
+        Check that a failed assertion in a cleanup function is reported once
+        and that the remaining cleanup functions still run.
+        """
+        self.writeFile("test_cleanupFailedAssertion.js", CLEANUP_FAILED_ASSERTION)
+        self.writeManifest(["test_cleanupFailedAssertion.js"])
+        self.assertTestResult(False)
+        self.assertInLog("Failing assertion in a cleanup function")
+        self.assertInLog("The last cleanup function ran")
+        self.assertNotInLog("can't convert symbol to string")
+        self.assertNotInLog("xpcshell abort after reported failure")
 
     def testNoRunTestAddTest(self):
         """

@@ -41,9 +41,12 @@ more results will be returned, it is not mandatory though.
 Queries can be canceled.
 
 :::{note}
-Canceling a query will issue an interrupt() on the database connection,
-terminating any running and future SQL query, unless a query is running inside
-a *runInCriticalSection* task.
+Canceling a query that is still running will issue an interrupt() on the
+database connection, terminating any running SQL query. Interrupted queries
+don't fail, they resolve with the rows read so far. While any
+*runInCriticalSection* task is running, the interrupt is skipped for all the
+queries, not only those in the task. Canceling a query that already finished
+doesn't interrupt anything.
 :::
 
 The *searchString* gets tokenized by the {searchfox}`UrlbarTokenizer <browser/components/urlbar/UrlbarTokenizer.sys.mjs>`
@@ -155,8 +158,9 @@ user and handling their input.
 ### {searchfox}`UrlbarInputBase.mjs <browser/components/urlbar/content/UrlbarInputBase.mjs>`
 
 Implements an input box *View*, owns an *UrlbarView*. Each input is a custom
-element extending *UrlbarInputBase*: *UrlbarInput* (`<moz-urlbar>`) and
-*SearchbarInput* (`<moz-searchbar>`). {doc}`UrlbarInputBase` documents its API.
+element extending *UrlbarInputBase*: *UrlbarInput* (`<moz-urlbar>`),
+*SearchbarInput* (`<moz-searchbar>`) and *NewtabSearchbarInput*
+(`<moz-newtab-searchbar>`). {doc}`UrlbarInputBase` documents its API.
 
 ### {searchfox}`UrlbarView.mjs <browser/components/urlbar/content/UrlbarView.mjs>`
 

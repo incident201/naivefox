@@ -151,11 +151,13 @@ sap:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2008925
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2061005
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2069142
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2092650
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1938929
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2008925
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2061005
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2069142
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2092650
     data_sensitivity:
       - interaction
     notification_emails:
@@ -177,6 +179,7 @@ sap:
           `private_newtab_searchbar`,
           `searchbar`,
           `smartbar`,
+          `smartwindow_actions`,
           `smartwindow_assistant`,
           `system`,
           `text_selection`,
@@ -334,6 +337,7 @@ serp:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2061005
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2069142
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2074916
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2092650
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1813162
       - https://bugzilla.mozilla.org/show_bug.cgi?id=1824543
@@ -341,6 +345,7 @@ serp:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2008925
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2061005
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2069142
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2092650
     data_sensitivity:
       - interaction
     notification_emails:
@@ -380,6 +385,7 @@ serp:
           `newtab_searchbar`,
           `private_newtab_searchbar`,
           `smartbar`,
+          `smartwindow_actions`,
           `smartwindow_assistant`,
           `newtab_search_widget`,
           `system`,
@@ -482,6 +488,8 @@ serp:
         description: |
           The target component used to trigger the action.
           Possible values are:
+          `ad_ai_summary` (added in Firefox 163),
+          `ad_ai_summary_carousel` (added in Firefox 163),
           `ad_brand_zone` (added in Firefox 160),
           `ad_carousel`,
           `ad_image_row`,
@@ -491,6 +499,7 @@ serp:
           `ad_sitelink`,
           `ad_subframe`,
           `ad_uncategorized` (added in Firefox 129),
+          `ai_summary` (added in Firefox 163),
           `cookie_banner`,
           `incontent_searchbox`,
           `non_ads_link`,
@@ -529,6 +538,8 @@ serp:
       component:
         description: |
           Type of components on a SERP. Possible values are:
+          `ad_ai_summary` (added in Firefox 163),
+          `ad_ai_summary_carousel` (added in Firefox 163),
           `ad_brand_zone` (added in Firefox 160),
           `ad_carousel`,
           `ad_image_row`,
@@ -567,6 +578,88 @@ serp:
         description: |
           Number of ads hidden for this component. These are ads that
           are loaded in the DOM but hidden via CSS and/or Javascript.
+        type: quantity
+
+  dcl_impression:
+    type: event
+    description: |
+      Recorded once per SERP impression when the page's components were
+      categorized after DOMContentLoaded rather than after load. Only used
+      to compare against `serp.impression`, which is recorded after load;
+      join the two on `impression_id`. Enabled by default on Nightly only.
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2103372
+    data_reviews:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2103372
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - fx-search-telemetry@mozilla.com
+    expires: 170
+    extra_keys:
+      impression_id: *impression_id
+      scan:
+        description: |
+          The outcome of the categorization. Possible values are:
+          `complete`, `error`.
+        type: string
+      ready_state:
+        description: |
+          The document's readyState when the categorization finished, i.e.
+          `interactive` if the load event had not fired yet, or `complete`.
+        type: string
+      shopping_tab_displayed:
+        description:
+          Indicates if the shopping tab was displayed.
+        type: boolean
+      has_ai_summary:
+        description:
+          Indicates if the page had an AI summary.
+        type: boolean
+      categorization_ms:
+        description: |
+          How long the categorization took, in milliseconds.
+        type: quantity
+      ms_since_dcl:
+        description: |
+          Milliseconds between DOMContentLoaded and the end of the
+          categorization.
+        type: quantity
+
+  dcl_ad_impression:
+    type: event
+    description: |
+      Recorded for each component found when the SERP was categorized after
+      DOMContentLoaded rather than after load. Only used to compare against
+      `serp.ad_impression`, which is recorded after load; join the two on
+      `impression_id`. Enabled by default on Nightly only.
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2103372
+    data_reviews:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2103372
+    data_sensitivity:
+      - interaction
+    notification_emails:
+      - fx-search-telemetry@mozilla.com
+    expires: 170
+    extra_keys:
+      impression_id: *impression_id
+      component:
+        description: |
+          Type of component on the SERP. Uses the same values as
+          `serp.ad_impression`, except `ad_uncategorized`.
+        type: string
+      ads_loaded:
+        description: |
+          Number of ads loaded for this component.
+        type: quantity
+      ads_visible:
+        description: |
+          Number of ads visible for this component.
+        type: quantity
+      ads_hidden:
+        description: |
+          Number of ads hidden for this component.
         type: quantity
 
   abandonment:
@@ -985,6 +1078,22 @@ browser.engagement.navigation:
       - https://bugzil.la/2001519
     data_reviews:
       - https://bugzil.la/2001519
+    notification_emails:
+      - fx-search-telemetry@mozilla.com
+      - rev-data@mozilla.com
+    expires: never
+
+  smartwindow_actions:
+    type: labeled_counter
+    description: |
+      The count of URI loads triggered from a search in the smart actions
+      toolbar.
+    bugs:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2092650
+    data_reviews:
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2092650
+    data_sensitivity:
+      - interaction
     notification_emails:
       - fx-search-telemetry@mozilla.com
       - rev-data@mozilla.com

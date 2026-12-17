@@ -108,7 +108,7 @@ def skip_test(test_instance_dict, config):
     return None
 
 
-def run_tests(config, browser_config):
+def run_tests(config, browser_config):  # noqa: PLR0912, PLR0915
     """Runs the talos tests on the given configuration and generates a report."""
     # get the test data
     tests = config["tests"]
@@ -146,9 +146,6 @@ def run_tests(config, browser_config):
 
         test["setup"] = utils.interpolate(test["setup"])
         test["cleanup"] = utils.interpolate(test["cleanup"])
-
-        if not test.get("profile", False):
-            test["profile"] = config.get("profile")
 
     if mozinfo.os == "win":
         browser_config["extra_args"] = ["-wait-for-browser", "-no-deelevate"]
@@ -249,6 +246,7 @@ function FindProxyForURL(url, host) {{
 
     if config["gecko_profile"]:
         talos_results.add_extra_option("gecko-profile")
+        talos_results.add_tag("profiling")
 
     # differentiate fission vs non-fission results in perfherder
     if browser_config.get("fission", True):

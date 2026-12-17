@@ -76,6 +76,17 @@ class WebPlatformTest(TestingMixin, MercurialScript, CodeCoverageMixin, AndroidM
                 },
             ],
             [
+                ["--enable-async-input"],
+                {
+                    "action": "append",
+                    "dest": "enable_async_input",
+                    "choices": ["mouse", "touch", "wheel", "none"],
+                    "default": [],
+                    "help": "Input source that dispatches async widget events. Can be "
+                    'specified multiple times, or "none" to disable all input sources.',
+                },
+            ],
+            [
                 ["--total-chunks"],
                 {
                     "action": "store",
@@ -379,7 +390,7 @@ class WebPlatformTest(TestingMixin, MercurialScript, CodeCoverageMixin, AndroidM
             path = path % repl_dict
         return path
 
-    def _query_cmd(self, test_types):
+    def _query_cmd(self, test_types):  # noqa: PLR0912, PLR0915
         if not self.binary_path:
             self.fatal("Binary path could not be determined")
             # And exit
@@ -487,6 +498,9 @@ class WebPlatformTest(TestingMixin, MercurialScript, CodeCoverageMixin, AndroidM
 
         if c["extra_prefs"]:
             cmd.extend([f"--setpref={p}" for p in c["extra_prefs"]])
+
+        for source in c["enable_async_input"]:
+            cmd.append(f"--enable-async-input={source}")
 
         if c["disable_fission"]:
             cmd.append("--disable-fission")

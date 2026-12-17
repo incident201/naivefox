@@ -5,11 +5,12 @@
 import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 import { Region } from "resource://gre/modules/Region.sys.mjs";
-import { AddressMetaDataLoader } from "resource://gre/modules/shared/AddressMetaDataLoader.sys.mjs";
+import { AddressMetaDataLoader } from "moz-src:///toolkit/components/formautofill/shared/AddressMetaDataLoader.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  AutofillDataTypes: "resource://gre/modules/shared/AutofillDataTypes.sys.mjs",
+  AutofillDataTypes:
+    "moz-src:///toolkit/components/formautofill/shared/AutofillDataTypes.sys.mjs",
 });
 
 const BROWSER_SEARCH_REGION_PREF = "browser.search.region";
@@ -241,6 +242,19 @@ export const FormAutofill = {
   },
 
   /**
+   * Whether credit cards can be given a label: the feature has been rolled
+   * out and the store serving credit cards has a column for it. The JSON store
+   * has none.
+   *
+   * @returns {boolean}
+   */
+  get isCreditCardLabelAvailable() {
+    return (
+      this.isCreditCardLabelSupported && this._isCreditCardRustStorageActive
+    );
+  },
+
+  /**
    * Whether any autofill data type is available to use in this browser.
    *
    * @returns {boolean}
@@ -336,8 +350,8 @@ XPCOMUtils.defineLazyPreferenceGetter(
 );
 /**
  * Whether credit card labels have been rolled out to this user, through the
- * creditcards-label Nimbus feature. Front-end code should check this before
- * offering labels.
+ * creditcards-label Nimbus feature. Front-end code should check
+ * `isCreditCardLabelAvailable` before offering labels.
  *
  * @type {boolean}
  */

@@ -93,12 +93,13 @@ features:
         gecko-pref:
           pref: "gecko.nimbus.test"
           branch: "default"
-      test-preference-2:
-        description: "A second test gecko preference"
-        type: Option<Int>
-        gecko-pref:
-          pref: "gecko.nimbus.test.two"
-          branch: "user"
+      # TODO(bug 2066277): Re-add this variable when user branch prefs are fixed.
+      # test-preference-2:
+      #   description: "A second test gecko preference"
+      #   type: Option<Int>
+      #   gecko-pref:
+      #     pref: "gecko.nimbus.test.two"
+      #     branch: "user"
 
   onboarding:
     description: >
@@ -945,15 +946,6 @@ features:
         type: Boolean
         default: false
 
-  app-links:
-    no-lint: [MISSING_CONTACTS]
-    description: Control behavior of app links handling in the browser.
-    variables:
-      show-new-prompt:
-        description: Whether to show the new AppLinksPromptFragment dialog when an app link is detected. If false, the old dialog is used.
-        type: Boolean
-        default: true
-
   browser-first:
     no-lint: [MISSING_CONTACTS]
     description: Feature to enable browser-first handling for YouTube.
@@ -1426,6 +1418,19 @@ features:
         type: Boolean
         default: true
 
+  homepage-shortcuts-remember-expanded:
+    no-lint: [MISSING_CONTACTS]
+    description: >
+      Feature to keep the homepage shortcuts expanded across homepage visits and app restarts
+      after the user taps "Show all", for users on Firefox for Android.
+    variables:
+      enabled:
+        description: >
+          If true, the homepage shortcuts stay expanded or collapsed as the user last left them.
+          If false, every homepage starts with the shortcuts collapsed.
+        type: Boolean
+        default: true
+
   top-sites-suggestions:
     no-lint: [MISSING_CONTACTS]
     description: >
@@ -1544,6 +1549,15 @@ features:
         type: Boolean
         default: false
 
+  account-sync-per-device:
+    no-lint: [MISSING_CONTACTS]
+    description: Control whether the new "per device" sync semantics are enabled.
+    variables:
+      enabled:
+        description: If true, this device uses the new semantics. Once set to true this should never be set back to false.
+        type: Boolean
+        default: false
+
   wayback-machine:
     no-lint: [MISSING_CONTACTS]
     description: >
@@ -1587,6 +1601,23 @@ features:
           connection security row instead, and neither the sub-page nor the EU trust mark is shown.
         type: Boolean
         default: true
+
+  nimbus-l10n-validation:
+    contacts:
+      - ralkhulaidi@mozilla.com
+    description: >
+      Feature used to validate localized string substitution in Nimbus.
+    variables:
+      enabled:
+        description: >
+          If true, enable recording of the localized test string.
+        type: Boolean
+        default: false
+      test-value:
+        description: >
+          A test string used to verify that Nimbus returns the correct localized value.
+        type: String
+        default: "default-untranslated"
 
 types:
   objects:

@@ -6,8 +6,8 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <gbm.h>
 #include <glib.h>
+#include <libdrm/drm_fourcc.h>
 #include <poll.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
@@ -40,10 +40,6 @@
 #ifdef MOZ_WAYLAND
 #  include "DMABufFormats.h"
 #  include "nsWaylandDisplay.h"
-#endif
-
-#ifndef GBM_FORMAT_P010
-#  define GBM_FORMAT_P010 __gbm_fourcc_code('P', '0', '1', '0')
 #endif
 
 // How long we wait for data from gfxtest probe processes in milliseconds.
@@ -91,15 +87,15 @@ nsresult GfxInfo::Init() {
 const nsTArray<uint64_t>& GfxInfo::GetDMABufEGLModifiers(
     uint32_t aDrmFourcc) const {
   switch (aDrmFourcc) {
-    case GBM_FORMAT_XRGB8888:
+    case DRM_FORMAT_XRGB8888:
       return mDMABufEGLModifiersXRGB;
-    case GBM_FORMAT_ARGB8888:
+    case DRM_FORMAT_ARGB8888:
       return mDMABufEGLModifiersARGB;
-    case GBM_FORMAT_NV12:
+    case DRM_FORMAT_NV12:
       return mDMABufEGLModifiersNV12;
-    case GBM_FORMAT_P010:
+    case DRM_FORMAT_P010:
       return mDMABufEGLModifiersP010;
-    case GBM_FORMAT_YUV420:
+    case DRM_FORMAT_YUV420:
       return mDMABufEGLModifiersYUV420;
     default: {
       NS_WARNING("GfxInfo::GetDMABufEGLModifiers(): unsupported format!");
@@ -269,7 +265,6 @@ void GfxInfo::GetData() {
   nsCString glRenderer;
   nsCString glVersion;
   nsCString textureFromPixmap;
-  nsCString testType;
 
   // Available if GLX_MESA_query_renderer is supported.
   nsCString mesaVendor;
@@ -291,6 +286,7 @@ void GfxInfo::GetData() {
   nsCString dmabufModifiersNV12;
   nsCString dmabufModifiersP010;
   nsCString dmabufModifiersYUV420;
+  nsCString dmabufExport;
 
   nsCString* stringToFill = nullptr;
   bool logString = false;
@@ -333,8 +329,6 @@ void GfxInfo::GetData() {
       stringToFill = pciDevices.AppendElement();
     } else if (!strcmp(line, "DRM_RENDERDEVICE")) {
       stringToFill = &drmRenderDevice;
-    } else if (!strcmp(line, "TEST_TYPE")) {
-      stringToFill = &testType;
     } else if (!strcmp(line, "DMABUF_MODIFIERS_XRGB")) {
       stringToFill = &dmabufModifiersXRGB;
     } else if (!strcmp(line, "DMABUF_MODIFIERS_ARGB")) {
@@ -345,6 +339,8 @@ void GfxInfo::GetData() {
       stringToFill = &dmabufModifiersP010;
     } else if (!strcmp(line, "DMABUF_MODIFIERS_YUV420")) {
       stringToFill = &dmabufModifiersYUV420;
+    } else if (!strcmp(line, "DMABUF_EXPORT")) {
+      stringToFill = &dmabufExport;
     } else if (!strcmp(line, "WARNING")) {
       logString = true;
     } else if (!strcmp(line, "ERROR")) {
@@ -424,7 +420,7 @@ void GfxInfo::GetData() {
   }
 
   mDrmRenderDevice = std::move(drmRenderDevice);
-  mTestType = std::move(testType);
+  mHasDMABufExport = !dmabufExport.EqualsLiteral("FALSE");
 
   // Mesa always exposes itself in the GL_VERSION string, but not always the
   // GL_VENDOR string.
@@ -631,7 +627,7 @@ void GfxInfo::GetData() {
     }
   }
 
-  if (error || errorLog || mTestType.IsEmpty()) {
+  if (error || errorLog) {
     if (!mAdapterDescription.IsEmpty()) {
       mAdapterDescription.AppendLiteral(" (See failure log)");
     } else {
@@ -1124,9 +1120,8 @@ const nsTArray<RefPtr<GfxDriverInfo>>& GfxInfo::GetGfxDriverInfo() {
         "https://gitlab.freedesktop.org/mesa/mesa/-/issues/3720");
 
     // Bug 1635186 - Poor performance with video playing in a background window
-    // on XWayland. Keep in sync with FEATURE_X11_EGL below to only enable them
-    // together by default. Only Mesa and Nvidia binary drivers are expected
-    // on Wayland right now.
+    // on XWayland. Only Mesa and Nvidia binary drivers are expected on Wayland
+    // right now.
     APPEND_TO_DRIVER_BLOCKLIST_EXT(
         OperatingSystem::Linux, ScreenSizeStatus::All, BatteryStatus::All,
         WindowProtocol::XWayland, DriverVendor::MesaAll, DeviceFamily::All,
@@ -1174,37 +1169,6 @@ const nsTArray<RefPtr<GfxDriverInfo>>& GfxInfo::GetGfxDriverInfo() {
         nsIGfxInfo::FEATURE_BLOCKED_DEVICE, DRIVER_BETWEEN_INCLUSIVE_START,
         V(390, 157, 0, 0), V(391, 0, 0, 0), "FEATURE_FAILURE_WEBGL_OLD_NVIDIA",
         "391.0.0");
-
-    ////////////////////////////////////
-    // FEATURE_X11_EGL
-    APPEND_TO_DRIVER_BLOCKLIST_EXT(
-        OperatingSystem::Linux, ScreenSizeStatus::All, BatteryStatus::All,
-        WindowProtocol::All, DriverVendor::MesaAll, DeviceFamily::All,
-        nsIGfxInfo::FEATURE_X11_EGL, nsIGfxInfo::FEATURE_BLOCKED_DRIVER_VERSION,
-        DRIVER_LESS_THAN, V(17, 0, 0, 0), "FEATURE_X11_EGL_OLD_MESA",
-        "Mesa 17.0.0.0");
-
-    APPEND_TO_DRIVER_BLOCKLIST_EXT(
-        OperatingSystem::Linux, ScreenSizeStatus::All, BatteryStatus::All,
-        WindowProtocol::All, DriverVendor::MesaAll, DeviceFamily::NvidiaAll,
-        nsIGfxInfo::FEATURE_X11_EGL, nsIGfxInfo::FEATURE_BLOCKED_DRIVER_VERSION,
-        DRIVER_LESS_THAN, V(18, 2, 0, 0), "FEATURE_X11_EGL_OLD_MESA_NOUVEAU",
-        "Mesa 18.2.0.0");
-
-    APPEND_TO_DRIVER_BLOCKLIST_EXT(
-        OperatingSystem::Linux, ScreenSizeStatus::All, BatteryStatus::All,
-        WindowProtocol::All, DriverVendor::NonMesaAll, DeviceFamily::NvidiaAll,
-        nsIGfxInfo::FEATURE_X11_EGL, nsIGfxInfo::FEATURE_BLOCKED_DRIVER_VERSION,
-        DRIVER_LESS_THAN, V(470, 82, 0, 0),
-        "FEATURE_ROLLOUT_X11_EGL_NVIDIA_BINARY", "470.82.0");
-
-    // Disable on all AMD devices not using Mesa.
-    APPEND_TO_DRIVER_BLOCKLIST_EXT(
-        OperatingSystem::Linux, ScreenSizeStatus::All, BatteryStatus::All,
-        WindowProtocol::All, DriverVendor::NonMesaAll, DeviceFamily::AtiAll,
-        nsIGfxInfo::FEATURE_X11_EGL, nsIGfxInfo::FEATURE_BLOCKED_DEVICE,
-        DRIVER_COMPARISON_IGNORED, V(0, 0, 0, 0),
-        "FEATURE_FAILURE_X11_EGL_NO_LINUX_ATI", "");
 
     ////////////////////////////////////
     // FEATURE_DMABUF
@@ -1529,6 +1493,17 @@ nsresult GfxInfo::GetFeatureStatusImpl(
     return NS_OK;
   }
 
+  // DMABuf surface export needs EGL_MESA_image_dma_buf_export and the dmabuf
+  // import extensions (see DMABufSurface::UseDmaBufExportExtension()).
+  // Without them, DMABuf surfaces have to be allocated by GBM (as on Mesa,
+  // where export is blocklisted).
+  if (aFeature == nsIGfxInfo::FEATURE_DMABUF_SURFACE_EXPORT &&
+      !mHasDMABufExport) {
+    *aStatus = nsIGfxInfo::FEATURE_BLOCKED_DEVICE;
+    aFailureId = "FEATURE_FAILURE_NO_DMABUF_EXPORT";
+    return NS_OK;
+  }
+
   // Blocklist software GL implementations from using layers acceleration.
   // On the test infrastructure, we'll force-enable layers acceleration.
   if (aFeature == nsIGfxInfo::FEATURE_OPENGL_LAYERS && !mIsAccelerated &&
@@ -1677,13 +1652,6 @@ GfxInfo::GetWindowProtocol(nsAString& aWindowProtocol) {
   } else {
     aWindowProtocol = GfxDriverInfo::GetWindowProtocol(WindowProtocol::X11);
   }
-  return NS_OK;
-}
-
-NS_IMETHODIMP
-GfxInfo::GetTestType(nsAString& aTestType) {
-  GetData();
-  AppendASCIItoUTF16(mTestType, aTestType);
   return NS_OK;
 }
 

@@ -6,6 +6,7 @@
 
 import { ADDITIONAL_LOCATIONS_AVAILABLE } from "chrome://browser/content/ipprotection/ipprotection-constants.mjs";
 import { DefaultBrowserHelper } from "chrome://browser/content/preferences/DefaultBrowserHelper.mjs";
+import { DEFAULT_BROWSER_SETTING_ID } from "chrome://browser/content/preferences/settings/default-browser-state.mjs";
 import { SettingGroupManager } from "chrome://browser/content/preferences/config/SettingGroupManager.mjs";
 import { SAVE_PASSWORDS } from "chrome://browser/content/preferences/settings/passwords.mjs";
 import {
@@ -380,7 +381,6 @@ Preferences.addAll([
   { id: "browser.ipProtection.features.siteInclusions", type: "bool" },
   { id: "browser.ipProtection.features.autoStart", type: "bool" },
   { id: "browser.ipProtection.autoStartEnabled", type: "bool" },
-  { id: "browser.ipProtection.autoStartPrivateEnabled", type: "bool" },
   { id: "browser.ipProtection.bandwidth.enabled", type: "bool" },
   { id: "browser.ipProtection.usageCache", type: "string" },
   { id: "browser.ipProtection.upgradeNotAvailable", type: "bool" },
@@ -1353,23 +1353,6 @@ SettingGroupManager.registerGroups({
         loadPane: "vpnSiteRules",
       },
       {
-        id: "ipProtectionAutoStart",
-        l10nId: "ip-protection-autostart",
-        control: "moz-fieldset",
-        items: [
-          {
-            id: "ipProtectionAutoStartCheckbox",
-            l10nId: "ip-protection-autostart-checkbox",
-            control: "moz-checkbox",
-          },
-          {
-            id: "ipProtectionAutoStartPrivateCheckbox",
-            l10nId: "ip-protection-autostart-private-checkbox",
-            control: "moz-checkbox",
-          },
-        ],
-      },
-      {
         id: "ipProtectionBandwidthSection",
         control: "moz-box-item",
         items: [{ id: "ipProtectionBandwidth", control: "bandwidth-usage" }],
@@ -1429,6 +1412,17 @@ SettingGroupManager.registerGroups({
       {
         id: "ipProtectionSiteRulesList",
         control: "vpn-site-rules-list",
+      },
+    ],
+  },
+  vpnBrowserRules: {
+    headingLevel: 2,
+    l10nId: "ip-protection-browser-rules-section",
+    items: [
+      {
+        id: "ipProtectionAutoStart",
+        l10nId: "ip-protection-auto-on-toggle",
+        control: "moz-toggle",
       },
     ],
   },
@@ -1982,17 +1976,6 @@ Preferences.addSetting({
   visible: ipProtectionNotOptedInVisible(true),
   onUserClick: enrollFromIPProtectionSettings,
 });
-Preferences.addSetting({
-  id: "ipProtectionIsDefaultBrowser",
-  setup: emitChange => {
-    if (!DefaultBrowserHelper.canCheck) {
-      return undefined;
-    }
-    return DefaultBrowserHelper.pollForDefaultChanges(emitChange);
-  },
-  get: () =>
-    DefaultBrowserHelper.canCheck && DefaultBrowserHelper.isBrowserDefault,
-});
 /**
  * Returns setting config members that record promo_seen the first time the
  * promo is at least half on screen. An IntersectionObserver is used because the
@@ -2040,7 +2023,7 @@ Preferences.addSetting({
     "ipProtectionNotOptedIn",
     "ipProtectionSubscribedToVpn",
     "ipProtectionUpgradeNotAvailable",
-    "ipProtectionIsDefaultBrowser",
+    DEFAULT_BROWSER_SETTING_ID,
   ],
   ...recordPromoSeenWhenOnScreen("mozillavpn"),
   visible: ({
@@ -2048,13 +2031,13 @@ Preferences.addSetting({
     ipProtectionNotOptedIn,
     ipProtectionSubscribedToVpn,
     ipProtectionUpgradeNotAvailable,
-    ipProtectionIsDefaultBrowser,
+    isDefaultBrowser,
   }) =>
     ipProtectionVisible.value &&
     !ipProtectionNotOptedIn.value &&
     !ipProtectionSubscribedToVpn.value &&
     !ipProtectionUpgradeNotAvailable.value &&
-    (!DefaultBrowserHelper.canCheck || ipProtectionIsDefaultBrowser.value),
+    (!DefaultBrowserHelper.canCheck || isDefaultBrowser.value),
 });
 Preferences.addSetting({
   id: "ipProtectionSetToDefaultPromo",
@@ -2062,20 +2045,20 @@ Preferences.addSetting({
     "ipProtectionVisible",
     "ipProtectionNotOptedIn",
     "ipProtectionSubscribedToVpn",
-    "ipProtectionIsDefaultBrowser",
+    DEFAULT_BROWSER_SETTING_ID,
   ],
   ...recordPromoSeenWhenOnScreen("defaultbrowser"),
   visible: ({
     ipProtectionVisible,
     ipProtectionNotOptedIn,
     ipProtectionSubscribedToVpn,
-    ipProtectionIsDefaultBrowser,
+    isDefaultBrowser,
   }) =>
     ipProtectionVisible.value &&
     !ipProtectionNotOptedIn.value &&
     !ipProtectionSubscribedToVpn.value &&
     DefaultBrowserHelper.canCheck &&
-    !ipProtectionIsDefaultBrowser.value &&
+    !isDefaultBrowser.value &&
     Services.policies.isAllowed("setDefaultBrowser") &&
     !Services.prefs.prefIsLocked("pref.general.disable_button.default_browser"),
 });
@@ -2094,15 +2077,12 @@ Preferences.addSetting({
 });
 Preferences.addSetting({
   id: "setToDefaultPromoButton",
-  deps: ["ipProtectionIsDefaultBrowser"],
-  onUserClick(_, { ipProtectionIsDefaultBrowser }) {
+  onUserClick() {
     Glean.ipprotection.promoClicked.record({
       promo: "defaultbrowser",
       entrypoint: "settings",
     });
-    DefaultBrowserHelper.setDefaultBrowser().then(
-      ipProtectionIsDefaultBrowser.onChange
-    );
+    DefaultBrowserHelper.setDefaultBrowser();
   },
 });
 
@@ -2230,6 +2210,7 @@ Preferences.addSetting({
     "ipProtectionSiteInclusionsFeatureEnabled",
     "ipProtectionNotOptedIn",
     "settingsRedesignEnabled",
+    "ipProtectionAutoStartFeatureEnabled",
   ],
   visible: ({
     ipProtectionVisible,
@@ -2241,6 +2222,14 @@ Preferences.addSetting({
     ipProtectionSiteInclusionsFeatureEnabled.value &&
     !ipProtectionNotOptedIn.value &&
     settingsRedesignEnabled.value,
+  getControlConfig(config, { ipProtectionAutoStartFeatureEnabled }) {
+    return {
+      ...config,
+      l10nId: ipProtectionAutoStartFeatureEnabled.value
+        ? "ip-protection-site-rules-button-2"
+        : "ip-protection-site-rules-button-1",
+    };
+  },
   onUserClick(e) {
     e.preventDefault();
     Glean.ipprotection.rulesPageOpened.record({ entrypoint: "settings" });
@@ -2357,6 +2346,7 @@ Preferences.addSetting({
 });
 Preferences.addSetting({
   id: "ipProtectionAutoStart",
+  pref: "browser.ipProtection.autoStartEnabled",
   deps: [
     "ipProtectionVisible",
     "ipProtectionAutoStartFeatureEnabled",
@@ -2370,28 +2360,6 @@ Preferences.addSetting({
     ipProtectionVisible.value &&
     ipProtectionAutoStartFeatureEnabled.value &&
     !ipProtectionNotOptedIn.value,
-});
-Preferences.addSetting({
-  id: "ipProtectionAutoStartCheckbox",
-  pref: "browser.ipProtection.autoStartEnabled",
-  deps: [
-    "ipProtectionVisible",
-    "ipProtectionAutoStart",
-    "ipProtectionNotOptedIn",
-  ],
-  visible: ({ ipProtectionVisible, ipProtectionNotOptedIn }) =>
-    ipProtectionVisible.value && !ipProtectionNotOptedIn.value,
-});
-Preferences.addSetting({
-  id: "ipProtectionAutoStartPrivateCheckbox",
-  pref: "browser.ipProtection.autoStartPrivateEnabled",
-  deps: [
-    "ipProtectionVisible",
-    "ipProtectionAutoStart",
-    "ipProtectionNotOptedIn",
-  ],
-  visible: ({ ipProtectionVisible, ipProtectionNotOptedIn }) =>
-    ipProtectionVisible.value && !ipProtectionNotOptedIn.value,
 });
 Preferences.addSetting({
   id: "ipProtectionBandwidthVisible",
@@ -2994,10 +2962,17 @@ Preferences.addSetting({
     // overwriting prefs
     lazy.Sanitizer.maybeMigratePrefs("clearOnShutdown");
   },
-  disabled({ privateBrowsingAutoStart, cookieBehavior }) {
+  disabled({
+    privateBrowsingAutoStart,
+    cookieBehavior,
+    clearOnCloseCookies,
+    clearOnCloseCache,
+  }) {
     return (
       privateBrowsingAutoStart.value ||
-      cookieBehavior.value == Ci.nsICookieService.BEHAVIOR_REJECT
+      cookieBehavior.value == Ci.nsICookieService.BEHAVIOR_REJECT ||
+      clearOnCloseCookies.locked ||
+      clearOnCloseCache.locked
     );
   },
   get(_, { privateBrowsingAutoStart }) {

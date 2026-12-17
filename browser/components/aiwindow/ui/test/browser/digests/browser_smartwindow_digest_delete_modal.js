@@ -23,14 +23,16 @@ async function enabledDigestWithPage() {
     slug: PAGE_SLUG,
     title: "Updates on nutrition",
   });
+  const lastRunTime = Date.now();
   return DigestStore.addDigest({
     memory_id: "memory-health",
     title: "Updates on nutrition",
     description: "Nutrition research",
     schedule: { type: "daily", hour: 9, minute: 0 },
     status: DIGEST_STATUS.ENABLED,
-    ai_tab_slug: page.slug,
-    next_run_time: Date.now() + 60_000,
+    ai_tab_slug: [{ slug: page.slug, ran_at: lastRunTime }],
+    last_run_time: lastRunTime,
+    next_run_time: lastRunTime + 60_000,
   });
 }
 
@@ -137,6 +139,21 @@ describe("smartwindow-digest-delete-modal", () => {
       const [{ detail }] = await Promise.all([failed, closed]);
 
       ok(detail.error, "The event carries the error");
+    });
+
+    it("shows an error toast when deleting fails", async () => {
+      await DigestManager.deleteDigest(digest.id);
+
+      const failed = BrowserTestUtils.waitForEvent(
+        win.document,
+        "digest-delete:error"
+      );
+      await click(inCard(".confirm-button"));
+      await failed;
+
+      const toast = win.document.querySelector("smartwindow-digest-toast");
+      is(toast?.type, "error", "An error toast is shown");
+      is(toast.mode, "delete", "The toast is for deleting");
     });
   });
 });

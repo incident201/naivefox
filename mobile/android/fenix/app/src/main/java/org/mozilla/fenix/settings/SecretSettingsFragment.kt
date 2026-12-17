@@ -39,6 +39,7 @@ import org.mozilla.fenix.R
 import org.mozilla.fenix.debugsettings.data.DefaultDebugSettingsRepository
 import org.mozilla.fenix.e2e.SystemInsetsPaddedFragment
 import org.mozilla.fenix.ext.components
+import org.mozilla.fenix.ext.nav
 import org.mozilla.fenix.ext.requireComponents
 import org.mozilla.fenix.ext.showToolbar
 import org.mozilla.fenix.ext.showToolbarWithIconButton
@@ -109,7 +110,12 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
                 contentDescription = getString(R.string.settings_search_button_content_description),
                 iconResId = iconsR.drawable.mozac_ic_search_24,
                 onClick = {
-                    findNavController().navigate(R.id.action_secretSettingsFragment_to_secretSettingsSearchFragment)
+                    findNavController()
+                        .nav(
+                            R.id.secretSettingsPreference,
+                            SecretSettingsFragmentDirections
+                                .actionSecretSettingsFragmentToSecretSettingsSearchFragment(),
+                        )
                 },
             )
         } else {
@@ -412,6 +418,19 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
         requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_sync_decoupling).apply {
             isChecked = settings.syncDecouplingEnabled
             onPreferenceChangeListener = SharedPreferenceUpdater()
+        }
+
+        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_sync_per_device).apply {
+            isChecked = settings.syncPerDeviceEnabled
+            // Once enabled, per-device sync semantics can't be disabled.
+            isEnabled = !isChecked
+            onPreferenceChangeListener = Preference.OnPreferenceChangeListener { preference, newValue ->
+                if (newValue == true) {
+                    settings.syncPerDeviceEnabled = true
+                    preference.isEnabled = false
+                }
+                newValue == true
+            }
         }
 
         requirePreference<SwitchPreferenceCompat>(R.string.pref_key_open_links_in_video_sharing_feature_enabled).apply {

@@ -9,85 +9,128 @@ Services.scriptloader.loadSubScript(
   this
 );
 
-const TOOLBAR_PREF = "browser.smartwindow.actionsToolbar.enabled";
-const PROMPT_PREF = "browser.smartwindow.actionsToolbar.prompt";
+const { MonitorPanel } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/aiwindow/ui/modules/MonitorPanel.sys.mjs"
+);
+const AUTO_SUGGEST_PREF = "browser.smartwindow.actionsToolbar.autoSuggest";
 const CONSENT_PREF = "browser.smartwindow.tos.consentTime";
-const TOOLBAR_ID = "smart-actions-toolbar";
-const PAGE_URL = "https://example.com/";
 const OTHER_URL = "https://example.org/";
-const STARTER = "What is this page about";
-const STARTER_PURPOSE = "convo-starters-sidebar";
+const PAGE_URL = "https://example.com/";
+const PROMPT_PREF = "browser.smartwindow.actionsToolbar.prompt";
+const SUGGESTION = "What is this page about";
+const TOOLBAR_ID = "smart-actions-toolbar";
+const TOOLBAR_PREF = "browser.smartwindow.actionsToolbar.enabled";
+
+/**
+ * @param {...string} labels
+ * @returns {string} The model's answer suggesting chats with these labels.
+ */
+function chatActions(...labels) {
+  return JSON.stringify({
+    actions: labels.map(label => ({ type: "chat", label })),
+  });
+}
+
+/**
+ * @param {string} template
+ * @returns {Array} The prompt override preference and value, for usePrefs.
+ */
+function customPrompt(template) {
+  return [PROMPT_PREF, template];
+}
 
 useFilePrefs([
   [TOOLBAR_PREF, true],
+  // Toolbar tests request suggestions explicitly by default.
+  [AUTO_SUGGEST_PREF, false],
   ["browser.smartwindow.actionsToolbar.actionCount", 3],
   [CONSENT_PREF, 1],
-  [PROMPT_PREF, ""],
-  // The sidebar's own starter requests would share the mocked purpose.
+  // Short, so tests read only what they’re about.
+  customPrompt("Suggest for {url}"),
   ["browser.smartwindow.sidebar.openByDefault", false],
 ]);
 
 /**
- * Opens a Smart Window, closed after the file's tests.
+ * Shares one Smart Window among the tests of the enclosing `describe`, opened
+ * before the file's tests with its model requests mocked, and gives each test
+ * a mock engine. The tests load pages in the window's first tab and open
+ * others with `page.openTab`. After each test, its menus and sidebar close.
  *
- * @returns {Promise<{win: ChromeWindow, tab: MozTabbrowserTab}>}
+ * @returns {AIWindowTestPage & {tab: ?MozTabbrowserTab}} The running test's
+ *   page, whose `tab` is the one the tests load pages in.
  */
-async function openToolbarWindow() {
-  const win = await withMockedEngines(async () => {
-    const opened = await BrowserTestUtils.openNewBrowserWindow();
-    AIWindow.toggleAIWindow(opened, true);
-    return opened;
+function useToolbarWindow() {
+  const page = new AIWindowTestPage(useMockEngine());
+  page.tab = null;
+
+  add_setup(async () => {
+    page.win = await withMockedEngines(openSharedAIWindow);
+    page.tab = page.win.gBrowser.selectedTab;
   });
-  registerCleanupFunction(() => BrowserTestUtils.closeWindow(win));
-  return { win, tab: win.gBrowser.selectedTab };
+
+  afterEach(async () => {
+    await closeOpenPopups(page.win);
+    if (AIWindowUI.isSidebarOpen(page.win)) {
+      AIWindowUI.closeSidebar(page.win);
+    }
+  });
+
+  return page;
 }
 
 let pageCount = 0;
 
 /**
- * @returns {string} A page the toolbar hasn't loaded actions for, so it
- *   requests them.
+ * @returns {string} A page the toolbar has no suggestions for yet.
  */
 function newPageUrl() {
   return `${PAGE_URL}?${++pageCount}`;
 }
 
 function isToolbarShown(win) {
-  const toolbar = win.document.getElementById(TOOLBAR_ID);
-  return !!toolbar && !toolbar.hidden;
+  return !win.document.getElementById(TOOLBAR_ID).hidden;
 }
 
 /**
- * Answers the toolbar's starter request and waits for the starter button.
- *
  * @param {ChromeWindow} win
- * @param {MockEngineManager} mockEngine
- * @returns {Promise<{request: object, button: MozButton}>}
+ * @param {string} [l10nId] - Which state of the button to wait for.
+ * @returns {Promise<MozButton>} The button asking for suggestions, once shown.
  */
-async function respondWithStarter(win, mockEngine) {
-  const { request, respond } = await mockEngine.captureRequest({
-    purpose: STARTER_PURPOSE,
-  });
-  respond(STARTER);
-  const button = await waitForToolbar(
+function waitForSuggestButton(win, l10nId = "smart-actions-suggest") {
+  return waitForToolbar(
     win,
     () => {
-      const found = win.document.querySelector(`#${TOOLBAR_ID} moz-button`);
-      return (
-        isToolbarShown(win) &&
-        found?.label === STARTER &&
-        !found.disabled &&
-        found
+      const button = win.document.querySelector(
+        `#${TOOLBAR_ID} moz-button[data-l10n-id="${l10nId}"]`
       );
+      return isToolbarShown(win) && button;
     },
-    "Waiting for the starter to render"
+    `Waiting for the ${l10nId} button`
+  );
+}
+
+/**
+ * Asks for suggestions, answers with one and waits for it.
+ *
+ * @param {AIWindowTestPage} page
+ * @returns {Promise<{request: object, button: MozButton}>}
+ */
+async function respondWithSuggestion(page) {
+  const { win } = page;
+  const { request, respond } = await askForSuggestions(page);
+  respond(chatActions(SUGGESTION));
+  const button = await waitForToolbar(
+    win,
+    () =>
+      suggestionButtons(win).find(candidate => candidate.label === SUGGESTION),
+    "Waiting for the suggestion to render"
   );
   return { request, button };
 }
 
 /**
- * Waits for the toolbar's buttons or visibility to change until `condition`
- * holds. The toolbar must already be in the window.
+ * Waits for the toolbar to change until `condition` holds. The toolbar must
+ * already be in the window.
  *
  * @param {ChromeWindow} win
  * @param {Function} condition
@@ -95,23 +138,52 @@ async function respondWithStarter(win, mockEngine) {
  * @returns {Promise<any>} The value `condition` returned.
  */
 function waitForToolbar(win, condition, msg) {
-  return BrowserTestUtils.waitForMutationCondition(
-    win.document.getElementById(TOOLBAR_ID),
-    {
-      attributes: true,
-      attributeFilter: ["hidden", "label", "disabled"],
-      childList: true,
-      subtree: true,
-    },
-    condition,
-    { msg }
+  return waitForChange(win.document.getElementById(TOOLBAR_ID), condition, msg);
+}
+
+/**
+ * @param {ChromeWindow} win
+ * @returns {boolean} Whether the button asking for suggestions shows, which
+ *   it does until the answer replaces it.
+ */
+function isSuggestButtonShown(win) {
+  return !!win.document.querySelector(
+    `#${TOOLBAR_ID} [data-l10n-id^="smart-actions-suggest"]`
   );
 }
 
-function toolbarLabels(win) {
-  return [...win.document.querySelectorAll(`#${TOOLBAR_ID} moz-button`)].map(
-    button => button.label
-  );
+/**
+ * Asks for suggestions.
+ *
+ * @param {AIWindowTestPage} page
+ * @returns {Promise<{request: object, content: string, respond: Function}>}
+ *   The chat model's request, the prompt it got, and a function answering it.
+ */
+async function askForSuggestions({ win, engine }) {
+  (await waitForSuggestButton(win)).click();
+  const { request, respond } = await engine.captureRequest({
+    purpose: "chat",
+  });
+  const { content } = request.args.findLast(message => message.role === "user");
+  return { request, content, respond };
+}
+
+/**
+ * @param {ChromeWindow} win
+ * @returns {MozButton[]} The buttons showing a suggestion. A button that
+ *   Fluent labels can still hold the last suggestion's label until Fluent
+ *   translates it, so it doesn't count.
+ */
+function suggestionButtons(win) {
+  return [
+    ...win.document.querySelectorAll(
+      `#${TOOLBAR_ID} moz-button:not([data-l10n-id])`
+    ),
+  ];
+}
+
+function suggestionLabels(win) {
+  return suggestionButtons(win).map(button => button.label);
 }
 
 function loadInTab(tab, uriString) {
@@ -119,4 +191,119 @@ function loadInTab(tab, uriString) {
     browser: tab.linkedBrowser,
     uriString,
   });
+}
+
+const KIND_PAGE_URL =
+  getRootDirectory(gTestPath).replace(
+    "chrome://mochitests/content",
+    "https://example.com"
+  ) + "smart_actions_page.sjs";
+const SUGGEST = ["smart-actions-suggest"];
+
+/**
+ * Shares one Smart Window as `useToolbarWindow()` does, with the Smart Window
+ * features the toolbar can offer enabled before it opens.
+ *
+ * @returns {AIWindowTestPage} As for `useToolbarWindow()`.
+ */
+function useFeaturesWindow() {
+  useFilePrefs([
+    ["browser.smartwindow.aitab.enabled", true],
+    ["browser.smartwindow.agent.enabled", true],
+    ["browser.smartwindow.agent.toolbar.enabled", true],
+    [
+      "browser.smartwindow.agent.supportedRegions",
+      JSON.stringify([["US", ["en-*"]]]),
+    ],
+  ]);
+  const page = useToolbarWindow();
+  // Watch actions need the Tasks button, which depends on the region.
+  useHomeRegion("US");
+  beforeEach(() => {
+    AIWindowToolbarButtons.updateMonitorRegistration();
+  });
+  add_setup(() => {
+    registerCleanupFunction(() => {
+      AIWindowToolbarButtons.updateMonitorRegistration();
+    });
+  });
+  return page;
+}
+
+/**
+ * @param {string} kind - What the page declares, see smart_actions_page.sjs.
+ * @returns {string}
+ */
+function kindUrl(kind) {
+  return `${KIND_PAGE_URL}?kind=${kind}`;
+}
+
+/**
+ * @param {ChromeWindow} win
+ * @returns {Array<string|Array>} The Fluent id of each button, with its
+ *   arguments when it has any.
+ */
+function toolbarIds(win) {
+  return [...win.document.querySelectorAll(`#${TOOLBAR_ID} moz-button`)].map(
+    button => {
+      const { id, args } = win.document.l10n.getAttributes(button);
+      return args ? [id, args] : id;
+    }
+  );
+}
+
+/**
+ * Waits for the toolbar to show these actions in this order, among any
+ * others, so a test names only the actions it's about.
+ *
+ * @param {ChromeWindow} win
+ * @param {Array<string|Array>} ids - Fluent ids, with arguments where the
+ *   action has any.
+ */
+async function waitForLocalActions(win, ids) {
+  const expected = ids.map(id => JSON.stringify(id));
+  const shown = () => {
+    let next = 0;
+    for (const id of toolbarIds(win)) {
+      if (JSON.stringify(id) == expected[next]) {
+        next++;
+      }
+    }
+    return next == expected.length;
+  };
+  await waitForToolbar(win, shown, `Waiting for ${expected}`).catch(error => {
+    Assert.deepEqual(toolbarIds(win), ids, "The toolbar shows the actions");
+    throw error;
+  });
+}
+
+/**
+ * @param {ChromeWindow} win
+ * @param {string} l10nId
+ * @returns {boolean} Whether the toolbar shows the action.
+ */
+function hasLocalAction(win, l10nId) {
+  return toolbarIds(win).some(id => [id].flat()[0] == l10nId);
+}
+
+/**
+ * Reads the page's metadata after the toolbar has, since reads wait for the
+ * page in the order they are asked for.
+ *
+ * @param {MozTabbrowserTab} tab
+ */
+async function readMetadata(tab) {
+  await tab.linkedBrowser.browsingContext.currentWindowGlobal
+    .getActor("PageExtractor")
+    .getStructuredMetadata();
+}
+
+/**
+ * @param {ChromeWindow} win
+ * @param {string} l10nId - Which action's button to click.
+ */
+function clickAction(win, l10nId) {
+  win.document
+    .querySelector(`#${TOOLBAR_ID} moz-button[data-l10n-id="${l10nId}"]`)
+    .click();
 }

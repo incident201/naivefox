@@ -28,6 +28,8 @@ var NonBrowserWindow = {
       "cmd_print",
       "cmd_find",
       "cmd_findAgain",
+      "cmd_findPrevious",
+      "cmd_findSelection",
       "viewToolbarsMenu",
       "viewSidebarMenuMenu",
       "Browser:Reload",
@@ -40,9 +42,13 @@ var NonBrowserWindow = {
       "viewHistorySidebar",
       "Browser:AddBookmarkAs",
       "Browser:BookmarkAllTabs",
+      "Browser:CopyTabURL",
+      "Browser:DuplicateTab",
+      "Browser:UnloadTab",
       "View:PageInfo",
       "History:UndoCloseTab",
       "menu_openFirefoxView",
+      "cmd_closeAllWindows",
     ];
     var element;
 

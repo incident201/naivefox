@@ -482,6 +482,7 @@ dependencies {
     implementation project(':components:concept-awesomebar')
     implementation project(':components:concept-base')
     implementation project(':components:concept-engine')
+    implementation project(':components:concept-firefox-accounts')
     implementation project(':components:concept-push')
     implementation project(':components:concept-storage')
     implementation project(':components:concept-sync')
@@ -493,7 +494,6 @@ dependencies {
     implementation project(':components:browser-session-storage')
     implementation project(':components:browser-state')
     implementation project(':components:browser-storage-sync')
-    implementation project(':components:browser-tabstray')
     implementation project(':components:browser-thumbnails')
     implementation project(':components:browser-toolbar')
     implementation project(':components:feature-accounts')
@@ -625,7 +625,9 @@ dependencies {
     implementation libs.androidx.navigation.ui
     implementation libs.androidx.navigation3.runtime
     implementation libs.androidx.navigation3.ui
+    implementation libs.androidx.navigationevent
     implementation libs.androidx.paging
+    implementation libs.androidx.paging.compose
     implementation libs.androidx.preference
     implementation libs.androidx.profileinstaller
     implementation libs.androidx.recyclerview
@@ -674,6 +676,7 @@ dependencies {
     testImplementation ComponentsDependencies.mozilla_appservices_full_megazord_libsForTests
 
     testImplementation libs.androidx.compose.ui.test
+    testImplementation libs.androidx.navigationevent.compose
     testImplementation libs.androidx.test.core
     testImplementation libs.androidx.test.espresso.intents
     testImplementation libs.androidx.test.junit

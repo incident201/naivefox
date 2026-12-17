@@ -63,12 +63,21 @@ session_restore:
       not be used to estimate how often an individual backup file exists.
       "present" means the read did not report the file as missing, so an
       unusual I/O error counts as present.
+      new_profile and clears_history_on_shutdown pick out startups where no
+      session files are expected, and previous_shutdown reports how the
+      previous session ended even when no session file could be loaded.
+      receive_push_messages and previous_push_run pick out runs started with
+      --receive-push-messages.
     bugs:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=780014
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2094900
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2083211
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2099305
     data_reviews:
       - https://bugzilla.mozilla.org/show_bug.cgi?id=780014
       - https://bugzilla.mozilla.org/show_bug.cgi?id=2094900
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2083211
+      - https://bugzilla.mozilla.org/show_bug.cgi?id=2099305
     notification_emails:
       - session-restore-telemetry-alerts@mozilla.com
     expires: never
@@ -149,6 +158,39 @@ session_restore:
           Number of closed windows in the session that was loaded, as read
           from the file. Unset if no session could be loaded.
         type: quantity
+      previous_shutdown:
+        description: >
+          How the previous session ended, according to the Crash Monitor
+          checkpoints. One of "clean" (the final session write completed),
+          "final_state_write_incomplete" (checkpoints were found but the final
+          session write never completed, as after a crash) or "no_checkpoints"
+          (there was no readable checkpoints file, as for a new profile).
+          Ignores runs that kept the previous checkpoints, such as
+          --receive-push-messages runs that opened no window.
+        type: string
+      previous_push_run:
+        description: >
+          Set when a --receive-push-messages run without a window happened
+          since the last run with one. Describes the most recent such run:
+          "quit" if it reached quit-application, "incomplete" otherwise.
+        type: string
+      receive_push_messages:
+        description: >
+          True when this run was started with --receive-push-messages.
+        type: boolean
+      new_profile:
+        description: >
+          Whether this is the first run of the profile, judged by
+          browser.startup.homepage_override.mstone not yet being set. A
+          profile refresh that carries the session over is not a first run.
+        type: boolean
+      clears_history_on_shutdown:
+        description: >
+          Whether history is set to be cleared on shutdown, which deletes the
+          session files. Read at startup, so it can differ from what happened
+          at the previous shutdown if the setting was changed in between,
+          such as by an enterprise policy.
+        type: boolean
 
   startup_session_decision:
     type: event
@@ -525,7 +567,9 @@ session_restore:
         description: >
           The nsresult name reported by IOUtils, such as
           "NS_ERROR_FILE_NO_DEVICE_SPACE", or else the name of the
-          DOMException or JS error the step failed with
+          DOMException or JS error the step failed with. "out_of_memory" if
+          the step ran out of memory, or the type of the thrown value (such
+          as "string") if it had no name
         type: string
       session_written:
         description: >

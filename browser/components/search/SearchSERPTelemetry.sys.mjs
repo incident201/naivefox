@@ -57,6 +57,8 @@ export const SearchSERPTelemetryUtils = {
     SUBMITTED: "submitted",
   },
   COMPONENTS: {
+    AD_AI_SUMMARY: "ad_ai_summary",
+    AD_AI_SUMMARY_CAROUSEL: "ad_ai_summary_carousel",
     AD_BRAND_ZONE: "ad_brand_zone",
     AD_CAROUSEL: "ad_carousel",
     AD_IMAGE_ROW: "ad_image_row",
@@ -64,6 +66,7 @@ export const SearchSERPTelemetryUtils = {
     AD_SIDEBAR: "ad_sidebar",
     AD_SITELINK: "ad_sitelink",
     AD_UNCATEGORIZED: "ad_uncategorized",
+    AI_SUMMARY: "ai_summary",
     COOKIE_BANNER: "cookie_banner",
     INCONTENT_SEARCHBOX: "incontent_searchbox",
     NON_ADS_LINK: "non_ads_link",
@@ -103,6 +106,8 @@ const SCAN = {
 };
 
 const AD_COMPONENTS = [
+  SearchSERPTelemetryUtils.COMPONENTS.AD_AI_SUMMARY,
+  SearchSERPTelemetryUtils.COMPONENTS.AD_AI_SUMMARY_CAROUSEL,
   SearchSERPTelemetryUtils.COMPONENTS.AD_BRAND_ZONE,
   SearchSERPTelemetryUtils.COMPONENTS.AD_CAROUSEL,
   SearchSERPTelemetryUtils.COMPONENTS.AD_IMAGE_ROW,
@@ -790,6 +795,10 @@ class TelemetryHandler {
     this._contentHandler._reportPageImpression(info, browser);
   }
 
+  reportDOMContentLoadedCategorization(info, browser) {
+    this._contentHandler._reportDOMContentLoadedCategorization(info, browser);
+  }
+
   /**
    * This may start tracking a tab based on the URL. If the URL matches a search
    * partner, and it has a code, then we'll start tracking it. This will aid
@@ -872,6 +881,7 @@ class TelemetryHandler {
         urlToComponentMap: null,
         impressionInfo,
         impressionRecorded: false,
+        dclCategorizationRecorded: false,
         searchBoxSubmitted: false,
         categorizationInfo: null,
         adsClicked: 0,
@@ -894,6 +904,7 @@ class TelemetryHandler {
           urlToComponentMap: null,
           impressionInfo,
           impressionRecorded: false,
+          dclCategorizationRecorded: false,
           searchBoxSubmitted: false,
           categorizationInfo: null,
           adsClicked: 0,
@@ -2377,6 +2388,60 @@ class ContentHandler {
     } else {
       lazy.logConsole.debug("Could not find an impression id.");
     }
+  }
+
+  /**
+   * Records the categorization done after DOMContentLoaded, which is only used
+   * to compare against the impression and ad impressions recorded after load.
+   * It doesn't modify the telemetry state used by other SERP events.
+   *
+   * @param {object} info
+   * @param {object} info.elementBasedAttributes
+   *   Attributes of the impression that depend on elements on the page.
+   * @param {Map<string, object>} [info.adImpressions]
+   *   A map of component type to ad counts. Missing if the scan failed.
+   * @param {string} info.scan
+   *   The outcome of the scan.
+   * @param {string} info.readyState
+   *   The document's readyState when the scan finished.
+   * @param {number} info.categorizationMs
+   *   How long the scan took.
+   * @param {number} info.msSinceDOMContentLoaded
+   *   Time between DOMContentLoaded and the end of the scan.
+   * @param {MozBrowser} browser
+   *   The browser associated with the page.
+   */
+  _reportDOMContentLoadedCategorization(info, browser) {
+    let item = this._findItemForBrowser(browser);
+    let telemetryState = item?.browserTelemetryStateMap.get(browser);
+    let impressionId = telemetryState?.impressionId;
+    if (!impressionId || telemetryState.dclCategorizationRecorded) {
+      return;
+    }
+
+    Glean.serp.dclImpression.record({
+      impression_id: impressionId,
+      scan: info.scan,
+      ready_state: info.readyState,
+      shopping_tab_displayed:
+        info.elementBasedAttributes?.shopping_tab_displayed ?? "false",
+      has_ai_summary: info.elementBasedAttributes?.has_ai_summary ?? "false",
+      categorization_ms: info.categorizationMs,
+      ms_since_dcl: info.msSinceDOMContentLoaded,
+    });
+
+    for (let [componentType, data] of info.adImpressions?.entries() ?? []) {
+      Glean.serp.dclAdImpression.record({
+        impression_id: impressionId,
+        component: componentType,
+        ads_loaded: data.adsLoaded,
+        ads_visible: data.adsVisible,
+        ads_hidden: data.adsHidden,
+      });
+    }
+
+    telemetryState.dclCategorizationRecorded = true;
+    Services.obs.notifyObservers(null, "reported-page-with-dcl-categorization");
   }
 
   _recordFallbackPageImpression(telemetryState) {

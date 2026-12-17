@@ -89,7 +89,7 @@ static void AssertValidPayload(MacroAssembler& masm, JSValueType type,
   masm.Lsr(ARMRegister(scratch, 64), ARMRegister(payload, 64),
            PayloadSize(type));
   masm.branchTestPtr(Assembler::Zero, scratch, scratch, &upperBitsZeroed);
-  masm.breakpoint();
+  masm.crash();
   masm.bind(&upperBitsZeroed);
 #endif
 }
@@ -166,7 +166,7 @@ void MacroAssemblerCompat::boxValue(Register type, Register src,
                       &isPointerSized);
     asMasm().branch32(Assembler::Equal, type, Imm32(JSVAL_TYPE_OBJECT),
                       &isPointerSized);
-    breakpoint();
+    crash();
     {
       bind(&isNullOrUndefined);
       move32(Imm32(PayloadSize(JSVAL_TYPE_NULL)), scratch);
@@ -194,7 +194,7 @@ void MacroAssemblerCompat::boxValue(Register type, Register src,
     Lsr(ARMRegister(scratch, 64), ARMRegister(src, 64),
         ARMRegister(scratch, 64));
     asMasm().branchTestPtr(Assembler::Zero, scratch, scratch, &upperBitsZeroed);
-    breakpoint();
+    crash();
     bind(&upperBitsZeroed);
   }
 #endif
@@ -504,11 +504,8 @@ void MacroAssemblerCompat::handleFailureWithHandlerTail(
 
   movePtr(FramePointer, PseudoStackPointer);
   syncStackPtr();
-  vixl::MacroAssembler::Pop(ARMRegister(FramePointer, 64));
-
-  vixl::MacroAssembler::Pop(vixl::lr);
-  syncStackPtr();
-  vixl::MacroAssembler::Ret(vixl::lr);
+  pop(FramePointer);
+  ret();
 
   // If we are bailing out to baseline to handle an exception, jump to the
   // bailout tail stub. Load 1 (true) in x0 (ReturnReg) to indicate success.
@@ -523,7 +520,8 @@ void MacroAssemblerCompat::handleFailureWithHandlerTail(
   jump(bailoutTail);
 
   // Reset SP and FP; SP is pointing to the unwound return address to the wasm
-  // interpreter entry, so we can just ret().
+  // interpreter entry, so we can just return. Wasm functions currently don't
+  // sign their return addresses, so we pop without authenticating.
   bind(&wasmInterpEntry);
   Ldr(x29, MemOperand(PseudoStackPointer64,
                       ResumeFromException::offsetOfFramePointer()));
@@ -532,7 +530,8 @@ void MacroAssemblerCompat::handleFailureWithHandlerTail(
                  ResumeFromException::offsetOfStackPointer()));
   syncStackPtr();
   Mov(x23, int64_t(wasm::InterpFailInstanceReg));
-  ret();
+  vixl::MacroAssembler::Pop(vixl::lr);
+  abiret();
 
   // Found a wasm catch handler, restore state and jump to it.
   bind(&wasmCatch);
@@ -555,7 +554,7 @@ void MacroAssemblerCompat::profilerExitFrame() {
   jump(asMasm().runtime()->jitRuntime()->getProfilerExitFrameTail());
 }
 
-void MacroAssemblerCompat::breakpoint() {
+void MacroAssemblerCompat::resumableBreakpoint() {
   // Note, other payloads are possible, but GDB is known to misinterpret them
   // sometimes and iloop on the breakpoint instead of stopping properly.
   Brk(0xf000);
@@ -563,7 +562,7 @@ void MacroAssemblerCompat::breakpoint() {
 
 void MacroAssemblerCompat::crash() {
 #ifdef DEBUG
-  breakpoint();
+  resumableBreakpoint();
 #endif
   Unreachable();
 }
@@ -1961,6 +1960,7 @@ void MacroAssembler::setupUnalignedABICall(Register scratch) {
   MOZ_ASSERT(!scratch64.Is(PseudoStackPointer64));
 
   // Always save LR -- Baseline ICs assume that LR isn't modified.
+  stripReturnAddress();
   push(lr);
 
   // Remember the stack address on entry.  This is reloaded in callWithABIPost

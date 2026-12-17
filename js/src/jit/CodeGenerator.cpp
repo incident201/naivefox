@@ -7174,8 +7174,8 @@ void JitRuntime::generateIonGenericHandleUnderflow(MacroAssembler& masm,
     // at all times, we peel the first two words out of the loop.
     masm.loadPtr(Address(src, 0), scratch);
     masm.storePtr(scratch, Address(dest, 0));
-    masm.loadPtr(Address(src, sizeof(uintptr_t)), scratch);
-    masm.storePtr(scratch, Address(dest, sizeof(uintptr_t)));
+    masm.copyReturnAddress(Address(src, sizeof(uintptr_t)),
+                           Address(dest, sizeof(uintptr_t)), scratch);
     masm.movePtr(dest, FramePointer);
     masm.addPtr(Imm32(2 * sizeof(uintptr_t)), src);
     masm.addPtr(Imm32(2 * sizeof(uintptr_t)), dest);
@@ -7458,8 +7458,9 @@ void JitRuntime::generateIonGenericCallBoundFunction(MacroAssembler& masm,
     // IonGenericCallUpdateFrame.
     masm.loadPtr(Address(FramePointer, 0), scratch3);
     masm.storePtr(scratch3, Address(masm.getStackPointer(), 0));
-    masm.loadPtr(Address(FramePointer, sizeof(uintptr_t)), scratch3);
-    masm.storePtr(scratch3, Address(masm.getStackPointer(), sizeof(uintptr_t)));
+    masm.copyReturnAddress(Address(FramePointer, sizeof(uintptr_t)),
+                           Address(masm.getStackPointer(), sizeof(uintptr_t)),
+                           scratch3);
     masm.moveStackPtrTo(FramePointer);
   }
 
@@ -8963,7 +8964,7 @@ void CodeGenerator::emitWasmAnyrefResultChecks(LInstruction* lir,
   masm.branchWasmRefIsSubtype(output, wasm::MaybeRefType(), destType.value(),
                               &ok, /*onSuccess=*/true,
                               /*signalNullChecks=*/false, temp1, temp2, temp3);
-  masm.breakpoint();
+  masm.crash();
   masm.bind(&ok);
 
   if (needs.needScratch2) {
@@ -10840,7 +10841,7 @@ void CodeGenerator::visitWasmCall(LWasmCall* lir) {
 #ifdef DEBUG
   Label ok;
   masm.branchTestStackPtr(Assembler::Zero, Imm32(WasmStackAlignment - 1), &ok);
-  masm.breakpoint();
+  masm.crash();
   masm.bind(&ok);
 #endif
 
@@ -16355,14 +16356,16 @@ void CodeGenerator::visitStoreElementHoleT(LStoreElementHoleT* lir) {
   Register index = ToRegister(lir->index());
   Register temp = ToRegister(lir->temp0());
 
-  auto* ool = new (alloc()) LambdaOutOfLineCode([=, this](OutOfLineCode& ool) {
-    Label bail;
-    masm.prepareOOBStoreElement(obj, index, elements, temp, &bail,
-                                liveVolatileRegs(lir));
-    bailoutFrom(&bail, lir->snapshot());
+  MIRType valueType = lir->mir()->value()->type();
+  MOZ_ASSERT(valueType != MIRType::MagicHole);
+  ConstantOrRegister val = ToConstantOrRegister(lir->value(), valueType);
 
-    // Jump to the inline path where we will store the value.
-    // We rejoin after the prebarrier, because the memory is uninitialized.
+  auto* ool = new (alloc()) LambdaOutOfLineCode([=, this](OutOfLineCode& ool) {
+    // There's no pre-barrier because the memory is uninitialized.
+    Label bail;
+    masm.storeOOBElement(obj, index, elements, val, temp, &bail,
+                         liveVolatileRegs(lir));
+    bailoutFrom(&bail, lir->snapshot());
     masm.jump(ool.rejoin());
   });
   addOutOfLineCode(ool, lir->mir());
@@ -16371,15 +16374,10 @@ void CodeGenerator::visitStoreElementHoleT(LStoreElementHoleT* lir) {
   masm.spectreBoundsCheck32(index, initLength, temp, ool->entry());
 
   emitPreBarrier(lir->mir(), BaseObjectElementIndex(elements, index));
-
-  masm.bind(ool->rejoin());
-
-  MIRType valueType = lir->mir()->value()->type();
-  MOZ_ASSERT(valueType != MIRType::MagicHole);
-
-  ConstantOrRegister val = ToConstantOrRegister(lir->value(), valueType);
   masm.storeUnboxedValue(val, valueType,
                          BaseObjectElementIndex(elements, index));
+
+  masm.bind(ool->rejoin());
 
   if (ValueNeedsPostBarrier(lir->mir()->value())) {
     LiveRegisterSet regs = liveVolatileRegs(lir);
@@ -16395,13 +16393,11 @@ void CodeGenerator::visitStoreElementHoleV(LStoreElementHoleV* lir) {
   Register temp = ToRegister(lir->temp0());
 
   auto* ool = new (alloc()) LambdaOutOfLineCode([=, this](OutOfLineCode& ool) {
+    // There's no pre-barrier because the memory is uninitialized.
     Label bail;
-    masm.prepareOOBStoreElement(obj, index, elements, temp, &bail,
-                                liveVolatileRegs(lir));
+    masm.storeOOBElement(obj, index, elements, ConstantOrRegister(value), temp,
+                         &bail, liveVolatileRegs(lir));
     bailoutFrom(&bail, lir->snapshot());
-
-    // Jump to the inline path where we will store the value.
-    // We rejoin after the prebarrier, because the memory is uninitialized.
     masm.jump(ool.rejoin());
   });
   addOutOfLineCode(ool, lir->mir());
@@ -16410,9 +16406,9 @@ void CodeGenerator::visitStoreElementHoleV(LStoreElementHoleV* lir) {
   masm.spectreBoundsCheck32(index, initLength, temp, ool->entry());
 
   emitPreBarrier(lir->mir(), BaseObjectElementIndex(elements, index));
+  masm.storeValue(value, BaseObjectElementIndex(elements, index));
 
   masm.bind(ool->rejoin());
-  masm.storeValue(value, BaseObjectElementIndex(elements, index));
 
   if (ValueNeedsPostBarrier(lir->mir()->value())) {
     LiveRegisterSet regs = liveVolatileRegs(lir);
@@ -16493,6 +16489,14 @@ void CodeGenerator::visitArrayPush(LArrayPush* lir) {
 
   // Store the value.
   masm.storeValue(value, BaseObjectElementIndex(elementsTemp, length));
+
+  {
+    LiveRegisterSet regs = liveVolatileRegs(lir);
+    regs.addUnchecked(obj);
+    regs.addUnchecked(length);
+    regs.addUnchecked(value);
+    masm.maybeSleepForConcurrentMarkingMutatorDelays(regs, elementsTemp);
+  }
 
   // Update length and initialized length.
   masm.add32(Imm32(1), length);
@@ -18448,9 +18452,12 @@ template <typename T>
 static void EmitLoadAndUnbox(MacroAssembler& masm, const T& src, MIRType type,
                              bool fallible, AnyRegister dest, Register64 temp,
                              Label* fail) {
-  MOZ_ASSERT_IF(type == MIRType::Double, temp != Register64::Invalid());
   if (type == MIRType::Double) {
     MOZ_ASSERT(dest.isFloat());
+    if (temp == Register64::Invalid()) {
+      masm.ensureDouble(src, dest.fpu(), fail);
+      return;
+    }
 #if defined(JS_NUNBOX32)
     auto tempVal = ValueOperand(temp.high, temp.low);
 #else
@@ -21136,8 +21143,7 @@ void CodeGenerator::visitHasClass(LHasClass* ins) {
   Register output = ToRegister(ins->output());
 
   masm.loadObjClassUnsafe(lhs, output);
-  masm.cmpPtrSet(Assembler::Equal, output, ImmPtr(ins->mir()->getClass()),
-                 output);
+  masm.cmpPtrSet(Assembler::Equal, output, ImmPtr(ins->mir()->clasp()), output);
 }
 
 void CodeGenerator::visitHasShape(LHasShape* ins) {

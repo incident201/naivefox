@@ -244,6 +244,9 @@ DrawTargetRecording::DrawTargetRecording(DrawEventRecorder* aRecorder,
   RecordEventSkipFlushTransform(
       RecordedDrawTargetCreation(this, mFinalDT->GetBackendType(), mRect,
                                  mFinalDT->GetFormat(), aHasData, snapshot));
+  // Blob image merging can replay the first item after items from another
+  // recording, so it can't rely on the initial transform of the DrawTarget.
+  RecordTransform(mTransform);
   mFormat = mFinalDT->GetFormat();
   DrawTarget::SetPermitSubpixelAA(IsOpaque(mFormat));
 }
@@ -366,11 +369,22 @@ static void RecordingFontUserDataDestroyFunc(void* aUserData) {
   RecordingFontUserData* userData =
       static_cast<RecordingFontUserData*>(aUserData);
 
-  userData->recorder->RecordEvent(
-      RecordedScaledFontDestruction(ReferencePtr(userData->refPtr)));
-  userData->recorder->RemoveScaledFont((ScaledFont*)userData->refPtr);
-  userData->recorder->DecrementUnscaledFontRefCount(userData->unscaledFont);
-  delete userData;
+  if (NS_IsMainThread()) {
+    userData->recorder->RemoveScaledFont((ScaledFont*)userData->refPtr);
+    userData->recorder->DecrementUnscaledFontRefCount(userData->unscaledFont);
+    userData->recorder->RecordEvent(
+        RecordedScaledFontDestruction(ReferencePtr(userData->refPtr)));
+    delete userData;
+    return;
+  }
+
+  userData->recorder->AddPendingDeletion([userData]() -> void {
+    userData->recorder->RemoveScaledFont((ScaledFont*)userData->refPtr);
+    userData->recorder->DecrementUnscaledFontRefCount(userData->unscaledFont);
+    userData->recorder->RecordEvent(
+        RecordedScaledFontDestruction(ReferencePtr(userData->refPtr)));
+    delete userData;
+  });
 }
 
 void DrawTargetRecording::DrawGlyphs(ScaledFont* aFont,

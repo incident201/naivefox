@@ -2807,7 +2807,9 @@ bool DisplaySVGText::ShouldBeActive(
   }
   return frame
       ->CreateWebRenderCommands(aBuilder, aResources, aSc, aManager,
-                                aDisplayListBuilder, this, /*aDryRun=*/true)
+                                ToReferenceFrame(),
+                                aDisplayListBuilder->GetImageDecodeFlags(),
+                                BackfaceIsHidden(), /*aDryRun=*/true)
       .isOk();
 }
 
@@ -2818,9 +2820,10 @@ WebRenderCommandsResult DisplaySVGText::CreateWebRenderCommands(
     mozilla::layers::RenderRootStateManager* aManager,
     nsDisplayListBuilder* aDisplayListBuilder) {
   auto* frame = static_cast<SVGTextFrame*>(mFrame);
-  return frame->CreateWebRenderCommands(aBuilder, aResources, aSc, aManager,
-                                        aDisplayListBuilder, this,
-                                        /*aDryRun=*/false);
+  return frame->CreateWebRenderCommands(
+      aBuilder, aResources, aSc, aManager, ToReferenceFrame(),
+      aDisplayListBuilder->GetImageDecodeFlags(), BackfaceIsHidden(),
+      /*aDryRun=*/false);
 }
 
 // ---------------------------------------------------------------------
@@ -3367,6 +3370,9 @@ WebRenderCommandsResult SVGTextFrame::CheckWebRenderSupport(
     if (!style->mFill.kind.IsNone() && !style->mFill.kind.IsColor()) {
       return Err("text fill is not a plain color");
     }
+    if (!style->mStroke.kind.IsNone() && !style->mStroke.kind.IsColor()) {
+      return Err("text stroke is not a plain color");
+    }
     bool paintSVGGlyphs;
     if (ShouldRenderAsPath(frame, outerContextPaint, paintSVGGlyphs)) {
       // ShouldRenderAsPath rejects translucent fills because Skia would
@@ -3443,9 +3449,8 @@ WebRenderCommandsResult SVGTextFrame::CheckWebRenderSupport(
 WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
     wr::DisplayListBuilder& aBuilder, wr::IpcResourceUpdateQueue& aResources,
     const layers::StackingContextHelper& aSc,
-    layers::RenderRootStateManager* aManager,
-    nsDisplayListBuilder* aDisplayListBuilder, DisplaySVGText* aItem,
-    bool aDryRun) {
+    layers::RenderRootStateManager* aManager, const nsPoint& aToReferenceFrame,
+    uint32_t aDecodeFlags, bool aBackfaceHidden, bool aDryRun) {
   bool usesColorFonts = false;
   MOZ_TRY(CheckWebRenderSupport(aSc, &usesColorFonts));
 
@@ -3454,7 +3459,7 @@ WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
 
   // Same setup as PaintSVG: the text frames paint in device pixels, offset by
   // the item's position relative to the reference frame.
-  nsPoint offset = aItem->ToReferenceFrame() - GetPosition();
+  nsPoint offset = aToReferenceFrame - GetPosition();
   gfxMatrix currentMatrix = gfxMatrix::Translation(
       nsLayoutUtils::PointToGfxPoint(offset, auPerDevPx));
 
@@ -3468,18 +3473,17 @@ WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
   bool ok = true;
 
   {
-    bool snap;
-    nsRect itemBounds = aItem->GetBounds(aDisplayListBuilder, &snap);
+    // Like DisplaySVGItem::GetBounds when painting.
+    nsRect itemBounds(aToReferenceFrame, GetSize());
     RefPtr<layout::TextDrawTarget> textDrawer = new layout::TextDrawTarget(
-        aBuilder, aResources, aSc, aManager, aItem->Frame(),
-        aItem->BackfaceIsHidden(), itemBounds,
+        aBuilder, aResources, aSc, aManager, this, aBackfaceHidden, itemBounds,
         /* aCallerDoesSaveRestore = */ true);
     if (!textDrawer->IsValid()) {
       aBuilder.Restore();
       return Err("text draw target is invalid");
     }
     gfxContext context(textDrawer);
-    imgDrawingParams imgParams(aDisplayListBuilder->GetImageDecodeFlags());
+    imgDrawingParams imgParams(aDecodeFlags);
     const float inheritedOpacity = aBuilder.GetInheritedOpacity();
 
     // initialMatrix maps device pixels back to CSS pixels for paint servers;
@@ -3498,13 +3502,12 @@ WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
       if (drawMode == DrawMode(0)) {
         continue;
       }
-      // GLYPH_STROKE can still be set here: it covers any stroke paint other
-      // than "none", including a stroke that paints nothing because its width
-      // or its opacity is zero. Those are the only strokes that get this far,
-      // since ShouldRenderAsPath sends the rest down the path rendering route
-      // which the checks above reject. nsTextFrame strokes glyphs only for
-      // -webkit-text-stroke, so an SVG stroke is ignored below, exactly as it
-      // is when the blob image path paints a zero width stroke.
+      // GLYPH_STROKE can still be set here: it covers any plain color stroke,
+      // including one that paints nothing because its width or its opacity is
+      // zero. Other stroke paints are rejected above because paint servers
+      // can't be drawn into a TextDrawTarget. nsTextFrame strokes glyphs only
+      // for -webkit-text-stroke, so an SVG stroke is ignored below, exactly as
+      // it is when the blob image path paints a zero width stroke.
 
       nscoord startEdge, endEdge;
       run.GetClipEdges(startEdge, endEdge);
@@ -3525,7 +3528,7 @@ WebRenderCommandsResult SVGTextFrame::CreateWebRenderCommands(
       wr::StackingContextParams params;
       params.clip =
           wr::WrStackingContextClip::ClipChain(aBuilder.CurrentClipChainId());
-      params.prim_flags = aItem->BackfaceIsHidden()
+      params.prim_flags = aBackfaceHidden
                               ? wr::PrimitiveFlags{0}
                               : wr::PrimitiveFlags::IS_BACKFACE_VISIBLE;
 

@@ -158,7 +158,7 @@ add_task(async function test_randomization() {
       ["privacy.fingerprintingProtection", true],
       [
         "privacy.fingerprintingProtection.overrides",
-        "-AllTargets,+WebGLRandomization",
+        "-AllTargets,+CanvasRandomization",
       ],
     ],
   });
@@ -169,6 +169,11 @@ add_task(async function test_randomization() {
   });
 
   const randomized = await SpecialPowers.spawn(
+    tab.linkedBrowser,
+    [],
+    extractCanvas
+  );
+  const randomizedAgain = await SpecialPowers.spawn(
     tab.linkedBrowser,
     [],
     extractCanvas
@@ -195,6 +200,16 @@ add_task(async function test_randomization() {
   );
 
   isnot(randomized, nonRandomized, "Canvas is randomized");
+  is(randomized, randomizedAgain, "Randomization is stable");
+  // Randomization only flips the low two bits of color channels.
+  const actual = randomized.split(",").map(Number);
+  const expected = nonRandomized.split(",").map(Number);
+  ok(
+    actual.every((v, i) =>
+      i % 4 == 3 ? v == expected[i] : Math.abs(v - expected[i]) <= 3
+    ),
+    "Canvas is only changed by randomization noise"
+  );
 
   BrowserTestUtils.removeTab(tab);
 

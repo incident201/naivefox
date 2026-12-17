@@ -2952,6 +2952,9 @@ class Document : public nsINode,
       nsIURI* aURI, nsIReferrerInfo* aReferrerInfo, nsINode* aRequestingNode,
       ExternalResourceLoad** aPendingLoad);
 
+  // Returns whether we can load a particular external resource.
+  bool CanLoadExternalResource(nsIURI* aURI) const;
+
   /**
    * Enumerate the external resource documents associated with this document.
    * The enumerator callback should return CallState::Continue to continue
@@ -3038,10 +3041,9 @@ class Document : public nsINode,
    * Returns whether this document should perform image loads.
    */
   bool ShouldLoadImages() const {
-    // We check IsBeingUsedAsImage() so that SVG documents loaded as
+    // We check IsResourceDoc() so that SVG documents loaded as resources or
     // images can themselves have data: URL image references.
-    return IsCurrentActiveDocument() || IsBeingUsedAsImage() ||
-           IsStaticDocument();
+    return IsCurrentActiveDocument() || IsResourceDoc() || IsStaticDocument();
   }
 
   void SetHasPrintCallbacks() {
@@ -3470,6 +3472,7 @@ class Document : public nsINode,
   // Makes the images on this document capable of having their animation
   // active or suspended. An Image will animate as long as at least one of its
   // owning Documents needs it to animate; otherwise it can suspend.
+  bool ImageAnimationState() const { return mAnimatingImages; }
   void SetImageAnimationState(bool);
   void PropagateMediaFeatureChangeToTrackedImages(const MediaFeatureChange&);
 
@@ -3705,6 +3708,9 @@ class Document : public nsINode,
   already_AddRefed<Element> CreateXULElement(
       const nsAString& aTagName, const ElementCreationOptionsOrString& aOptions,
       ErrorResult& aRv);
+  nsINode* CreateElementAndAppendChildAt(
+      nsINode& aParentNode, const nsAString& aTagName,
+      const ElementCreationOptionsOrString& aOptions, ErrorResult& aRv);
   already_AddRefed<DocumentFragment> CreateDocumentFragment() const;
   already_AddRefed<nsTextNode> CreateTextNode(const nsAString& aData) const;
   already_AddRefed<nsTextNode> CreateEmptyTextNode() const;
@@ -3845,6 +3851,8 @@ class Document : public nsINode,
   void MozSetImageElement(const nsAString& aImageElementId, Element* aElement);
   nsIURI* GetDocumentURIObject() const;
   // Not const because all the fullscreen goop is not const
+  // Returns the Fluent message identifier, in FluentResourceFile::DOM, of the
+  // reason why fullscreen is not allowed, or nullptr.
   const char* GetFullscreenError(CallerType);
   bool FullscreenEnabled(CallerType aCallerType) {
     return !GetFullscreenError(aCallerType);

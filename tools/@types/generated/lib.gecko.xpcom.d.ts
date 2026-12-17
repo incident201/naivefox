@@ -3808,6 +3808,8 @@ interface nsIDOMWindowUtils extends nsISupports, Enums<typeof nsIDOMWindowUtils_
   sendNativePenInput(aPointerId: u32, aPointerState: u32, aScreenX: i32, aScreenY: i32, aPressure: double, aRotation: u32, aTiltX: i32, aTiltY: i32, aButton: i32, aCallback?: nsISynthesizedEventCallback, aElement?: Element): void;
   /** <!-- binding_to(idl, method, XPIDL_nsIDOMWindowUtils_sendNativeTouchpadDoubleTap) --> */
   sendNativeTouchpadDoubleTap(aScreenX: i32, aScreenY: i32, aModifierFlags: i32): void;
+  /** <!-- binding_to(idl, method, XPIDL_nsIDOMWindowUtils_sendNativeTouchpadPressureStage) --> */
+  sendNativeTouchpadPressureStage(aScreenX: i32, aScreenY: i32, aStage: i32, aCallback?: nsISynthesizedEventCallback): void;
   /** <!-- binding_to(idl, method, XPIDL_nsIDOMWindowUtils_sendNativeTouchpadPan) --> */
   sendNativeTouchpadPan(aEventPhase: u32, aScreenX: i32, aScreenY: i32, aDeltaX: double, aDeltaY: double, aModifierFlags: i32, aCallback?: nsISynthesizedEventCallback): void;
   /** <!-- binding_to(idl, attribute, XPIDL_nsIDOMWindowUtils_parsedStyleSheets) --> */
@@ -4598,18 +4600,26 @@ interface nsITextInputProcessor extends nsISupports {
 interface nsITextInputProcessorNotification extends nsISupports {
   /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_type) --> */
   readonly type: string;
-  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_hasRange) --> */
-  readonly hasRange: boolean;
-  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_offset) --> */
-  readonly offset: u32;
-  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_text) --> */
-  readonly text: string;
-  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_collapsed) --> */
-  readonly collapsed: boolean;
-  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_length) --> */
-  readonly length: u32;
-  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_reversed) --> */
-  readonly reversed: boolean;
+  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_textChanged) --> */
+  readonly textChanged: boolean;
+  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_selectionChanged) --> */
+  readonly selectionChanged: boolean;
+  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_layoutChanged) --> */
+  readonly layoutChanged: boolean;
+  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_hasSelectionRange) --> */
+  readonly hasSelectionRange: boolean;
+  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_textChangeOffset) --> */
+  readonly textChangeOffset: u32;
+  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_selectionOffset) --> */
+  readonly selectionOffset: u32;
+  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_selectedText) --> */
+  readonly selectedText: string;
+  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_selectionCollapsed) --> */
+  readonly selectionCollapsed: boolean;
+  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_selectionLength) --> */
+  readonly selectionLength: u32;
+  /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_selectionRangeReversed) --> */
+  readonly selectionRangeReversed: boolean;
   /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_writingMode) --> */
   readonly writingMode: string;
   /** <!-- binding_to(idl, attribute, XPIDL_nsITextInputProcessorNotification_causedByComposition) --> */
@@ -6691,6 +6701,8 @@ interface nsIWebAuthnAutoFillEntry extends nsISupports {
 interface nsIWebAuthnService extends nsISupports {
   /** <!-- binding_to(idl, attribute, XPIDL_nsIWebAuthnService_isUVPAA) --> */
   readonly isUVPAA: boolean;
+  /** <!-- binding_to(idl, attribute, XPIDL_nsIWebAuthnService_clientCapabilities) --> */
+  readonly clientCapabilities: string[];
   /** <!-- binding_to(idl, method, XPIDL_nsIWebAuthnService_cancel) --> */
   cancel(aTransactionId: u64): void;
   /** <!-- binding_to(idl, method, XPIDL_nsIWebAuthnService_hasPendingConditionalGet) --> */
@@ -21234,6 +21246,8 @@ interface nsIAppStartup extends nsISupports, Enums<typeof nsIAppStartup_IDLShutd
   quit(aMode: u32, aExitCode?: i32): void;
   /** <!-- binding_to(idl, method, XPIDL_nsIAppStartup_canQuit) --> */
   canQuit(aReason?: string): boolean;
+  /** <!-- binding_to(idl, method, XPIDL_nsIAppStartup_canCloseWindow) --> */
+  canCloseWindow(): boolean;
   /** <!-- binding_to(idl, method, XPIDL_nsIAppStartup_advanceShutdownPhase) --> */
   advanceShutdownPhase(aPhase: nsIAppStartup.IDLShutdownPhase): void;
   /** <!-- binding_to(idl, method, XPIDL_nsIAppStartup_setImpendingShutdown) --> */
@@ -23595,8 +23609,6 @@ interface nsIGfxInfo extends nsISupports, Enums<typeof nsIGfxInfo_FontVisibility
   readonly textScaleFactor: float;
   /** <!-- binding_to(idl, attribute, XPIDL_nsIGfxInfo_windowProtocol) --> */
   readonly windowProtocol: string;
-  /** <!-- binding_to(idl, attribute, XPIDL_nsIGfxInfo_testType) --> */
-  readonly testType: string;
   /** <!-- binding_to(idl, attribute, XPIDL_nsIGfxInfo_ContentBackend) --> */
   readonly ContentBackend: string;
   /** <!-- binding_to(idl, attribute, XPIDL_nsIGfxInfo_isHeadless) --> */

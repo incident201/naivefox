@@ -303,7 +303,7 @@ gn:
     fetch:
         type: git
         repo: https://gn.googlesource.com/gn
-        revision: 6b0190f746976a2e3b26ed529a9d487ae2587868
+        revision: 0e41dcd9b564dc1b48a4bc10e4a88eeb8724eea7
 
 grcov:
     description: grcov source code
@@ -357,19 +357,19 @@ android-ndk-rs:
         repo: https://github.com/jamienicol/android-ndk-rs
         revision: abddf7b2a3f491637440e0418087f68fb4a401c1
 
-clang-19:
-    description: clang 19.1.7 source code
+clang-20:
+    description: clang 20.1.8 source code
     fetch:
         type: git
         repo: https://github.com/llvm/llvm-project
-        revision: cd708029e0b2869e80abe31ddb175f7c35361f90
+        revision: 87f0227cb60147a26a1eeb4fb06e3b505e9c7261
 
 clang-23:
-    description: clang 23.1.6 source code
+    description: clang 23.1.8 source code
     fetch:
         type: git
         repo: https://github.com/llvm/llvm-project
-        revision: 5b10d2d74929eae78912771222c9855af97496f4
+        revision: 8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3
 
 clang-trunk:
     description: clang main branch source code
@@ -383,13 +383,13 @@ clang-trunk:
 # We build stable rust from source so the resulting compiler acts as a nightly
 # rust compiler, allowing to use unstable features like -Zbuild-std and
 # sanitizers.
-rust-1.99.1:
-    description: Rust 1.99.1 source code
+rust-1.100.1:
+    description: Rust 1.100.1 source code
     fetch:
         type: git
         include-dot-git: true
         repo: https://github.com/rust-lang/rust/
-        revision: 58cf8f9c35b355199727627d07ae34a4e2846d67
+        revision: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
 
 rust-nightly:
     description: Rust nightly source code
@@ -403,11 +403,11 @@ rust-nightly:
 
 # Keep WASI_SDK_VERSION in taskcluster/scripts/misc/build-wasi-sdk.sh in sync.
 wasi-sdk:
-    description: wasi-sdk-34 source code
+    description: wasi-sdk-35 source code
     fetch:
         type: git
         repo: https://github.com/WebAssembly/wasi-sdk
-        revision: 5a0bf653a1a06e1c18867567c5937006d3394a69
+        revision: cd0673eeb91c404ee808e4215dbc157ee9a5cca4
 
 macosx64-ninja:
     description: ninja 1.13.2
@@ -548,13 +548,13 @@ samply:
         repo: https://github.com/mstange/samply
         revision: 478d863d35e2917ddc3a555794a061cae13ec546
 
-nodejs-12-linux64:
-    description: nodejs 12 for x64 linux
+nodejs-18-linux64:
+    description: nodejs 18 for x64 linux
     fetch:
         type: static-url
-        url: https://nodejs.org/dist/v12.22.12/node-v12.22.12-linux-x64.tar.xz
-        sha256: e6d052364bfa2c17da92cf31794100cfd709ba147415ddaeed2222eec9ca1469
-        size: 14584388
+        url: https://nodejs.org/dist/v18.0.0/node-v18.0.0-linux-x64.tar.xz
+        sha256: ffe94f0a3804e186b53f9480f4ef3a0c9ec450d7da45526438f6d37be9f4d22e
+        size: 23189540
         artifact-name: nodejs.tar.zst
         strip-components: 1
         add-prefix: node/
@@ -760,6 +760,17 @@ cpython-3.12.15:
         strip-components: 1
         add-prefix: cpython-source/
 
+cpython-3.13.18:
+    description: cpython 3.13.18 source code
+    fetch:
+        type: static-url
+        url: https://www.python.org/ftp/python/3.13.18/Python-3.13.18.tgz
+        sha256: 99dbc847fb6a3fb26358370fb4c591215864116ebb584f2b89ab0b74c51dfa2a
+        size: 30215821
+        artifact-name: cpython-source.tar.zst
+        strip-components: 1
+        add-prefix: cpython-source/
+
 windows-rs:
     description: Source of the windows rust crate
     attributes:
@@ -897,7 +908,7 @@ firefox-profiler:
     fetch:
         type: git
         repo: https://github.com/firefox-devtools/profiler
-        revision: b0963c87c850fabc7344a07167f8733ce6e6b716
+        revision: 2ef76ec9336574c4019450fb1a1c6d78a0200424
 
 # See https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads
 # We can't catch regressions from these updates in CI. Testing should focus on

@@ -214,10 +214,11 @@ open, this isn't necessarily the window the message is evaluated for, or the
 tab that fired the trigger.
 
 * `"product-detail"`: a product page on a supported retailer, which differs by
-  market: Amazon, Walmart, Best Buy and Sephora in the US, and Amazon, Argos,
-  Currys and Boots in the UK.
-* `"shopping-home"`: the home page of a US, Canadian or UK retailer.
-* `"news-home"`: the home page of a US, Canadian or UK news site.
+  market: Amazon, Walmart, Best Buy and Sephora in the US, Amazon, Argos,
+  Currys and Boots in the UK, and Cdiscount, Boulanger, Decathlon and Sephora
+  in France.
+* `"shopping-home"`: the home page of a US, Canadian, UK or French retailer.
+* `"news-home"`: the home page of a US, Canadian, UK or French news site.
 
 Matching is done on the URL only, against a list of hosts and paths. Page
 content isn't read. Every market shares one list, so use `region` if you only
@@ -345,7 +346,7 @@ Windows will currently accept a UserChoice change from a third-party browser.
 
 If the UserChoice Protection Driver (UCPD) is running and Firefox isn't already
 the default, this temporarily renames the `http` association key and renames it
-back. UCPD versions where one-click still works permit this rename, while those where it doesn't do not.
+back. UCPD versions where one-click still works permit this rename, while those where it doesn't do not. This isn't probed on MSIX builds, where it is assumed to be `true`.
 
 
 Always `false` on macOS and Linux. Neither goes through UserChoice, and neither
@@ -1436,8 +1437,8 @@ Object {
 
 ### `activeNotifications`
 
-True when an infobar style message is displayed or when the awesomebar is
-expanded to show a message (for example onboarding tips).
+True when an infobar, chrome feature callout, newtab message, or any window or
+tab modal dialog (such as a spotlight) is displayed. As well as when the address bar is open, or when the newtab topic selection modal was shown within the last minute.
 
 ### `isMajorUpgrade`
 

@@ -96,12 +96,7 @@ const DEFAULT_CONFIG = {
 // test utils object so they can be easily accessed. Be careful about assuming a
 // particular property will be defined because depending on the scope -- browser
 // test or xpcshell test -- some may not be.
-const TEST_SCOPE_PROPERTIES = [
-  "Assert",
-  "EventUtils",
-  "info",
-  "registerCleanupFunction",
-];
+const TEST_SCOPE_PROPERTIES = ["Assert", "info", "registerCleanupFunction"];
 
 /** @typedef {() => Promise<void>} cleanupFunctionType */
 
@@ -111,9 +106,6 @@ const TEST_SCOPE_PROPERTIES = [
 class _QuickSuggestTestUtils {
   /** @type {Assert} */
   Assert = undefined;
-
-  /** @type {object} */
-  EventUtils = undefined;
 
   /** @type {(message:string) => void} */
   info = undefined;
@@ -1482,9 +1474,9 @@ class _QuickSuggestTestUtils {
    *
    * @param {object} options
    *   Options object.
-   * @param {string} [options.region]
-   *   The home region to set. If falsey, the current region will remain
-   *   unchanged.
+   * @param {string|null|undefined} [options.region]
+   *   The home region to set. If null, the region will be set to null. If
+   *   undefined, the region won't be changed.
    * @param {string} [options.locale]
    *   The locale to set. If falsey, the current locale will remain unchanged.
    * @param {Array} [options.availableLocales]
@@ -1507,21 +1499,28 @@ class _QuickSuggestTestUtils {
     skipSuggestReset = false,
   }) {
     let oldRegion = lazy.Region.home;
-    let newRegion = region ?? oldRegion;
+    let newRegion = region === undefined ? oldRegion : region;
     let regionPromise = this.#waitForAllRegionChanges(newRegion);
-    if (region) {
-      this.#log("setRegionAndLocale", "Setting region: " + region);
-      lazy.Region._setHomeRegion(region, true);
+    if (oldRegion !== newRegion) {
+      this.#log(
+        "setRegionAndLocale",
+        `Setting region: new=${JSON.stringify(region)} old=${JSON.stringify(oldRegion)}`
+      );
+      lazy.Region._setHomeRegion(newRegion, true);
     }
 
     let {
       availableLocales: oldAvailableLocales,
       requestedLocales: oldRequestedLocales,
     } = Services.locale;
-    let newLocale = locale ?? oldRequestedLocales[0];
+    let oldLocale = oldRequestedLocales[0];
+    let newLocale = locale ?? oldLocale;
     let localePromise = this.#waitForAllLocaleChanges(newLocale);
     if (locale) {
-      this.#log("setRegionAndLocale", "Setting locale: " + locale);
+      this.#log(
+        "setRegionAndLocale",
+        `Setting locale: new=${JSON.stringify(locale)} old=${JSON.stringify(oldLocale)}`
+      );
       Services.locale.availableLocales = availableLocales ?? [locale];
       Services.locale.requestedLocales = [locale];
     }
@@ -1555,12 +1554,12 @@ class _QuickSuggestTestUtils {
     return async () => {
       this.#log(
         "setRegionAndLocale",
-        "Cleanup started, calling setRegionAndLocale with old region and locale"
+        `Cleanup started, calling setRegionAndLocale: oldRegion=${JSON.stringify(oldRegion)} oldLocale=${JSON.stringify(oldLocale)}`
       );
       await this.setRegionAndLocale({
         skipSuggestReset,
         region: oldRegion,
-        locale: oldRequestedLocales[0],
+        locale: oldLocale,
         availableLocales: oldAvailableLocales,
       });
       this.#log("setRegionAndLocale", "Cleanup done");

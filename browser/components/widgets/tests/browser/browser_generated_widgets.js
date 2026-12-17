@@ -27,6 +27,7 @@ const ZipReader = Components.Constructor(
 );
 
 const LOCAL_PROMPT_PREF = "browser.widgets.generated.localPrompt";
+const PARAMETERS_PREF = "browser.widgets.generated.parameters";
 
 const NEW_TAB_BRANCH = "browser.newtabpage.activity-stream.";
 
@@ -317,7 +318,7 @@ add_task(async function test_a_reply_without_files_is_rejected() {
   await Assert.rejects(
     generate({ prompt: PROMPT }, "That widget would harass others."),
     error =>
-      error.code == GENERATION_ERRORS.GENERATION &&
+      error.code == GENERATION_ERRORS.NO_FILES &&
       /no files/.test(error.message),
     "Reply without files"
   );
@@ -355,6 +356,47 @@ add_task(async function test_an_unknown_tool_is_answered_with_the_error() {
   await answer("Done.");
   await making;
 });
+
+add_task(async function test_stopping_after_a_tool_error_is_a_tool_error() {
+  let making = generate({ prompt: PROMPT });
+  await answer(
+    {
+      text: "",
+      toolCalls: [
+        {
+          id: "call-rename",
+          type: "function",
+          function: {
+            name: "rename_file",
+            arguments: JSON.stringify({ file_path: "widget.js" }),
+          },
+        },
+      ],
+    },
+    "Done."
+  );
+  await Assert.rejects(
+    making,
+    error => error.code == GENERATION_ERRORS.TOOL_ERROR,
+    "Tool error"
+  );
+});
+
+add_task(
+  async function test_calling_tools_past_the_last_turn_is_a_turn_limit() {
+    await SpecialPowers.pushPrefEnv({
+      set: [["browser.widgets.generated.maxTurns", 1]],
+    });
+    let making = generate({ prompt: PROMPT });
+    await answer(simulateWriteFileResponse(FILES));
+    await Assert.rejects(
+      making,
+      error => error.code == GENERATION_ERRORS.TURN_LIMIT,
+      "Turn limit"
+    );
+    await SpecialPowers.popPrefEnv();
+  }
+);
 
 add_task(async function test_arguments_that_are_not_an_object_are_answered() {
   let making = generate({ prompt: PROMPT });
@@ -794,6 +836,35 @@ add_task(async function test_only_this_major_version_is_read() {
   await setGeneratorRecords();
 });
 
+add_task(async function test_the_default_model_runs_without_a_record() {
+  await setGeneratorRecords([]);
+  build.resetHistory();
+  let generating = WidgetGenerator.generate({ prompt: PROMPT });
+  await answer(simulateWriteFileResponse(FILES), "Done.");
+  let { path, meta } = await generating;
+  cleanup(path);
+  is(build.lastCall.args[0].model, "deepseek-v4.1-flash-1017", "Engine model");
+  is(meta.model, "deepseek-v4.1-flash-1017", "Recorded model");
+  is(meta.effort, "medium", "Recorded effort");
+  await setGeneratorRecords();
+});
+
+add_task(async function test_the_pref_replaces_the_parameters() {
+  for (let [value, effort, label] of [
+    ['{"reasoning_effort":"low"}', "low", "Pref parameters"],
+    ["{", "high", "Invalid JSON"],
+    ["[]", "high", "Not an object"],
+  ]) {
+    await SpecialPowers.pushPrefEnv({ set: [[PARAMETERS_PREF, value]] });
+    let generating = WidgetGenerator.generate({ prompt: PROMPT });
+    await answer(simulateWriteFileResponse(FILES), "Done.");
+    let { path, meta } = await generating;
+    cleanup(path);
+    is(meta.effort, effort, label);
+    await SpecialPowers.popPrefEnv();
+  }
+});
+
 add_task(async function test_the_pref_forces_the_local_prompt() {
   await SpecialPowers.pushPrefEnv({ set: [[LOCAL_PROMPT_PREF, true]] });
   Assert.equal(
@@ -822,13 +893,16 @@ add_task(async function test_a_rejected_request_has_its_service_code() {
     [401, undefined, GENERATION_ERRORS.AUTH],
     [403, 4, GENERATION_ERRORS.CAPACITY],
     [406, undefined, GENERATION_ERRORS.NETWORK],
-    [413, 3, GENERATION_ERRORS.GENERATION],
+    [413, 3, GENERATION_ERRORS.PROMPT_TOO_LONG],
     [429, 1, GENERATION_ERRORS.BUDGET],
     [429, 2, GENERATION_ERRORS.RATE_LIMIT],
     [429, 10, GENERATION_ERRORS.CAPACITY],
     [429, undefined, GENERATION_ERRORS.RATE_LIMIT],
     [500, 10, GENERATION_ERRORS.CAPACITY],
     [500, undefined, GENERATION_ERRORS.SERVICE],
+    [undefined, 1, GENERATION_ERRORS.BUDGET],
+    [undefined, 2, GENERATION_ERRORS.RATE_LIMIT],
+    [undefined, 4, GENERATION_ERRORS.CAPACITY],
   ]) {
     let generating = WidgetGenerator.generate({ prompt: PROMPT });
     let { reject } = await mockEngine.captureRequest({
@@ -930,11 +1004,11 @@ add_task(async function test_a_failed_creation_is_cleared() {
   await answer("Done.");
   await Assert.rejects(
     creating,
-    error => error.code == GENERATION_ERRORS.GENERATION,
+    error => error.code == GENERATION_ERRORS.NO_FILES,
     "No files"
   );
   let { detail } = await failed;
-  is(detail.error.code, GENERATION_ERRORS.GENERATION, "Event error");
+  is(detail.error.code, GENERATION_ERRORS.NO_FILES, "Event error");
   is(detail.prompt, PROMPT, "Event prompt");
   is(WidgetCreator.pending, null, "Cleared");
   is(WidgetCreator.prompt, null, "Prompt cleared");
@@ -1054,20 +1128,18 @@ add_task(async function test_an_incomplete_widget_fails_validation() {
   delete unnamed["manifest.json"];
   let unwritten = { ...FILES };
   delete unwritten["widget.html"];
-  for (let [files, pattern, message] of [
-    [unnamed, /manifest/, "No manifest"],
+  for (let [files, code, message] of [
+    [unnamed, GENERATION_ERRORS.INVALID_MANIFEST, "No manifest"],
     [
       { ...FILES, "manifest.json": JSON.stringify({ name: "  " }) },
-      /no name/,
+      GENERATION_ERRORS.INVALID_MANIFEST,
       "Blank name",
     ],
-    [unwritten, /page/, "Page not written"],
+    [unwritten, GENERATION_ERRORS.MISSING_PAGE, "Page not written"],
   ]) {
     await Assert.rejects(
       generate({ prompt: PROMPT }, simulateWriteFileResponse(files), "Done."),
-      error =>
-        error.code == GENERATION_ERRORS.GENERATION &&
-        pattern.test(error.message),
+      error => error.code == code,
       message
     );
   }
@@ -1079,9 +1151,7 @@ add_task(async function test_a_long_prompt_is_rejected() {
   getToken.resetHistory();
   await Assert.rejects(
     WidgetGenerator.generate({ prompt: "x".repeat(2001) }),
-    error =>
-      error.code == GENERATION_ERRORS.GENERATION &&
-      /prompt/.test(error.message),
+    error => error.code == GENERATION_ERRORS.PROMPT_TOO_LONG,
     "Long prompt"
   );
   Assert.ok(getToken.notCalled, "No token");

@@ -32,6 +32,7 @@
 #include "mozilla/AnimationPerformanceWarning.h"
 #include "mozilla/AnimationUtils.h"
 #include "mozilla/AutoRestore.h"
+#include "mozilla/CachedWrPath.h"
 #include "mozilla/DisplayPortUtils.h"
 #include "mozilla/EffectCompositor.h"
 #include "mozilla/EffectSet.h"
@@ -699,13 +700,26 @@ nsRect nsDisplayListBuilder::OutOfFlowDisplayData::ComputeVisibleRectForFrame(
     nsDisplayListBuilder* aBuilder, nsIFrame* aFrame,
     const nsRect& aVisibleRect, const nsRect& aDirtyRect,
     nsRect* aOutDirtyRect) {
+  bool inPartialUpdate =
+      aBuilder->IsRetainingDisplayList() && aBuilder->IsPartialUpdate();
+  return ComputeVisibleRectForFrame(
+      aFrame, aVisibleRect, aDirtyRect,
+      aBuilder->IsPaintingToWindow() && !inPartialUpdate, aOutDirtyRect,
+      StaticPrefs::apz_test_logging_enabled()
+          ? aBuilder->GetWidgetLayerManager()
+          : nullptr);
+}
+
+/* static */
+nsRect nsDisplayListBuilder::OutOfFlowDisplayData::ComputeVisibleRectForFrame(
+    nsIFrame* aFrame, const nsRect& aVisibleRect, const nsRect& aDirtyRect,
+    bool aCanUseFixedPosDisplayPort, nsRect* aOutDirtyRect,
+    WebRenderLayerManager* aTestDataManager) {
   nsRect visible = aVisibleRect;
   nsRect dirtyRectRelativeToDirtyFrame = aDirtyRect;
 
-  bool inPartialUpdate =
-      aBuilder->IsRetainingDisplayList() && aBuilder->IsPartialUpdate();
   if (MOZ_LIKELY(StaticPrefs::apz_allow_zooming()) &&
-      aBuilder->IsPaintingToWindow() && !inPartialUpdate &&
+      aCanUseFixedPosDisplayPort &&
       DisplayPortUtils::IsFixedPosFrameInDisplayPort(aFrame)) {
     // Start with the entire ViewportFrame's rect.
     MOZ_ASSERT(aFrame->GetParent()->IsViewportFrame());
@@ -743,11 +757,10 @@ nsRect nsDisplayListBuilder::OutOfFlowDisplayData::ComputeVisibleRectForFrame(
                  "that the displayport exists!");
     }
     visible = dirtyRectRelativeToDirtyFrame;
-    if (StaticPrefs::apz_test_logging_enabled() &&
+    if (aTestDataManager && StaticPrefs::apz_test_logging_enabled() &&
         presShell->GetDocument()->IsContentDocument()) {
-      nsLayoutUtils::LogAdditionalTestData(
-          aBuilder, "fixedPosDisplayport",
-          ToString(CSSSize::FromAppUnits(visible)));
+      aTestDataManager->LogAdditionalTestData(
+          "fixedPosDisplayport", ToString(CSSSize::FromAppUnits(visible)));
     }
   }
 
@@ -1574,16 +1587,8 @@ void nsDisplayListBuilder::MarkFramesForDisplayList(
   bool markedFrames = false;
   for (nsIFrame* e : aFrames) {
     // Skip the AccessibleCaret frame when building no caret.
-    if (!IsBuildingCaret()) {
-      nsIContent* content = e->GetContent();
-      if (content && content->IsInNativeAnonymousSubtree() &&
-          content->IsElement()) {
-        const nsAttrValue* classes = content->AsElement()->GetClasses();
-        if (classes &&
-            classes->Contains(nsGkAtoms::mozAccessiblecaret, eCaseMatters)) {
-          continue;
-        }
-      }
+    if (!IsBuildingCaret() && nsLayoutUtils::IsAccessibleCaretFrame(e)) {
+      continue;
     }
     if (MarkOutOfFlowFrameForDisplay(aDirtyFrame, e, visibleRect, dirtyRect)) {
       markedFrames = true;
@@ -5058,13 +5063,17 @@ bool nsDisplayOpacity::CanApplyOpacity(WebRenderLayerManager* aManager,
       mFrame, DisplayItemType::TYPE_OPACITY);
 }
 
-// Only try folding our opacity down if we have at most |kOpacityMaxChildCount|
-// children that don't overlap and can all apply the opacity to themselves.
-static const size_t kOpacityMaxChildCount = 3;
-
-// |kOpacityMaxListSize| defines an early exit condition for opacity items that
-// are likely have more child items than |kOpacityMaxChildCount|.
-static const size_t kOpacityMaxListSize = kOpacityMaxChildCount * 2;
+/* static */
+bool nsDisplayOpacity::RectsAreDisjoint(Span<const nsRect> aRects) {
+  for (size_t i = 0; i < aRects.Length(); i++) {
+    for (size_t j = i + 1; j < aRects.Length(); j++) {
+      if (aRects[i].Intersects(aRects[j])) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
 
 /**
  * Recursively iterates through |aList| and collects at most
@@ -5084,7 +5093,7 @@ static bool CollectItemsWithOpacity(WebRenderLayerManager* aManager,
                                     nsDisplayListBuilder* aBuilder,
                                     nsDisplayList* aList,
                                     nsTArray<nsPaintedDisplayItem*>& aArray) {
-  if (aList->Length() > kOpacityMaxListSize) {
+  if (aList->Length() > nsDisplayOpacity::kOpacityMaxListSize) {
     // Exit early, since |aList| will likely contain more than
     // |kOpacityMaxChildCount| items.
     return false;
@@ -5109,7 +5118,7 @@ static bool CollectItemsWithOpacity(WebRenderLayerManager* aManager,
       continue;
     }
 
-    if (aArray.Length() == kOpacityMaxChildCount) {
+    if (aArray.Length() == nsDisplayOpacity::kOpacityMaxChildCount) {
       return false;
     }
 
@@ -5138,26 +5147,14 @@ bool nsDisplayOpacity::CanApplyToChildren(WebRenderLayerManager* aManager,
     return false;
   }
 
-  struct {
-    nsPaintedDisplayItem* item{};
-    nsRect bounds;
-  } children[kOpacityMaxChildCount];
-
-  bool snap;
-  size_t childCount = 0;
+  AutoTArray<nsRect, kOpacityMaxChildCount> bounds;
   for (nsPaintedDisplayItem* item : items) {
-    children[childCount].item = item;
-    children[childCount].bounds = item->GetBounds(aBuilder, &snap);
-    childCount++;
+    bool snap;
+    bounds.AppendElement(item->GetBounds(aBuilder, &snap));
   }
-
-  for (size_t i = 0; i < childCount; i++) {
-    for (size_t j = i + 1; j < childCount; j++) {
-      if (children[i].bounds.Intersects(children[j].bounds)) {
-        mChildOpacityState = ChildOpacityState::Deferred;
-        return false;
-      }
-    }
+  if (!RectsAreDisjoint(bounds)) {
+    mChildOpacityState = ChildOpacityState::Deferred;
+    return false;
   }
 
   mChildOpacityState = ChildOpacityState::Applied;
@@ -5191,8 +5188,7 @@ bool nsDisplayOpacity::ApplyToMask() {
 bool nsDisplayOpacity::CanApplyOpacityToChildren(
     WebRenderLayerManager* aManager, nsDisplayListBuilder* aBuilder,
     float aInheritedOpacity) {
-  if (mFrame->GetPrevContinuation() || mFrame->GetNextContinuation() ||
-      mFrame->HasAnyStateBits(NS_FRAME_PART_OF_IBSPLIT)) {
+  if (IsSplitForOpacity(mFrame)) {
     // If we've been split, then we might need to merge, so
     // don't flatten us away.
     return false;
@@ -6623,12 +6619,17 @@ Matrix4x4 nsDisplayTransform::GetResultingTransformMatrixInternal(
 }
 
 bool nsDisplayOpacity::CanUseAsyncAnimations() {
-  if (ActiveLayerTracker::IsOpacityAnimated(mFrame)) {
+  return CanUseAsyncAnimations(mFrame);
+}
+
+/* static */
+bool nsDisplayOpacity::CanUseAsyncAnimations(nsIFrame* aFrame) {
+  if (ActiveLayerTracker::IsOpacityAnimated(aFrame)) {
     return true;
   }
 
   EffectCompositor::SetPerformanceWarning(
-      mFrame, nsCSSPropertyIDSet::OpacityProperties(),
+      aFrame, nsCSSPropertyIDSet::OpacityProperties(),
       AnimationPerformanceWarning(
           AnimationPerformanceWarning::Type::OpacityFrameInactive));
   return false;
@@ -6667,22 +6668,30 @@ static bool ShouldUsePartialPrerender(const nsIFrame* aFrame) {
 auto nsDisplayTransform::ShouldPrerenderTransformedContent(
     nsDisplayListBuilder* aBuilder, nsIFrame* aFrame, nsRect* aDirtyRect)
     -> PrerenderInfo {
-  PrerenderInfo result;
-
   // Prerendering only makes sense if we are painting to the window so that the
   // extra prerendered content can be animated into view by the compositor.
   // GenerateGlyphMask (for background-clip: text) uses a nested builder, so it
   // can be inside a builder that is painting to window, and it's buggy, so just
   // allow it to minimize bugs.
   if (!aBuilder->IsPaintingToWindow() && !aBuilder->IsForGenerateGlyphMask()) {
-    return result;
+    return {};
   }
+  return ShouldPrerenderTransformedContent(
+      aFrame, aDirtyRect, aBuilder->RootReferenceFrame(),
+      aBuilder->GetPreserves3DAllowAsyncAnimation());
+}
+
+/* static */
+auto nsDisplayTransform::ShouldPrerenderTransformedContent(
+    nsIFrame* aFrame, nsRect* aDirtyRect, const nsIFrame* aRootReferenceFrame,
+    bool aPreserves3DAllowAsyncAnimation) -> PrerenderInfo {
+  PrerenderInfo result;
 
   // If we are in a preserve-3d tree, and we've disallowed async animations, we
   // return No prerender decision directly.
   if ((aFrame->Extend3DContext() ||
        aFrame->Combines3DTransformWithAncestors()) &&
-      !aBuilder->GetPreserves3DAllowAsyncAnimation()) {
+      !aPreserves3DAllowAsyncAnimation) {
     return result;
   }
 
@@ -6759,7 +6768,7 @@ auto nsDisplayTransform::ShouldPrerenderTransformedContent(
       StaticPrefs::layout_animation_prerender_absolute_limit_x();
   uint32_t absoluteLimitY =
       StaticPrefs::layout_animation_prerender_absolute_limit_y();
-  nsSize refSize = aBuilder->RootReferenceFrame()->GetSize();
+  nsSize refSize = aRootReferenceFrame->GetSize();
 
   float resolution = aFrame->PresShell()->GetCumulativeResolution();
   if (resolution < 1.0f) {
@@ -7281,6 +7290,11 @@ void nsDisplayTransform::Paint(nsDisplayListBuilder* aBuilder, gfxContext* aCtx,
 }
 
 bool nsDisplayTransform::MayBeAnimated(nsDisplayListBuilder* aBuilder) const {
+  return MayBeAnimated(mFrame);
+}
+
+/* static */
+bool nsDisplayTransform::MayBeAnimated(nsIFrame* aFrame) {
   // If EffectCompositor::HasAnimationsForCompositor() is true then we can
   // completely bypass the main thread for this animation, so it is always
   // worthwhile.
@@ -7289,8 +7303,8 @@ bool nsDisplayTransform::MayBeAnimated(nsDisplayListBuilder* aBuilder) const {
   // Therefore we check that the *post-transform* bounds of this item are
   // big enough to justify an active layer.
   return EffectCompositor::HasAnimationsForCompositor(
-             mFrame, DisplayItemType::TYPE_TRANSFORM) ||
-         ActiveLayerTracker::IsTransformAnimated(mFrame);
+             aFrame, DisplayItemType::TYPE_TRANSFORM) ||
+         ActiveLayerTracker::IsTransformAnimated(aFrame);
 }
 
 nsRect nsDisplayTransform::TransformUntransformedBounds(
@@ -8470,6 +8484,46 @@ static nsPoint ClipPathToUserSpaceOffset(nsIFrame* aFrame,
          toBoundingBox;
 }
 
+// The WebRender path of a frame's clip-path basic shape, kept across display
+// lists. It is only valid for the shape and the geometry that it was recorded
+// with.
+struct CachedClipPathShape {
+  StyleBasicShape mShape;
+  nsRect mRefBox;
+  nsPoint mToUserSpace;
+  int32_t mAppUnitsPerDevPixel;
+  StyleZoom mZoom;
+  RefPtr<CachedWrPath> mPath;
+};
+
+NS_DECLARE_FRAME_PROPERTY_DELETABLE(CachedClipPathShapeProperty,
+                                    CachedClipPathShape)
+
+// Returns the path cached on aFrame for its clip-path shape if it was recorded
+// with the same inputs. Otherwise records the path with aRecord and caches it.
+template <typename RecordFn>
+static RefPtr<CachedWrPath> GetOrRecordClipPathShape(
+    nsIFrame* aFrame, const StyleBasicShape& aShape, const nsRect& aRefBox,
+    const nsPoint& aToUserSpace, int32_t aAppUnitsPerDevPixel,
+    RecordFn&& aRecord) {
+  const StyleZoom zoom = aFrame->Style()->EffectiveZoom();
+  const auto* cached = aFrame->GetProperty(CachedClipPathShapeProperty());
+  if (cached && cached->mShape == aShape && cached->mRefBox == aRefBox &&
+      cached->mToUserSpace == aToUserSpace &&
+      cached->mAppUnitsPerDevPixel == aAppUnitsPerDevPixel &&
+      cached->mZoom == zoom) {
+    return cached->mPath;
+  }
+  RefPtr<WrPathRecorder> recorder = MakeRefPtr<WrPathRecorder>();
+  aRecord(recorder.get());
+  RefPtr<CachedWrPath> path = recorder->TakeCachedPath();
+  aFrame->SetProperty(
+      CachedClipPathShapeProperty(),
+      new CachedClipPathShape{aShape, aRefBox, aToUserSpace,
+                              aAppUnitsPerDevPixel, zoom, path});
+  return path;
+}
+
 /* static */
 Maybe<wr::WrClipChainId> nsDisplayMasksAndClipPaths::CreateSimpleClipRegion(
     nsIFrame* frame, const nsPoint& aToReferenceFrame,
@@ -8519,17 +8573,23 @@ Maybe<wr::WrClipChainId> nsDisplayMasksAndClipPaths::CreateSimpleClipRegion(
       // Same as SVGClipPathFrame::ApplyClipPath, positioned in the reference
       // frame.
       const auto& geometry = shape->as<SVGClipPathFrame::SimpleClipGeometry>();
-      RefPtr<WrPathRecorder> recorder = MakeRefPtr<WrPathRecorder>();
-      RefPtr<gfx::Path> unused = geometry.mElement->BuildPath(recorder);
-      unused = recorder->Finish();
       gfxMatrix toReferenceFrame = geometry.mTransform;
       toReferenceFrame.PostScale(cssToDev.scale, cssToDev.scale)
           .PostTranslate(offset.x, offset.y);
-      recorder->Transform(gfx::ToMatrix(toReferenceFrame));
-      clipId = recorder->DefineClip(aBuilder,
-                                    geometry.mClipRule == StyleFillRule::Nonzero
-                                        ? wr::FillRule::Nonzero
-                                        : wr::FillRule::Evenodd);
+      const gfx::Matrix transform = gfx::ToMatrix(toReferenceFrame);
+      RefPtr<CachedWrPath> path = geometry.mElement->GetCachedWrPath();
+      if (!path || !path->Matches(transform)) {
+        RefPtr<WrPathRecorder> recorder = MakeRefPtr<WrPathRecorder>();
+        RefPtr<gfx::Path> unused = geometry.mElement->BuildPath(recorder);
+        unused = recorder->Finish();
+        path = recorder->TakeCachedPath(transform);
+        geometry.mElement->SetCachedWrPath(path);
+      }
+      clipId = path->DefineClip(aBuilder,
+                                geometry.mClipRule == StyleFillRule::Nonzero
+                                    ? wr::FillRule::Nonzero
+                                    : wr::FillRule::Evenodd,
+                                transform);
     } else {
       const auto& rect = shape->as<dom::SVGGeometryElement::SimpleShape>();
       LayoutDeviceRect devRect = rect.AsRect() * cssToDev;
@@ -8624,49 +8684,55 @@ Maybe<wr::WrClipChainId> nsDisplayMasksAndClipPaths::CreateSimpleClipRegion(
     case StyleBasicShape::Tag::Polygon: {
       // Same as CSSClipPathInstance::CreateClipPathPolygon, positioned in the
       // reference frame.
-      RefPtr<WrPathRecorder> recorder = MakeRefPtr<WrPathRecorder>();
       const nsPoint toUserSpace =
           ClipPathToUserSpaceOffset(frame, toReferenceFrame);
-      RefPtr<gfx::Path> unused = ShapeUtils::BuildPolygonPath(
-          shape, refBox + toUserSpace, appUnitsPerDevPixel, recorder);
-      clipId = recorder->DefineClip(
-          aBuilder, shape.AsPolygon().fill == StyleFillRule::Nonzero
-                        ? wr::FillRule::Nonzero
-                        : wr::FillRule::Evenodd);
+      RefPtr<CachedWrPath> path = GetOrRecordClipPathShape(
+          frame, shape, refBox, toUserSpace, appUnitsPerDevPixel,
+          [&](WrPathRecorder* aRecorder) {
+            RefPtr<gfx::Path> unused = ShapeUtils::BuildPolygonPath(
+                shape, refBox + toUserSpace, appUnitsPerDevPixel, aRecorder);
+          });
+      clipId = path->DefineClip(aBuilder,
+                                shape.AsPolygon().fill == StyleFillRule::Nonzero
+                                    ? wr::FillRule::Nonzero
+                                    : wr::FillRule::Evenodd);
       break;
     }
     case StyleBasicShape::Tag::PathOrShape: {
       // Same as CSSClipPathInstance::CreateClipPathPath and
       // CSSClipPathInstance::CreateClipPathShape, positioned in the reference
       // frame.
-      RefPtr<WrPathRecorder> recorder = MakeRefPtr<WrPathRecorder>();
       const nsPoint toUserSpace =
           ClipPathToUserSpaceOffset(frame, toReferenceFrame);
-      const gfx::Point offset =
-          LayoutDevicePoint::FromAppUnits(refBox.TopLeft() + toUserSpace,
-                                          appUnitsPerDevPixel)
-              .ToUnknownPoint();
-      const float scale =
-          float(AppUnitsPerCSSPixel()) / float(appUnitsPerDevPixel);
-      StyleFillRule fill;
-      if (shape.AsPathOrShape().IsPath()) {
-        const auto& path = shape.AsPathOrShape().AsPath();
-        fill = path.fill;
-        RefPtr<gfx::Path> unused = SVGPathData::BuildPath(
-            path.path._0.AsSpan(), recorder, StyleStrokeLinecap::Butt, 0.0, {},
-            offset, frame->Style()->EffectiveZoom().Zoom(scale));
-      } else {
-        // The zoom was already applied to the shape's commands.
-        const auto& shapeFunction = shape.AsPathOrShape().AsShape();
-        fill = shapeFunction.fill;
-        RefPtr<gfx::Path> unused = SVGPathData::BuildPath(
-            shapeFunction.commands.AsSpan(), recorder, StyleStrokeLinecap::Butt,
-            0.0, CSSSize::FromAppUnits(refBox.Size()), offset, scale);
-      }
+      const bool isPath = shape.AsPathOrShape().IsPath();
+      const StyleFillRule fill = isPath ? shape.AsPathOrShape().AsPath().fill
+                                        : shape.AsPathOrShape().AsShape().fill;
+      RefPtr<CachedWrPath> path = GetOrRecordClipPathShape(
+          frame, shape, refBox, toUserSpace, appUnitsPerDevPixel,
+          [&](WrPathRecorder* aRecorder) {
+            const gfx::Point offset =
+                LayoutDevicePoint::FromAppUnits(refBox.TopLeft() + toUserSpace,
+                                                appUnitsPerDevPixel)
+                    .ToUnknownPoint();
+            const float scale =
+                float(AppUnitsPerCSSPixel()) / float(appUnitsPerDevPixel);
+            if (isPath) {
+              RefPtr<gfx::Path> unused = SVGPathData::BuildPath(
+                  shape.AsPathOrShape().AsPath().path._0.AsSpan(), aRecorder,
+                  StyleStrokeLinecap::Butt, 0.0, {}, offset,
+                  frame->Style()->EffectiveZoom().Zoom(scale));
+            } else {
+              // The zoom was already applied to the shape's commands.
+              RefPtr<gfx::Path> unused = SVGPathData::BuildPath(
+                  shape.AsPathOrShape().AsShape().commands.AsSpan(), aRecorder,
+                  StyleStrokeLinecap::Butt, 0.0,
+                  CSSSize::FromAppUnits(refBox.Size()), offset, scale);
+            }
+          });
 
-      clipId = recorder->DefineClip(aBuilder, fill == StyleFillRule::Nonzero
-                                                  ? wr::FillRule::Nonzero
-                                                  : wr::FillRule::Evenodd);
+      clipId = path->DefineClip(aBuilder, fill == StyleFillRule::Nonzero
+                                              ? wr::FillRule::Nonzero
+                                              : wr::FillRule::Evenodd);
 
       break;
     }

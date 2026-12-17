@@ -19,6 +19,7 @@
 #include "mozilla/Maybe.h"
 #include "nsCOMPtr.h"
 #include "nsString.h"
+#include "nsCharsetSource.h"
 #include "nsDocShellLoadTypes.h"
 #include "nsTArrayForwardDeclare.h"
 
@@ -29,6 +30,7 @@ class nsIChannel;
 class nsIReferrerInfo;
 struct HTTPSFirstDowngradeData;
 namespace mozilla {
+class Encoding;
 class OriginAttributes;
 namespace net {
 class DocumentLoadListener;
@@ -382,6 +384,17 @@ class nsDocShellLoadState final {
 
   bool IsMetaRefresh() const { return mIsMetaRefresh; }
 
+  void SetReloadEncodingAndSource(const mozilla::Encoding* aEncoding,
+                                  int32_t aSource) {
+    mReloadEncoding = aEncoding;
+    mReloadEncodingSource = aSource;
+  }
+
+  const mozilla::Encoding* GetReloadEncodingAndSource(int32_t* aSource) const {
+    *aSource = mReloadEncodingSource;
+    return mReloadEncoding;
+  }
+
   const mozilla::Maybe<mozilla::dom::RemoteType>& GetRemoteTypeOverride()
       const {
     return mRemoteTypeOverride;
@@ -446,12 +459,9 @@ class nsDocShellLoadState final {
   // nsDocShell::InternalLoad.
   void CalculateLoadURIFlags();
 
-  // Compute the load flags to be used by creating channel.  aUriModified and
-  // aIsEmbeddingBlockedError are expected to be Nothing when called from parent
-  // process.
+  // Compute the load flags to be used by creating channel.
   nsLoadFlags CalculateChannelLoadFlags(
-      mozilla::dom::BrowsingContext* aBrowsingContext, bool aUriModified,
-      mozilla::Maybe<bool> aIsEmbeddingBlockedError);
+      mozilla::dom::BrowsingContext* aBrowsingContext, bool aUriModified);
 
   mozilla::dom::DocShellLoadStateInit Serialize(
       mozilla::ipc::IProtocol* aActor);
@@ -768,6 +778,11 @@ class nsDocShellLoadState final {
 
   // True if the load was triggered by a meta refresh.
   bool mIsMetaRefresh;
+
+  // The encoding to use for the document if this load is a reload caused by
+  // an encoding switch.
+  const mozilla::Encoding* mReloadEncoding = nullptr;
+  int32_t mReloadEncodingSource = kCharsetUninitialized;
 
   // True if the nsDocShellLoadState was received over IPC.
   bool mWasCreatedRemotely = false;

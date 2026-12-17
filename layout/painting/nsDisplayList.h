@@ -1468,6 +1468,15 @@ class nsDisplayListBuilder {
                                              const nsRect& aDirtyRect,
                                              nsRect* aOutDirtyRect);
 
+    // ComputeVisibleRectForFrame without a display list builder.
+    // aCanUseFixedPosDisplayPort is whether a fixed-position frame in the
+    // root displayport may use the viewport (or the displayport) as its dirty
+    // rect. aTestDataManager, if non-null, receives the APZ test data.
+    static nsRect ComputeVisibleRectForFrame(
+        nsIFrame* aFrame, const nsRect& aVisibleRect, const nsRect& aDirtyRect,
+        bool aCanUseFixedPosDisplayPort, nsRect* aOutDirtyRect,
+        layers::WebRenderLayerManager* aTestDataManager);
+
     nsRect GetVisibleRectForFrame(nsDisplayListBuilder* aBuilder,
                                   nsIFrame* aFrame, nsRect* aDirtyRect) {
       return ComputeVisibleRectForFrame(aBuilder, aFrame, mVisibleRect,
@@ -4980,6 +4989,25 @@ class nsDisplayWrapper final : public nsDisplayWrapList {
  */
 class nsDisplayOpacity final : public nsDisplayWrapList {
  public:
+  // Only try folding our opacity down if we have at most
+  // |kOpacityMaxChildCount| children that don't overlap and can all apply the
+  // opacity to themselves.
+  static constexpr size_t kOpacityMaxChildCount = 3;
+  // |kOpacityMaxListSize| defines an early exit condition for opacity items
+  // that are likely have more child items than |kOpacityMaxChildCount|.
+  static constexpr size_t kOpacityMaxListSize = kOpacityMaxChildCount * 2;
+
+  // Whether aFrame has been split, in which case its opacity items might need
+  // to merge, so the opacity isn't applied to the children.
+  static bool IsSplitForOpacity(const nsIFrame* aFrame) {
+    return aFrame->GetPrevContinuation() || aFrame->GetNextContinuation() ||
+           aFrame->HasAnyStateBits(NS_FRAME_PART_OF_IBSPLIT);
+  }
+
+  // Whether none of aRects intersect, so that the opacity can be applied to
+  // each child.
+  static bool RectsAreDisjoint(Span<const nsRect> aRects);
+
   nsDisplayOpacity(nsDisplayListBuilder* aBuilder, nsIFrame* aFrame,
                    nsDisplayList* aList,
                    const ActiveScrolledRoot* aActiveScrolledRoot,
@@ -5071,6 +5099,7 @@ class nsDisplayOpacity final : public nsDisplayWrapList {
 
   void WriteDebugInfo(std::stringstream& aStream) override;
   bool CanUseAsyncAnimations() override;
+  static bool CanUseAsyncAnimations(nsIFrame* aFrame);
   WebRenderCommandsResult CreateWebRenderCommands(
       wr::DisplayListBuilder& aBuilder, wr::IpcResourceUpdateQueue& aResources,
       const StackingContextHelper& aSc,
@@ -6444,10 +6473,15 @@ class nsDisplayTransform final : public nsPaintedDisplayItem {
    */
   static PrerenderInfo ShouldPrerenderTransformedContent(
       nsDisplayListBuilder* aBuilder, nsIFrame* aFrame, nsRect* aDirtyRect);
+  // The same, when painting to the window, without a display list builder.
+  static PrerenderInfo ShouldPrerenderTransformedContent(
+      nsIFrame* aFrame, nsRect* aDirtyRect, const nsIFrame* aRootReferenceFrame,
+      bool aPreserves3DAllowAsyncAnimation);
 
   bool CanUseAsyncAnimations() override;
 
   bool MayBeAnimated(nsDisplayListBuilder* aBuilder) const;
+  static bool MayBeAnimated(nsIFrame* aFrame);
 
   void WriteDebugInfo(std::stringstream& aStream) override;
 

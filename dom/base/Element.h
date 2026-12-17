@@ -143,6 +143,7 @@ class Sanitizer;
 class ShadowRoot;
 class StylePropertyMapReadOnly;
 class TrustedHTMLOrString;
+class WritableStream;
 class UnrestrictedDoubleOrKeyframeAnimationOptions;
 template <typename T>
 class Optional;
@@ -1799,6 +1800,7 @@ class Element : public FragmentOrElement {
                             UnattachShadowRoot = UnattachShadowRoot::Yes);
 
   void UnattachShadow();
+  void UnlinkShadowRoot(ShadowRoot& aRoot);
 
   void SetSlot(const nsAString& aName, ErrorResult& aError);
   void GetSlot(nsAString& aName);
@@ -2074,11 +2076,30 @@ class Element : public FragmentOrElement {
   virtual void SetHTML(const nsAString& aInnerHTML,
                        const SetHTMLOptions& aOptions, ErrorResult& aError);
 
+  void AppendHTML(const nsAString& aHTML, const SetHTMLOptions& aOptions,
+                  ErrorResult& aError);
+
+  void PrependHTML(const nsAString& aHTML, const SetHTMLOptions& aOptions,
+                   ErrorResult& aError);
+
   MOZ_CAN_RUN_SCRIPT
   virtual void SetHTMLUnsafe(const TrustedHTMLOrString& aHTML,
                              const SetHTMLUnsafeOptions& aOptions,
                              nsIPrincipal* aSubjectPrincipal,
                              ErrorResult& aError);
+
+  MOZ_CAN_RUN_SCRIPT
+  void AppendHTMLUnsafe(const TrustedHTMLOrString& aHTML,
+                        const SetHTMLUnsafeOptions& aOptions,
+                        nsIPrincipal* aSubjectPrincipal, ErrorResult& aError);
+
+  MOZ_CAN_RUN_SCRIPT
+  void PrependHTMLUnsafe(const TrustedHTMLOrString& aHTML,
+                         const SetHTMLUnsafeOptions& aOptions,
+                         nsIPrincipal* aSubjectPrincipal, ErrorResult& aError);
+
+  already_AddRefed<WritableStream> StreamAppendHTMLUnsafe(
+      const SetHTMLUnsafeOptions& aOptions, ErrorResult& aError);
 
   void GetHTML(const GetHTMLOptions& aOptions, nsAString& aResult);
 

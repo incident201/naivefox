@@ -12,6 +12,7 @@
 #include "PlatformEncoderModule.h"
 #include "RemoteAudioDecoder.h"
 #include "RemoteCDMProxy.h"
+#include "RemoteImageHolder.h"
 #include "RemoteMediaDataDecoder.h"
 #include "RemoteMediaDataEncoder.h"
 #include "RemoteVideoDecoder.h"
@@ -1242,20 +1243,66 @@ already_AddRefed<SourceSurface> RemoteMediaManagerChild::Readback(
   return source.forget();
 }
 
+already_AddRefed<Image> RemoteMediaManagerChild::ReadbackYCbCr(
+    const SurfaceDescriptorGPUVideo& aSD) {
+  // See the comment in Readback for why this cannot spin the event loop.
+  nsCOMPtr<nsISerialEventTarget> managerThread = GetManagerThread();
+  if (!managerThread) {
+    return nullptr;
+  }
+
+  SurfaceDescriptor sd;
+  RefPtr<Runnable> task =
+      NS_NewRunnableFunction("RemoteMediaManagerChild::ReadbackYCbCr", [&]() {
+        if (CanSend()) {
+          SendReadbackYCbCr(aSD, &sd);
+        }
+      });
+  SyncRunnable::DispatchToThread(managerThread, task);
+
+  // null_t means the image has no YCbCr planes; not an error.
+  if (sd.type() == SurfaceDescriptor::Tnull_t) {
+    return nullptr;
+  }
+
+  if (sd.type() != SurfaceDescriptor::TSurfaceDescriptorBuffer) {
+    LOGE("Unexpected SurfaceDescriptor type in ReadbackYCbCr");
+    return nullptr;
+  }
+  const auto& sdb = sd.get_SurfaceDescriptorBuffer();
+  if (sdb.data().type() != MemoryOrShmem::TShmem) {
+    LOGE("Unexpected SurfaceDescriptorBuffer data type in ReadbackYCbCr");
+    return nullptr;
+  }
+
+  // RemoteImageHolder validates the descriptor and copies the planes out.
+  RefPtr<Image> image;
+  if (sdb.desc().type() == BufferDescriptor::TYCbCrDescriptor) {
+    image = RemoteImageHolder(SurfaceDescriptor(sd))
+                .TransferToImage(mReadbackRecycleBin);
+  } else {
+    LOGE("Unexpected BufferDescriptor type in ReadbackYCbCr");
+  }
+  DestroySurfaceDescriptor(this, &sd);
+
+  return image.forget();
+}
+
 already_AddRefed<Image> RemoteMediaManagerChild::TransferToImage(
     const SurfaceDescriptorGPUVideo& aSD, const IntSize& aSize,
-    const ColorDepth& aColorDepth, YUVColorSpace aYUVColorSpace,
-    ColorSpace2 aColorPrimaries, TransferFunction aTransferFunction,
-    ColorRange aColorRange) {
+    const ColorDepth& aColorDepth,
+    const Maybe<ChromaSubsampling>& aChromaSubsampling,
+    YUVColorSpace aYUVColorSpace, ColorSpace2 aColorPrimaries,
+    TransferFunction aTransferFunction, ColorRange aColorRange) {
   // The Image here creates a TextureData object that takes ownership
   // of the SurfaceDescriptor, and is responsible for making sure that
   // it gets deallocated.
   SurfaceDescriptorGPUVideo sd(aSD);
   sd.get_SurfaceDescriptorRemoteDecoder().source() =
       Some(GetVideoBridgeSourceFromRemoteMediaIn(mLocation));
-  return MakeAndAddRef<GPUVideoImage>(this, sd, aSize, aColorDepth,
-                                      aYUVColorSpace, aColorPrimaries,
-                                      aTransferFunction, aColorRange);
+  return MakeAndAddRef<GPUVideoImage>(
+      this, sd, aSize, aColorDepth, aChromaSubsampling, aYUVColorSpace,
+      aColorPrimaries, aTransferFunction, aColorRange);
 }
 
 void RemoteMediaManagerChild::DeallocateSurfaceDescriptor(
@@ -1369,6 +1416,63 @@ void RemoteMediaManagerChild::SetSupported(
       MOZ_CRASH("Not to be used for any other process");
   }
   holder.ResolveIfExists(true, __func__);
+}
+
+/* static */
+RefPtr<PlatformDecoderModule::SupportsDecoderPromise>
+RemoteMediaManagerChild::CheckVideoDecodeSupport(
+    RemoteMediaIn aLocation, const SupportDecoderParams& aParams) {
+  using SupportsDecoderPromise = PlatformDecoderModule::SupportsDecoderPromise;
+  // The message carries only a video config and options.
+  if (!aParams.mConfig.IsVideo() || aParams.mMediaEngineId || aParams.mCDM ||
+      aParams.mUseNullDecoder.mUse) {
+    return SupportsDecoderPromise::CreateAndReject(
+        NS_ERROR_DOM_MEDIA_NOT_SUPPORTED_ERR, __func__);
+  }
+  nsCOMPtr<nsISerialEventTarget> managerThread = GetManagerThread();
+  if (!managerThread) {
+    return SupportsDecoderPromise::CreateAndReject(NS_ERROR_DOM_MEDIA_CANCELED,
+                                                   __func__);
+  }
+  // Only the GPU and RDD processes decode video without a media engine, and
+  // as in CreateVideoDecoder(), the GPU process needs a compositor.
+  if ((aLocation != RemoteMediaIn::GpuProcess &&
+       aLocation != RemoteMediaIn::RddProcess) ||
+      !GetTrackSupport(aLocation).contains(TrackSupport::DecodeVideo) ||
+      (aLocation == RemoteMediaIn::GpuProcess && !aParams.mKnowsCompositor)) {
+    return SupportsDecoderPromise::CreateAndReject(
+        NS_ERROR_DOM_MEDIA_NOT_SUPPORTED_ERR, __func__);
+  }
+  // The codec support may be known without our connection to the process
+  // having been opened yet.
+  RefPtr<GenericNonExclusivePromise> p = aLocation == RemoteMediaIn::GpuProcess
+                                             ? EnsureGPUProcessReady()
+                                             : LaunchRDDProcessIfNeeded();
+  return p->Then(
+      managerThread, __func__,
+      [aLocation,
+       info = VideoDecoderInfoIPDL(*aParams.mConfig.GetAsVideoInfo(),
+                                   aParams.mRate.mValue),
+       options = aParams.mOptions](
+          const GenericNonExclusivePromise::ResolveOrRejectValue& aValue)
+          -> RefPtr<SupportsDecoderPromise> {
+        auto* manager = GetSingleton(aLocation);
+        if (aValue.IsReject() || !manager || !manager->CanSend()) {
+          return SupportsDecoderPromise::CreateAndReject(
+              NS_ERROR_DOM_MEDIA_CANCELED, __func__);
+        }
+        return manager->SendCheckVideoDecodeSupport(info, options)
+            ->Then(
+                GetCurrentSerialEventTarget(), __func__,
+                [](media::DecodeSupportSet aSupport) {
+                  return SupportsDecoderPromise::CreateAndResolve(aSupport,
+                                                                  __func__);
+                },
+                [](const mozilla::ipc::ResponseRejectReason&) {
+                  return SupportsDecoderPromise::CreateAndReject(
+                      NS_ERROR_DOM_MEDIA_CANCELED, __func__);
+                });
+      });
 }
 
 /* static */

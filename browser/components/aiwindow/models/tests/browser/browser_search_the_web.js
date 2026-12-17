@@ -15,14 +15,15 @@ const {
 
 const {
   GetPageContent,
-  GET_PAGE_CONTENT,
   RunSearch,
   SEARCH_QUERY_ENDPOINT_PREF,
   SEARCH_QUERY_APIKEY_PREF,
   SEARCH_THE_WEB_FAST_PREF,
-  SEARCH_THE_WEB,
 } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/models/Tools.sys.mjs"
+);
+const { SearchTheWebTool } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/aiwindow/models/tools/SearchTheWebTool.sys.mjs"
 );
 
 const { MESSAGE_ROLE } = ChromeUtils.importESModule(
@@ -43,6 +44,10 @@ const {
   sanitizeUntrustedContent,
 } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs"
+);
+
+const { ExaSearchProvider } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/aiwindow/models/search/SearchProviders.sys.mjs"
 );
 
 const { MockEngineManager, MockSearchManager } = ChromeUtils.importESModule(
@@ -174,7 +179,7 @@ add_task(async function test_search_the_web_end_to_end() {
     );
     Assert.deepEqual(
       readTurn.request.tools.map(tool => tool.function.name),
-      [GET_PAGE_CONTENT],
+      ["get_page_content"],
       "Only get_page_content is offered to the answer-generation model"
     );
     const readRequestArgs = JSON.stringify(readTurn.request.args);
@@ -198,7 +203,7 @@ add_task(async function test_search_the_web_end_to_end() {
         {
           id: "read_search_result",
           function: {
-            name: GET_PAGE_CONTENT,
+            name: "get_page_content",
             arguments: JSON.stringify({ result_ids: ["result_1"] }),
           },
         },
@@ -283,6 +288,70 @@ add_task(async function test_search_the_web_end_to_end() {
     mockSearchManager.cleanupMocks();
     await SpecialPowers.popPrefEnv();
     await new Promise(resolve => pageServer.stop(resolve));
+  }
+});
+
+add_task(async function test_exa_search_filters() {
+  await pushSearchPrefs();
+  const mockSearchManager = new MockSearchManager();
+  const provider = new ExaSearchProvider();
+  const query = "widget news";
+
+  try {
+    const searchPromise = provider.search(query, {
+      maxResults: 5,
+      includeDomains: [" widgets.example.com ", "news.example.com"],
+      excludeDomains: ["spam.example.com"],
+      startPublishedDate: Date.UTC(2026, 0, 2, 3, 4, 5),
+    });
+    const search = await mockSearchManager.captureRequest();
+    Assert.deepEqual(
+      JSON.parse(search.request.options.body),
+      {
+        query,
+        max_results: 5,
+        includeDomains: ["widgets.example.com", "news.example.com"],
+        excludeDomains: ["spam.example.com"],
+        startPublishedDate: "2026-01-02T03:04:05.000Z",
+      },
+      "Filters are sent at the top level of the body, domains trimmed"
+    );
+    search.respond({ results: [] });
+    await searchPromise;
+
+    const emptyPromise = provider.search(query, {
+      includeDomains: [],
+      excludeDomains: [],
+    });
+    const emptySearch = await mockSearchManager.captureRequest();
+    Assert.deepEqual(
+      JSON.parse(emptySearch.request.options.body),
+      { query, max_results: ExaSearchProvider.MAX_RESULTS },
+      "Empty domain lists are left out of the body"
+    );
+    emptySearch.respond({ results: [] });
+    await emptyPromise;
+
+    for (const options of [
+      { includeDomains: "widgets.example.com" },
+      { excludeDomains: ["spam.example.com", " "] },
+      { startPublishedDate: "2026-01-02T03:04:05Z" },
+      { startPublishedDate: new Date(Date.UTC(2026, 0, 2, 3, 4, 5)) },
+      { startPublishedDate: NaN },
+      { startPublishedDate: Infinity },
+      { startPublishedDate: 8.64e15 + 1 },
+    ]) {
+      await Assert.rejects(
+        provider.search(query, options),
+        /ExaSearchProvider\.search: \w+ must be/,
+        `Rejects invalid filter ${JSON.stringify(options)}`
+      );
+    }
+    mockSearchManager.assertAllRequestsHandled();
+  } finally {
+    mockSearchManager.rejectAllRequests();
+    mockSearchManager.cleanupMocks();
+    await SpecialPowers.popPrefEnv();
   }
 });
 
@@ -625,7 +694,7 @@ add_task(async function test_search_the_web_page_read_timeout_does_not_hang() {
         {
           id: "read_1",
           function: {
-            name: GET_PAGE_CONTENT,
+            name: "get_page_content",
             arguments: JSON.stringify({ result_ids: ["result_1"] }),
           },
         },
@@ -950,7 +1019,7 @@ add_task(async function test_fast_search_through_chat() {
 
     const fetchPromise = Chat.fetchWithHistory({ conversation });
     await mockEngineManager.respondToWithToolCall({
-      toolName: SEARCH_THE_WEB,
+      toolName: SearchTheWebTool.name,
       toolParams: { query },
     });
     await mockSearchManager.respondTo({ response: { results } });
@@ -1531,7 +1600,7 @@ add_task(async function test_fast_search_failure_marks_tool_call_error() {
       mode: "fullpage",
     });
     await mockEngineManager.respondToWithToolCall({
-      toolName: SEARCH_THE_WEB,
+      toolName: SearchTheWebTool.name,
       toolParams: { query },
     });
     await mockSearchManager.respondTo({
@@ -1544,7 +1613,7 @@ add_task(async function test_fast_search_failure_marks_tool_call_error() {
     Assert.equal(toolCalls?.length, 1, "One tool_call event is recorded");
     Assert.equal(
       toolCalls[0].extra.tool_name,
-      SEARCH_THE_WEB,
+      SearchTheWebTool.name,
       "The event is attributed to search_the_web"
     );
     Assert.equal(
@@ -1607,7 +1676,7 @@ add_task(
 
       const fetchPromise = Chat.fetchWithHistory({ conversation });
       await mockEngineManager.respondToWithToolCall({
-        toolName: SEARCH_THE_WEB,
+        toolName: SearchTheWebTool.name,
         toolParams: { query },
       });
       await mockSearchManager.respondTo({

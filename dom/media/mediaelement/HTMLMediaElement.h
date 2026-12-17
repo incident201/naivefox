@@ -325,7 +325,7 @@ class HTMLMediaElement : public nsGenericHTMLElement,
   // From PrincipalChangeObserver<MediaStreamTrack>.
   void PrincipalChanged(MediaStreamTrack* aTrack) override;
 
-  void UpdateSrcStreamVideoPrincipal(const PrincipalHandle& aPrincipalHandle);
+  void UpdateSrcStreamVideoPrincipal();
 
   // Called after the MediaStream we're playing rendered a frame to aContainer
   // with a different principalHandle than the previous frame.
@@ -2056,6 +2056,9 @@ class HTMLMediaElement : public nsGenericHTMLElement,
 
   // Return true if we should queue a 'timeupdate' event runner to main thread.
   bool ShouldQueueTimeupdateAsyncTask(TimeupdateType aType) const;
+
+  // Queue a 'timeupdate' event runner without running time marches on.
+  void QueueTimeupdateTaskIfNeeded(TimeupdateType aType);
 
   // In order to avoid the back-button intervention resulting in history
   // entries with autoplayed videos from being skipped, we make sure that an

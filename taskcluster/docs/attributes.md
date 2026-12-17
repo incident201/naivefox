@@ -186,6 +186,13 @@ some kinds, `-j` also matches against `build_platform`.
 Set on the performance test tasks that run the test twice on one machine, for
 two builds or two browsers. The perf cron targets skip these tasks.
 
+## ab_task
+
+Set on the AB tasks that the browsertime kind derives from the tasks with
+`supports_ab_profiles`, to what the task compares. For now, that is always
+"profiles".
+Like `ab_profiles`, it keeps the perf cron targets from selecting these tasks.
+
 ## supports_ab_profiles
 
 Set on the performance test tasks that an AB task can be derived from. An AB
@@ -359,6 +366,13 @@ In automation, full crashsymbol package generation is normally disabled. For
 build kinds where the full crashsymbols should be enabled, set this attribute
 to True. The full symbol packages will then be generated and uploaded on
 release branches and on try.
+
+## reproducible
+
+Set on tasks that should be checked for reproducibility. In kinds using the
+`gecko_taskgraph.transforms.reproducible` transforms, a "reproduced" copy of
+the task is generated, which can then be compared against the original
+through the `diffoscope` kind.
 
 ## skip-upload-crashsymbols
 

@@ -2,7 +2,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
+import pickle
 import unittest
+from io import BytesIO
 
 import mozpack.path as mozpath
 from mozunit import main
@@ -14,8 +16,17 @@ from mozbuild.frontend.context import (
     Context,
     SourcePath,
 )
-from mozbuild.frontend.reader import MozbuildSandbox, SandboxCalledError
-from mozbuild.frontend.sandbox import Sandbox, SandboxExecutionError, SandboxLoadError
+from mozbuild.frontend.reader import (
+    MozbuildSandbox,
+    SandboxCalledError,
+    _ContextPickler,
+    _ContextUnpickler,
+)
+from mozbuild.frontend.sandbox import (
+    Sandbox,
+    SandboxExecutionError,
+    SandboxLoadError,
+)
 from mozbuild.test.common import MockConfig
 
 test_data_path = mozpath.abspath(mozpath.dirname(__file__))
@@ -338,6 +349,30 @@ class TestMozbuildSandbox(unittest.TestCase):
             sandbox.exec_source('EXPORTS = "foo.h"')
 
         self.assertEqual(se.exception.exc_type, ValueError)
+
+    def test_templates_pickle(self):
+        sandbox = self.sandbox(data_path="templates")
+        sandbox.exec_file("templates.mozbuild")
+
+        def context_pickle(obj):
+            data = BytesIO()
+            _ContextPickler(data, []).dump(obj)
+            return _ContextUnpickler(BytesIO(data.getvalue()), []).load()
+
+        for roundtrip in (lambda obj: pickle.loads(pickle.dumps(obj)), context_pickle):
+            sandbox2 = self.sandbox(
+                metadata={"templates": roundtrip(sandbox.templates)}
+            )
+            sandbox2.exec_source(
+                "Template(['foo.cpp'], ['foo'])\nTemplate(['bar.cpp'])", "foo.mozbuild"
+            )
+            self.assertEqual(
+                sandbox2._context,
+                {
+                    "SOURCES": ["foo.cpp", "bar.cpp"],
+                    "DIRS": [sandbox2.source_path("foo")],
+                },
+            )
 
     def test_templates(self):
         sandbox = self.sandbox(data_path="templates")

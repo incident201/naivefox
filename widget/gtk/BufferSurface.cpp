@@ -4,7 +4,14 @@
 
 #include "BufferSurface.h"
 
-#include <gbm.h>
+#include <errno.h>
+#include <libdrm/drm_fourcc.h>
+#include <poll.h>
+#include <string.h>
+#include <unistd.h>
+#ifdef HAVE_EVENTFD
+#  include <sys/eventfd.h>
+#endif
 
 #ifdef MOZ_LOGGING
 #  include "gfxUtils.h"
@@ -19,6 +26,7 @@
 #include "ScopedGLHelpers.h"
 #include "mozilla/WidgetUtilsGtk.h"
 #include "mozilla/widget/DMABufDevice.h"
+#include "nsPrintfCString.h"
 
 using namespace mozilla;
 using namespace mozilla::widget;
@@ -26,6 +34,7 @@ using namespace mozilla::gfx;
 
 #undef LOGDMABUF
 #undef LOGDMABUFS
+#undef LOGDMABUFREF
 #ifdef MOZ_LOGGING
 #  include "mozilla/Logging.h"
 
@@ -35,12 +44,146 @@ extern mozilla::LazyLogModule gDmabufLog;
             ("%s: " str, GetDebugTag().get(), ##__VA_ARGS__))
 #  define LOGDMABUFS(str, ...) \
     MOZ_LOG(gDmabufLog, mozilla::LogLevel::Debug, (str, ##__VA_ARGS__))
+static LazyLogModule gDmabufRefLog("DmabufRef");
+#  define LOGDMABUFREF(str, ...)                     \
+    MOZ_LOG(gDmabufRefLog, mozilla::LogLevel::Debug, \
+            ("%s: " str, GetDebugTag().get(), ##__VA_ARGS__))
 #else
 #  define LOGDMABUF(str, ...)
 #  define LOGDMABUFS(str, ...)
+#  define LOGDMABUFREF(str, ...)
 #endif /* MOZ_LOGGING */
 
-BufferSurface::~BufferSurface() = default;
+BufferSurface::BufferSurface() : mGlobalRefCountLock("BufferSurface") {}
+
+BufferSurface::~BufferSurface() {
+  GlobalRefRelease();
+  GlobalRefCountDestroy();
+}
+
+bool BufferSurface::IsGlobalRefSet() {
+  MutexAutoLock lock(mGlobalRefCountLock);
+  if (!mGlobalRefCountFd) {
+    return false;
+  }
+  struct pollfd pfd;
+  pfd.fd = mGlobalRefCountFd;
+  pfd.events = POLLIN;
+  return poll(&pfd, 1, 0) == 1;
+}
+
+int BufferSurface::GetGlobalRefCountFd() {
+  MutexAutoLock lock(mGlobalRefCountLock);
+  return mGlobalRefCountFd;
+}
+
+/* static */
+void BufferSurface::GetGlobalRefsSet(Span<const int> aRefCountFds,
+                                     nsTArray<bool>& aRefSet) {
+  // poll() ignores negative fds and reports no events for them, so surfaces
+  // without a global refcount still get a slot and the two arrays map 1:1.
+  AutoTArray<struct pollfd, 32> pfds;
+  pfds.SetCapacity(aRefCountFds.Length());
+  for (int fd : aRefCountFds) {
+    pfds.AppendElement(pollfd{fd ? fd : -1, POLLIN, 0});
+  }
+  aRefSet.SetCapacity(aRefCountFds.Length());
+  bool ret = poll(pfds.Elements(), pfds.Length(), 0) > 0;
+  for (const auto& pfd : pfds) {
+    aRefSet.AppendElement(ret && (pfd.revents & POLLIN));
+  }
+}
+
+void BufferSurface::GlobalRefRelease() {
+#ifdef HAVE_EVENTFD
+  MutexAutoLock lock(mGlobalRefCountLock);
+  if (!mGlobalRefCountFd) {
+    return;
+  }
+  LOGDMABUFREF("BufferSurface::GlobalRefRelease UID %d", mUID);
+  uint64_t counter;
+  if (read(mGlobalRefCountFd, &counter, sizeof(counter)) != sizeof(counter)) {
+    if (errno == EAGAIN) {
+      LOGDMABUFREF("  GlobalRefRelease failed: already zero reference! UID %d",
+                   mUID);
+    }
+    // EAGAIN means the refcount is already zero. It happens when we release
+    // last reference to the surface.
+    if (errno != EAGAIN) {
+      NS_WARNING(nsPrintfCString("Failed to unref dmabuf global ref count: %s",
+                                 strerror(errno))
+                     .get());
+    }
+  }
+#endif
+}
+
+void BufferSurface::GlobalRefAddLocked(const MutexAutoLock& aProofOfLock) {
+#ifdef HAVE_EVENTFD
+  LOGDMABUFREF("BufferSurface::GlobalRefAddLocked UID %d", mUID);
+  MOZ_DIAGNOSTIC_ASSERT(mGlobalRefCountFd);
+  uint64_t counter = 1;
+  if (write(mGlobalRefCountFd, &counter, sizeof(counter)) != sizeof(counter)) {
+    NS_WARNING(nsPrintfCString("Failed to ref dmabuf global ref count: %s",
+                               strerror(errno))
+                   .get());
+  }
+#endif
+}
+
+void BufferSurface::GlobalRefAdd() {
+  LOGDMABUFREF("BufferSurface::GlobalRefAdd UID %d", mUID);
+  MutexAutoLock lock(mGlobalRefCountLock);
+  GlobalRefAddLocked(lock);
+}
+
+void BufferSurface::GlobalRefCountCreate() {
+#ifdef HAVE_EVENTFD
+  LOGDMABUFREF("BufferSurface::GlobalRefCountCreate UID %d", mUID);
+  MutexAutoLock lock(mGlobalRefCountLock);
+  MOZ_DIAGNOSTIC_ASSERT(!mGlobalRefCountFd);
+  // Create global ref count initialized to 0,
+  // i.e. is not referenced after create.
+  mGlobalRefCountFd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK | EFD_SEMAPHORE);
+  if (mGlobalRefCountFd < 0) {
+    NS_WARNING(nsPrintfCString("Failed to create dmabuf global ref count: %s",
+                               strerror(errno))
+                   .get());
+    mGlobalRefCountFd = 0;
+    return;
+  }
+#endif
+}
+
+void BufferSurface::GlobalRefCountImport(int aFd) {
+#ifdef HAVE_EVENTFD
+  MutexAutoLock lock(mGlobalRefCountLock);
+  mGlobalRefCountFd = aFd;
+  if (mGlobalRefCountFd) {
+    LOGDMABUFREF("BufferSurface::GlobalRefCountImport UID %d", mUID);
+    GlobalRefAddLocked(lock);
+  }
+#endif
+}
+
+int BufferSurface::GlobalRefCountExport() {
+  MutexAutoLock lock(mGlobalRefCountLock);
+#ifdef MOZ_LOGGING
+  if (mGlobalRefCountFd) {
+    LOGDMABUFREF("BufferSurface::GlobalRefCountExport UID %d", mUID);
+  }
+#endif
+  return mGlobalRefCountFd;
+}
+
+void BufferSurface::GlobalRefCountDestroy() {
+  MutexAutoLock lock(mGlobalRefCountLock);
+  if (mGlobalRefCountFd) {
+    LOGDMABUFREF("BufferSurface::GlobalRefCountDestroy UID %d", mUID);
+    close(mGlobalRefCountFd);
+    mGlobalRefCountFd = 0;
+  }
+}
 
 nsAutoCString BufferSurface::GetDebugTag() const {
   nsAutoCString tag;
@@ -133,30 +276,31 @@ bool BufferSurface::SupportsDirectComposition() {
 }
 
 bool BufferSurface::HasAlpha() const {
-  return mFOURCCFormat == GBM_FORMAT_ARGB8888 ||
-         mFOURCCFormat == GBM_FORMAT_ABGR8888 ||
-         mFOURCCFormat == GBM_FORMAT_RGBA8888 ||
-         mFOURCCFormat == GBM_FORMAT_BGRA8888 ||
-         mFOURCCFormat == GBM_FORMAT_ABGR2101010;
+  return mFOURCCFormat == DRM_FORMAT_ARGB8888 ||
+         mFOURCCFormat == DRM_FORMAT_ABGR8888 ||
+         mFOURCCFormat == DRM_FORMAT_RGBA8888 ||
+         mFOURCCFormat == DRM_FORMAT_BGRA8888 ||
+         mFOURCCFormat == DRM_FORMAT_ABGR2101010;
 }
 
 BufferSurface::SurfaceType BufferSurface::GetSurfaceType() const {
   switch (mFOURCCFormat) {
-    case GBM_FORMAT_ARGB8888:
-    case GBM_FORMAT_ABGR8888:
-    case GBM_FORMAT_BGRA8888:
-    case GBM_FORMAT_RGBA8888:
-    case GBM_FORMAT_XRGB8888:
-    case GBM_FORMAT_XBGR8888:
-    case GBM_FORMAT_BGRX8888:
-    case GBM_FORMAT_RGBX8888:
-    case GBM_FORMAT_ABGR2101010:
+    case DRM_FORMAT_ARGB8888:
+    case DRM_FORMAT_ABGR8888:
+    case DRM_FORMAT_BGRA8888:
+    case DRM_FORMAT_RGBA8888:
+    case DRM_FORMAT_XRGB8888:
+    case DRM_FORMAT_XBGR8888:
+    case DRM_FORMAT_BGRX8888:
+    case DRM_FORMAT_RGBX8888:
+    case DRM_FORMAT_ABGR2101010:
       return SURFACE_RGBA;
-    case VA_FOURCC_P010:
-    case VA_FOURCC_P016:
-    case VA_FOURCC_NV12:
-    case VA_FOURCC_YV12:
-    case VA_FOURCC_I420:
+    case DRM_FORMAT_P010:
+    case DRM_FORMAT_P016:
+    case DRM_FORMAT_S010:
+    case DRM_FORMAT_NV12:
+    case DRM_FORMAT_YUV420:
+    case DRM_FORMAT_YVU420:
       return SURFACE_YUV;
     default:
       gfxCriticalNoteOnce << "BufferSurface::GetSurfaceType(): unknown format: "
@@ -167,38 +311,38 @@ BufferSurface::SurfaceType BufferSurface::GetSurfaceType() const {
 
 mozilla::gfx::SurfaceFormat BufferSurface::GetFormat() const {
   switch (mFOURCCFormat) {
-    case GBM_FORMAT_ARGB8888:
+    case DRM_FORMAT_ARGB8888:
       return gfx::SurfaceFormat::B8G8R8A8;
-    case GBM_FORMAT_ABGR8888:
+    case DRM_FORMAT_ABGR8888:
       return gfx::SurfaceFormat::R8G8B8A8;
-    case GBM_FORMAT_BGRA8888:
+    case DRM_FORMAT_BGRA8888:
       return gfx::SurfaceFormat::A8R8G8B8;
-    case GBM_FORMAT_RGBA8888:
+    case DRM_FORMAT_RGBA8888:
       gfxCriticalError() << "DMABufSurfaceRGBA::GetFormat(): Unsupported "
-                            "format GBM_FORMAT_RGBA8888";
+                            "format DRM_FORMAT_RGBA8888";
       return gfx::SurfaceFormat::UNKNOWN;
-    case GBM_FORMAT_XRGB8888:
+    case DRM_FORMAT_XRGB8888:
       return gfx::SurfaceFormat::B8G8R8X8;
-    case GBM_FORMAT_XBGR8888:
+    case DRM_FORMAT_XBGR8888:
       return gfx::SurfaceFormat::R8G8B8X8;
-    case GBM_FORMAT_BGRX8888:
+    case DRM_FORMAT_BGRX8888:
       return gfx::SurfaceFormat::X8R8G8B8;
-    case GBM_FORMAT_RGBX8888:
+    case DRM_FORMAT_RGBX8888:
       gfxCriticalError() << "DMABufSurfaceRGBA::GetFormat(): Unsupported "
-                            "format GBM_FORMAT_RGBX8888";
+                            "format DRM_FORMAT_RGBX8888";
       return gfx::SurfaceFormat::UNKNOWN;
-    case VA_FOURCC_P010:
+    case DRM_FORMAT_P010:
       return gfx::SurfaceFormat::P010;
-    case VA_FOURCC_P016:
+    case DRM_FORMAT_P016:
       return gfx::SurfaceFormat::P016;
-    case VA_FOURCC_NV12:
+    case DRM_FORMAT_S010:
+      return gfx::SurfaceFormat::YUV420P10;
+    case DRM_FORMAT_NV12:
       return gfx::SurfaceFormat::NV12;
-    case VA_FOURCC_YV12:
-    case VA_FOURCC_I420:
-      return (GetColorDepth() == gfx::ColorDepth::COLOR_10)
-                 ? gfx::SurfaceFormat::YUV420P10
-                 : gfx::SurfaceFormat::YUV420;
-    case GBM_FORMAT_ABGR2101010:
+    case DRM_FORMAT_YUV420:
+    case DRM_FORMAT_YVU420:
+      return gfx::SurfaceFormat::YUV420;
+    case DRM_FORMAT_ABGR2101010:
       return gfx::SurfaceFormat::R10G10B10A2_UINT32;
     default:
       gfxCriticalNoteOnce << "DMABufSurfaceYUV::GetFormat() unknown format: "
@@ -222,19 +366,19 @@ void BufferSurface::SetFormat(mozilla::gfx::SurfaceFormat aFormat) {
   mFOURCCFormat = [aFormat]() {
     switch (aFormat) {
       case gfx::SurfaceFormat::B8G8R8A8:
-        return GBM_FORMAT_ARGB8888;
+        return DRM_FORMAT_ARGB8888;
       case gfx::SurfaceFormat::R8G8B8A8:
-        return GBM_FORMAT_ABGR8888;
+        return DRM_FORMAT_ABGR8888;
       case gfx::SurfaceFormat::A8R8G8B8:
-        return GBM_FORMAT_BGRA8888;
+        return DRM_FORMAT_BGRA8888;
       case gfx::SurfaceFormat::B8G8R8X8:
-        return GBM_FORMAT_XRGB8888;
+        return DRM_FORMAT_XRGB8888;
       case gfx::SurfaceFormat::R8G8B8X8:
-        return GBM_FORMAT_XBGR8888;
+        return DRM_FORMAT_XBGR8888;
       case gfx::SurfaceFormat::X8R8G8B8:
-        return GBM_FORMAT_BGRX8888;
+        return DRM_FORMAT_BGRX8888;
       case gfx::SurfaceFormat::R10G10B10A2_UINT32:
-        return GBM_FORMAT_ABGR2101010;
+        return DRM_FORMAT_ABGR2101010;
       default:
         gfxCriticalNoteOnce << "BufferSurface::SetFormat() unsupported format: "
                             << aFormat;
@@ -246,15 +390,15 @@ void BufferSurface::SetFormat(mozilla::gfx::SurfaceFormat aFormat) {
 
 int BufferSurface::GetFormatBPP() const {
   switch (mFOURCCFormat) {
-    case GBM_FORMAT_ARGB8888:
-    case GBM_FORMAT_ABGR8888:
-    case GBM_FORMAT_BGRA8888:
-    case GBM_FORMAT_RGBA8888:
-    case GBM_FORMAT_XRGB8888:
-    case GBM_FORMAT_XBGR8888:
-    case GBM_FORMAT_BGRX8888:
-    case GBM_FORMAT_RGBX8888:
-    case GBM_FORMAT_ABGR2101010:
+    case DRM_FORMAT_ARGB8888:
+    case DRM_FORMAT_ABGR8888:
+    case DRM_FORMAT_BGRA8888:
+    case DRM_FORMAT_RGBA8888:
+    case DRM_FORMAT_XRGB8888:
+    case DRM_FORMAT_XBGR8888:
+    case DRM_FORMAT_BGRX8888:
+    case DRM_FORMAT_RGBX8888:
+    case DRM_FORMAT_ABGR2101010:
       return 4;
     default:
       gfxCriticalNoteOnce
@@ -266,13 +410,11 @@ int BufferSurface::GetFormatBPP() const {
 }
 
 gfx::ColorDepth BufferSurface::GetColorDepth() const {
-  if (mColorDepth) {
-    return mColorDepth.value();
-  }
   switch (mFOURCCFormat) {
-    case GBM_FORMAT_ABGR2101010:
-    case VA_FOURCC_P010:
-    case VA_FOURCC_P016:
+    case DRM_FORMAT_ABGR2101010:
+    case DRM_FORMAT_P010:
+    case DRM_FORMAT_P016:
+    case DRM_FORMAT_S010:
       return gfx::ColorDepth::COLOR_10;
     default:
       return gfx::ColorDepth::COLOR_8;
@@ -282,20 +424,21 @@ gfx::ColorDepth BufferSurface::GetColorDepth() const {
 #ifdef MOZ_WAYLAND
 int BufferSurface::GetWLFormat() const {
   switch (mFOURCCFormat) {
-    case GBM_FORMAT_ARGB8888:
+    case DRM_FORMAT_ARGB8888:
       return WL_SHM_FORMAT_ARGB8888;
-    case GBM_FORMAT_XRGB8888:
+    case DRM_FORMAT_XRGB8888:
       return WL_SHM_FORMAT_XRGB8888;
-    case GBM_FORMAT_ABGR8888:
-    case GBM_FORMAT_BGRA8888:
-    case GBM_FORMAT_XBGR8888:
-    case GBM_FORMAT_BGRX8888:
-    case GBM_FORMAT_ABGR2101010:
-    case VA_FOURCC_P010:
-    case VA_FOURCC_P016:
-    case VA_FOURCC_NV12:
-    case VA_FOURCC_YV12:
-    case VA_FOURCC_I420:
+    case DRM_FORMAT_ABGR8888:
+    case DRM_FORMAT_BGRA8888:
+    case DRM_FORMAT_XBGR8888:
+    case DRM_FORMAT_BGRX8888:
+    case DRM_FORMAT_ABGR2101010:
+    case DRM_FORMAT_P010:
+    case DRM_FORMAT_P016:
+    case DRM_FORMAT_S010:
+    case DRM_FORMAT_NV12:
+    case DRM_FORMAT_YVU420:
+    case DRM_FORMAT_YUV420:
       return mFOURCCFormat;
     default:
       gfxCriticalNoteOnce << "BufferSurface::GetWLFormat() unknown format: "
@@ -315,6 +458,8 @@ int BufferSurface::GetWLColorCoeficients() {
       return WP_COLOR_REPRESENTATION_SURFACE_V1_COEFFICIENTS_BT709;
     case gfx::YUVColorSpace::BT2020:
       return WP_COLOR_REPRESENTATION_SURFACE_V1_COEFFICIENTS_BT2020;
+    case gfx::YUVColorSpace::Identity:
+      return WP_COLOR_REPRESENTATION_SURFACE_V1_COEFFICIENTS_IDENTITY;
     default:
       MOZ_DIAGNOSTIC_CRASH("Unsupported YUV color space!");
       return 0;
@@ -341,13 +486,14 @@ const char* BufferSurface::GetWLColorCoeficientsName(int aWLColorCoeficients) {
 
 size_t BufferSurface::GetUsedMemory(int aWidth, int aHeight) const {
   switch (mFOURCCFormat) {
-    case VA_FOURCC_P010:
-    case VA_FOURCC_P016:
+    case DRM_FORMAT_P010:
+    case DRM_FORMAT_P016:
+    case DRM_FORMAT_S010:
       // one plane 16b + two planes 16b (half sized).
       return aWidth * aHeight * 2 + (aWidth >> 1) * (aHeight >> 1) * 4;
-    case VA_FOURCC_NV12:
-    case VA_FOURCC_YV12:
-    case VA_FOURCC_I420:
+    case DRM_FORMAT_NV12:
+    case DRM_FORMAT_YUV420:
+    case DRM_FORMAT_YVU420:
       // one plane 8b + two planes 8b (half sized).
       return aWidth * aHeight + (aWidth >> 1) * (aHeight >> 1) * 2;
     default:

@@ -367,7 +367,7 @@ class OriginsListLoadCallback final : public nsIOriginsListLoadCallback {
   NS_DECL_ISUPPORTS
 
   // nsIOriginsListLoadCallback
-  NS_IMETHODIMP OnOriginsListLoaded(nsIArray* aEntries) {
+  NS_IMETHODIMP OnOriginsListLoaded(nsIArray* aEntries) override {
     if (NS_WARN_IF(!mContentParent)) {
       return NS_ERROR_FAILURE;
     }
@@ -1870,6 +1870,23 @@ void ContentParent::ProcessingError(Result aCode, const char* aReason) {
 #ifndef FUZZING
   KillHard(aReason);
 #endif
+  if (CanSend()) {
+    GetIPCChannel()->InduceConnectionError();
+  }
+}
+
+void ContentParent::HandleFatalError(const char* aErrorMsg) {
+#ifndef FUZZING
+  mozilla::ipc::ProtocolErrorBreakpoint(aErrorMsg);
+
+#  ifdef DEBUG
+  MOZ_CRASH_UNSAFE_PRINTF("IPC FatalError in PContent: %s", aErrorMsg);
+#  endif
+
+  // Kill the content process instead of crashing.
+  KillHard(aErrorMsg);
+#endif
+
   if (CanSend()) {
     GetIPCChannel()->InduceConnectionError();
   }

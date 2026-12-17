@@ -407,11 +407,7 @@ MSG_DEF(JSMSG_NO_IN_WITH_USING,        0, JSEXN_SYNTAXERR, "'using' is not allow
 MSG_DEF(JSMSG_USING_OUTSIDE_BLOCK_OR_MODULE, 0, JSEXN_SYNTAXERR, "'using' is only allowed in block statements or inside a module")
 
 // UTF-8 source text encoding errors
-MSG_DEF(JSMSG_BAD_LEADING_UTF8_UNIT,   1, JSEXN_SYNTAXERR, "{0} byte doesn't begin a valid UTF-8 code point")
-MSG_DEF(JSMSG_NOT_ENOUGH_CODE_UNITS,   5, JSEXN_SYNTAXERR, "{0} byte in UTF-8 must be followed by {1} byte{2}, but {3} byte{4} present")
-MSG_DEF(JSMSG_BAD_TRAILING_UTF8_UNIT,  1, JSEXN_SYNTAXERR, "bad trailing UTF-8 byte {0} doesn't match the pattern 0b10xxxxxx")
-MSG_DEF(JSMSG_FORBIDDEN_UTF8_CODE_POINT,2,JSEXN_SYNTAXERR, "{0} isn't a valid code point because {1}")
-MSG_DEF(JSMSG_BAD_CODE_UNITS,          1, JSEXN_NOTE, "the code units comprising this invalid code point were: {0}")
+MSG_DEF(JSMSG_MALFORMED_UTF8_SOURCE,   1, JSEXN_SYNTAXERR, "malformed UTF-8 character sequence at byte offset {0}")
 
 // System encoding errors
 MSG_DEF(JSMSG_CANT_CONVERT_TO_NARROW,  0, JSEXN_ERR, "can't convert to narrow string")
@@ -464,6 +460,7 @@ MSG_DEF(JSMSG_WASM_BAD_BUF_ARG,        0, JSEXN_TYPEERR,     "first argument mus
 MSG_DEF(JSMSG_WASM_BAD_MOD_ARG,        0, JSEXN_TYPEERR,     "first argument must be a WebAssembly.Module")
 MSG_DEF(JSMSG_WASM_BAD_BUF_MOD_ARG,    0, JSEXN_TYPEERR,     "first argument must be a WebAssembly.Module, ArrayBuffer or typed array object")
 MSG_DEF(JSMSG_WASM_BAD_COMPONENT_ARG,  0, JSEXN_TYPEERR,     "first argument must be a WebAssembly.Component")
+MSG_DEF(JSMSG_WASM_COMPONENT_RESOURCE_EXPORT, 0, JSEXN_WASMLINKERROR, "exporting resource types is not supported yet")
 MSG_DEF(JSMSG_WASM_BAD_DESC_ARG,       1, JSEXN_TYPEERR,     "first argument must be a {0} descriptor")
 MSG_DEF(JSMSG_WASM_BAD_IMPORT_ARG,     0, JSEXN_TYPEERR,     "second argument must be an object")
 MSG_DEF(JSMSG_WASM_BAD_IMPORT_FIELD,   1, JSEXN_TYPEERR,     "import object field '{0}' is not an Object")
@@ -494,6 +491,16 @@ MSG_DEF(JSMSG_WASM_BAD_FUNCTION_VALUE, 1, JSEXN_TYPEERR,     "{0} argument must 
 MSG_DEF(JSMSG_WASM_BAD_COMPILE_OPTIONS, 0, JSEXN_TYPEERR,    "argument cannot be converted to a CompileOptions")
 MSG_DEF(JSMSG_WASM_DUPLICATE_BUILTIN,   0, JSEXN_TYPEERR,    "duplicate builtin")
 MSG_DEF(JSMSG_WASM_BAD_CODEPOINT,       0, JSEXN_WASMRUNTIMEERROR,     "bad codepoint")
+MSG_DEF(JSMSG_WASM_COMPONENT_TRAPPED,   0, JSEXN_WASMRUNTIMEERROR,     "component instance is locked down after a trap")
+MSG_DEF(JSMSG_WASM_COMPONENT_UNCAUGHT_EXCEPTION, 0, JSEXN_WASMRUNTIMEERROR, "exception thrown out of a lifted component function")
+MSG_DEF(JSMSG_WASM_COMPONENT_IMPORT_EXCEPTION, 0, JSEXN_WASMRUNTIMEERROR, "exception thrown by a component function import")
+MSG_DEF(JSMSG_WASM_COMPONENT_BAD_CHAR, 0, JSEXN_TYPEERR,       "value is not a single Unicode scalar value")
+MSG_DEF(JSMSG_WASM_COMPONENT_BAD_STRING, 0, JSEXN_WASMRUNTIMEERROR, "invalid string encoding")
+MSG_DEF(JSMSG_WASM_COMPONENT_BAD_LENGTH, 0, JSEXN_TYPEERR,     "value has the wrong number of elements")
+MSG_DEF(JSMSG_WASM_COMPONENT_LIST_TOO_LONG, 0, JSEXN_TYPEERR,  "list is too long")
+MSG_DEF(JSMSG_WASM_COMPONENT_LIST_TOO_LARGE, 0, JSEXN_WASMRUNTIMEERROR, "list is too large")
+MSG_DEF(JSMSG_WASM_COMPONENT_BAD_DISCRIMINANT, 0, JSEXN_WASMRUNTIMEERROR, "invalid variant discriminant")
+MSG_DEF(JSMSG_WASM_COMPONENT_STRING_TOO_LONG, 0, JSEXN_WASMRUNTIMEERROR, "string is too long")
 MSG_DEF(JSMSG_WASM_NO_TRANSFER,        0, JSEXN_TYPEERR,     "cannot transfer WebAssembly ArrayBuffer")
 MSG_DEF(JSMSG_WASM_TEXT_FAIL,          1, JSEXN_SYNTAXERR,   "wasm text error: {0}")
 MSG_DEF(JSMSG_WASM_MISSING_MAXIMUM,    0, JSEXN_TYPEERR,     "'shared' is true but maximum is not specified")

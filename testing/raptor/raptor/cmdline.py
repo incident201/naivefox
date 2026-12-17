@@ -312,7 +312,9 @@ def create_parser(mach_interface=False):
         dest="extra_profiler_run",
         action="store_true",
         default=False,
-        help="Run the tests again with profiler enabled after the main run.",
+        help="Run the tests again with profiler enabled after the main run. "
+        "On local runs, the profile opens in profiler.firefox.com; set "
+        "DISABLE_PROFILE_LAUNCH=1 to stop this.",
     )
     add_arg(
         "--simpleperf",
@@ -676,7 +678,7 @@ def create_parser(mach_interface=False):
     return parser
 
 
-def verify_options(parser, args):
+def verify_options(parser, args):  # noqa: PLR0912
     ctx = vars(args)
     if args.binary is None and args.app != "chrome-m":
         args.binary = APP_BINARIES.get(args.app) or default_desktop_binary(args.app)

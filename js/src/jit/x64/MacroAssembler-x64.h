@@ -104,6 +104,7 @@ class MacroAssemblerX64 : public MacroAssemblerX86Shared {
   MacroAssemblerX64() = default;
 
   void allowTagPool() { tagPoolAllowed_ = true; }
+  bool tagPoolAllowed() const { return tagPoolAllowed_; }
 
   // The buffer is about to be linked, make sure any constant pools or excess
   // bookkeeping has been flushed to the instruction stream.
@@ -170,6 +171,14 @@ class MacroAssemblerX64 : public MacroAssemblerX86Shared {
   }
 
   uint32_t Upper32Of(JSValueShiftedTag tag) { return uint32_t(tag >> 32); }
+
+  // A boxed Value is a double, or a number, exactly when the upper half of
+  // its bits is below these.
+  static constexpr uint32_t UpperExclDoubleUpper32 =
+      uint32_t(JSVAL_TAG_MAX_DOUBLE + 1) << (JSVAL_TAG_SHIFT - 32);
+  static constexpr uint32_t UpperExclNumberUpper32 =
+      uint32_t(JS::detail::ValueUpperInclNumberTag + 1)
+      << (JSVAL_TAG_SHIFT - 32);
 
   JSValueShiftedTag GetShiftedTag(JSValueType type) {
     return (JSValueShiftedTag)JSVAL_TYPE_TO_SHIFTED_TAG(type);
@@ -403,14 +412,14 @@ class MacroAssemblerX64 : public MacroAssemblerX86Shared {
     return cond;
   }
   Condition testDouble(Condition cond, const Address& src) {
-    ScratchRegisterScope scratch(asMasm());
-    splitTag(src, scratch);
-    return testDouble(cond, scratch);
+    MOZ_ASSERT(cond == Equal || cond == NotEqual);
+    cmp32(ToUpper32(src), Imm32(UpperExclDoubleUpper32));
+    return cond == Equal ? Below : AboveOrEqual;
   }
   Condition testNumber(Condition cond, const Address& src) {
-    ScratchRegisterScope scratch(asMasm());
-    splitTag(src, scratch);
-    return testNumber(cond, scratch);
+    MOZ_ASSERT(cond == Equal || cond == NotEqual);
+    cmp32(ToUpper32(src), Imm32(UpperExclNumberUpper32));
+    return cond == Equal ? Below : AboveOrEqual;
   }
   Condition testNull(Condition cond, const Address& src) {
     cmp32(ToUpper32(src), Imm32(Upper32Of(GetShiftedTag(JSVAL_TYPE_NULL))));
@@ -463,9 +472,8 @@ class MacroAssemblerX64 : public MacroAssemblerX86Shared {
     return testNull(cond, scratch);
   }
   Condition testBoolean(Condition cond, const BaseIndex& src) {
-    ScratchRegisterScope scratch(asMasm());
-    splitTag(src, scratch);
-    return testBoolean(cond, scratch);
+    cmp32(ToUpper32(src), Imm32(Upper32Of(GetShiftedTag(JSVAL_TYPE_BOOLEAN))));
+    return cond;
   }
   Condition testString(Condition cond, const BaseIndex& src) {
     ScratchRegisterScope scratch(asMasm());
@@ -483,9 +491,8 @@ class MacroAssemblerX64 : public MacroAssemblerX86Shared {
     return testBigInt(cond, scratch);
   }
   Condition testInt32(Condition cond, const BaseIndex& src) {
-    ScratchRegisterScope scratch(asMasm());
-    splitTag(src, scratch);
-    return testInt32(cond, scratch);
+    cmp32(ToUpper32(src), Imm32(Upper32Of(GetShiftedTag(JSVAL_TYPE_INT32))));
+    return cond;
   }
   Condition testObject(Condition cond, const BaseIndex& src) {
     ScratchRegisterScope scratch(asMasm());
@@ -493,9 +500,9 @@ class MacroAssemblerX64 : public MacroAssemblerX86Shared {
     return testObject(cond, scratch);
   }
   Condition testDouble(Condition cond, const BaseIndex& src) {
-    ScratchRegisterScope scratch(asMasm());
-    splitTag(src, scratch);
-    return testDouble(cond, scratch);
+    MOZ_ASSERT(cond == Equal || cond == NotEqual);
+    cmp32(ToUpper32(src), Imm32(UpperExclDoubleUpper32));
+    return cond == Equal ? Below : AboveOrEqual;
   }
   Condition testMagic(Condition cond, const BaseIndex& src) {
     ScratchRegisterScope scratch(asMasm());

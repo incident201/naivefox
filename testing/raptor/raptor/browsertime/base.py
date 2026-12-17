@@ -278,7 +278,7 @@ class Browsertime(Perftest, metaclass=ABCMeta):
             and self.config["app"] in GECKO_PROFILER_APPS + TRACE_APPS
         )
 
-    def _compose_cmd(self, test, timeout, extra_profiler_run=False):
+    def _compose_cmd(self, test, timeout, extra_profiler_run=False):  # noqa: PLR0912, PLR0915
         """Browsertime has the following overwrite priorities(in order of highest-lowest)
         (1) User - input commandline flag.
         (2) Browsertime args mentioned for a test
@@ -1071,7 +1071,9 @@ class Browsertime(Perftest, metaclass=ABCMeta):
 
         try:
             LOG.info(
-                "Running browsertime with the profiler enabled after the main run."
+                "Running browsertime with the profiler enabled after the main run. "
+                "Perfherder data from this run is ignored, only the results of "
+                "the main run are reported."
             )
             profiler_test = deepcopy(test)
             cmd = self._compose_cmd(profiler_test, timeout, True)
@@ -1108,7 +1110,7 @@ class Browsertime(Perftest, metaclass=ABCMeta):
         except Exception as e:
             LOG.info("Failed during the extra profiler run: " + str(e))
 
-    def run_test(self, test, timeout):
+    def run_test(self, test, timeout):  # noqa: PLR0912, PLR0915
         self.timed_out = False
         self.output_timed_out = False
 
@@ -1133,14 +1135,14 @@ class Browsertime(Perftest, metaclass=ABCMeta):
 
         if self.config.get("samply_profile"):
             self._init_samply_profiling(test)
-
-        samply_started = False
-        if self.config.get("samply_profile") and self.samply_profiler:
+            if not self.samply_profiler:
+                raise RuntimeError("Failed to initialize Samply profiling")
             try:
-                samply_started = self.samply_profiler.start()
-            except Exception as e:
-                LOG.warning(f"Failed to start Samply profiling: {e}")
-                self.samply_profiler = None
+                if not self.samply_profiler.start():
+                    raise RuntimeError("Failed to start Samply profiling")
+            except Exception:
+                self.samply_profiler.clean()
+                raise
 
         if self.config.get("simpleperf"):
             self._init_simpleperf_profiling(test)
@@ -1470,18 +1472,22 @@ class Browsertime(Perftest, metaclass=ABCMeta):
                 except Exception as e:
                     LOG.error(f"Failed to finalize ETW profiling: {e}")
 
-            if samply_started and self.samply_profiler:
+            if self.config.get("samply_profile"):
                 try:
-                    self.samply_profiler.stop()
+                    if not self.samply_profiler.stop():
+                        raise RuntimeError("Samply recording did not complete")
                     processed_profiles = self.samply_profiler.post_process_profiles()
                     if is_local:
                         profile_to_view = self.samply_profiler.archive(
                             processed_profiles
                         )
-                    self.samply_profiler.clean()
                     LOG.info("Samply profiling has completed successfully")
                 except Exception as e:
+                    if not browsertime_test_failed:
+                        raise
                     LOG.error(f"Failed to finalize Samply profiling: {e}")
+                finally:
+                    self.samply_profiler.clean()
 
             if perf_started and self.perf_profiler:
                 try:

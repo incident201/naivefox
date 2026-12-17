@@ -653,16 +653,10 @@ enum class ARMCapability : uint32_t {
   // Flag when HWCAP_FPHP is set (floating point half-precision).
   FPHP,
 
-  // Flag when signaled alignment faults are to be fixed up.
-  FixupFault,
-
-  // Flag when alignment faults are enabled and signal.
-  AlignmentFault,
-
   // Flag the use of the hardfp ABI.
   UseHardFpABI,
 
-  // Flag the use of the ARMv7 arch, otherwise ARMv6.
+  // Flag the use of the ARMv7 arch. The JIT backend is disabled without it.
   ARMv7,
 };
 
@@ -696,25 +690,6 @@ class ARMFlags final {
     MOZ_ASSERT(IsInitialized());
     return capabilities.contains(ARMCapability::ARMv7);
   }
-  static bool HasMOVWT() {
-    MOZ_ASSERT(IsInitialized());
-    return capabilities.contains(ARMCapability::ARMv7);
-  }
-  // {LD,ST}REX{B,H,D}
-  static bool HasLDSTREXBHD() {
-    // These are really available from ARMv6K and later, but why bother?
-    MOZ_ASSERT(IsInitialized());
-    return capabilities.contains(ARMCapability::ARMv7);
-  }
-  // DMB, DSB, and ISB
-  static bool HasDMBDSBISB() {
-    MOZ_ASSERT(IsInitialized());
-    return capabilities.contains(ARMCapability::ARMv7);
-  }
-  static bool HasVFP() {
-    MOZ_ASSERT(IsInitialized());
-    return capabilities.contains(ARMCapability::VFP);
-  }
   static bool Has32DP() {
     MOZ_ASSERT(IsInitialized());
     return capabilities.contains(ARMCapability::VFPD32);
@@ -739,22 +714,6 @@ class ARMFlags final {
     MOZ_ASSERT(IsInitialized());
     return capabilities.contains(ARMCapability::FPHP);
   }
-
-  // Returns true when cpu alignment faults are enabled and signaled, and thus
-  // we should ensure loads and stores are aligned.
-  static bool HasAlignmentFault() {
-    MOZ_ASSERT(IsInitialized());
-    return capabilities.contains(ARMCapability::AlignmentFault);
-  }
-
-#ifdef JS_SIMULATOR_ARM
-  // Returns true when cpu alignment faults will be fixed up by the
-  // "operating system", which functionality we will emulate.
-  static bool FixupFault() {
-    MOZ_ASSERT(IsInitialized());
-    return capabilities.contains(ARMCapability::FixupFault);
-  }
-#endif
 
 // If the simulator is used then the ABI choice is dynamic. Otherwise the ABI is
 // static and useHardFpABI is constexpr so that unused branches can be optimized

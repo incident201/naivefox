@@ -4,7 +4,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-#include <dwrite.h>
+#include <dwrite_3.h>
 #include <shlobj.h>
 #include <windows.h>
 
@@ -12,6 +12,8 @@
 #include "mozilla/RefPtr.h"
 #include "mozilla/gfx/2D.h"
 #include "mozilla/gfx/FontPathSet.h"
+#include "mozilla/glean/GfxMetrics.h"
+#include "mozilla/glean/fog_ffi_generated.h"
 
 using namespace mozilla;
 using namespace mozilla::gfx;
@@ -39,6 +41,22 @@ static void RebuildFromSystemFonts() {
   RefPtr<IDWriteFontCollection> systemFonts = Factory::GetDWriteSystemFonts();
   ASSERT_TRUE(systemFonts);
   FontPathSet::RebuildFrom(systemFonts);
+}
+
+// Unlike the cached system font collection, this is a new object each time.
+static RefPtr<IDWriteFontCollection> CreateSystemFontCollection() {
+  RefPtr<IDWriteFactory3> factory;
+  RefPtr<IDWriteFontSet> fontSet;
+  RefPtr<IDWriteFontCollection1> collection;
+  if (!Factory::EnsureDWriteFactory() ||
+      FAILED(Factory::GetDWriteFactory()->QueryInterface(
+          __uuidof(IDWriteFactory3), getter_AddRefs(factory))) ||
+      FAILED(factory->GetSystemFontSet(getter_AddRefs(fontSet))) ||
+      FAILED(factory->CreateFontCollectionFromFontSet(
+          fontSet, getter_AddRefs(collection)))) {
+    return nullptr;
+  }
+  return collection;
 }
 
 TEST(FontPathSet, ContainsSystemFont)
@@ -71,4 +89,32 @@ TEST(FontPathSet, MissWithoutMaxWaitDoesNotWait)
   TimeStamp start = TimeStamp::Now();
   EXPECT_FALSE(FontPathSet::Contains(GetSystemFontPath(u"notafont.ttf"_ns)));
   EXPECT_LT((TimeStamp::Now() - start).ToSeconds(), 1.0);
+}
+
+TEST(FontPathSet, RecordsBuildTelemetry)
+{
+  FontPathSet::Enable();
+  // Waits for any build started by an earlier test to finish.
+  ASSERT_FALSE(
+      FontPathSet::Contains(GetSystemFontPath(u"notafont.ttf"_ns), MaxWait()));
+  nsCString empty;
+  ASSERT_EQ(NS_OK, glean::impl::fog_test_reset(&empty, &empty));
+  RefPtr<IDWriteFontCollection> collection = CreateSystemFontCollection();
+  ASSERT_TRUE(collection);
+  FontPathSet::RebuildFrom(collection);
+  // Waits for the build to finish.
+  ASSERT_FALSE(
+      FontPathSet::Contains(GetSystemFontPath(u"notafont.ttf"_ns), MaxWait()));
+  // The same collection doesn't cause another build.
+  FontPathSet::RebuildFrom(collection);
+  ASSERT_FALSE(
+      FontPathSet::Contains(GetSystemFontPath(u"notafont.ttf"_ns), MaxWait()));
+
+  EXPECT_TRUE(
+      glean::fontlist::font_path_set_built.TestGetValue().unwrap().ref());
+  EXPECT_EQ(glean::fontlist::font_path_set_build_time.TestGetValue()
+                .unwrap()
+                .ref()
+                .count,
+            1UL);
 }

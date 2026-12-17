@@ -162,7 +162,7 @@
     <string name="preferences_debug_settings_search_optimization_card_summary" translatable="false">This needs the Search Optimization Feature enabled</string>
 
     <!-- Search suggestions title for Firefox Suggest Online -->
-    <string name="firefox_suggest_online_header" translatable="false" tools:ignore="BrandUsage">Firefox Suggest Online</string>
+    <string name="firefox_suggest_online_header" translatable="false">Firefox Suggest Online</string>
 
     <!-- Label for toggling the native android share sheet feature -->
     <string name="preferences_debug_settings_native_android_share_sheet" translatable="false">Enable Native Android Share Sheet</string>
@@ -214,6 +214,8 @@
     <string name="preferences_debug_settings_use_account_settings_new_ui" translatable="false">Use new Account Settings UI</string>
 
     <string name="preferences_debug_settings_enable_sync_decoupling" translatable="false">Enable accounts - sync decoupling (requires restart)</string>
+
+    <string name="preferences_debug_settings_enable_sync_per_device" translatable="false">Enable per-device sync semantics (requires restart, cannot be undone)</string>
 
     <!-- Label for using the open links in video sharing sites preference in secret settings. -->
     <string name="preferences_debug_settings_open_links_in_video_sharing" translatable="false">Open links in video sharing sites preference</string>
@@ -418,9 +420,9 @@
     <!-- Button label that opens the JSON report view in the debug info bottom sheet. -->
     <string name="debug_info_view_json_report" translatable="false">View JSON report</string>
     <!-- Status badge label shown when a debug info item is enabled. -->
-    <string name="debug_info_enabled" translatable="false">Enabled</string>
+    <string name="debug_info_enabled" translatable="false">ENABLED</string>
     <!-- Status badge label shown when a debug info item is disabled. -->
-    <string name="debug_info_disabled" translatable="false">Disabled</string>
+    <string name="debug_info_disabled" translatable="false">DISABLED</string>
 
     <!-- Label for the secret settings preference to enable Import Passwords -->
     <string name="preferences_debug_settings_import_passwords">Enable Import Passwords</string>
@@ -432,5 +434,5 @@
     <string name="customize_toggle_weather" translatable="false">Weather</string>
 
     <!--  Firefox brand name  -->
-    <string name="app_name_firefox" tools:ignore="BrandUsage">Firefox</string>
+    <string name="app_name_firefox">Firefox</string>
 </resources>

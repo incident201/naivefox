@@ -41,6 +41,9 @@ export class AIChatContentChild extends JSWindowActorChild {
     "AIChatContent:SetMode": {
       event: "aiChatContentActor:set-mode",
     },
+    "AIChatContent:ScrollToMessage": {
+      event: "aiChatContentActor:scroll-to-message",
+    },
   };
 
   static #VALID_EVENTS_FROM_CONTENT = new Set([
@@ -93,6 +96,16 @@ export class AIChatContentChild extends JSWindowActorChild {
   }
 
   async receiveMessage(message) {
+    if (message.name === "AIChatContent:TakeMaxReplyTextUpdateGap") {
+      const chatContent = this.document.querySelector("ai-chat-content");
+
+      return chatContent
+        ? Cu.waiveXrays(chatContent).takeMaxReplyTextUpdateGap(
+            message.data.requestId
+          )
+        : null;
+    }
+
     const mapping =
       AIChatContentChild.#EVENT_MAPPINGS_FROM_PARENT[message.name];
 

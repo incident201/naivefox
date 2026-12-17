@@ -165,7 +165,7 @@ class MacroAssemblerARM : public Assembler {
   // To be used with Iter := InstructionIterator or BufferInstructionIterator.
   template <class Iter>
   static void ma_mov_patch(Imm32 imm, Register dest, Assembler::Condition c,
-                           RelocStyle rs, Iter iter);
+                           Iter iter);
 
   // ALU based ops
   // mov
@@ -439,7 +439,6 @@ class MacroAssemblerARM : public Assembler {
 
   // Branches when done from within arm-specific code.
   BufferOffset ma_b(Label* dest, Condition c = Always);
-  void ma_b(void* target, Condition c = Always);
   void ma_bx(Register dest, Condition c = Always);
 
   // This is almost NEVER necessary, we'll basically never be calling a label
@@ -1339,10 +1338,7 @@ class MacroAssemblerARMCompat : public MacroAssemblerARM {
 
   void setStackArg(Register reg, uint32_t arg);
 
-  void breakpoint();
-  // Conditional breakpoint.
-  void breakpoint(Condition cc);
-
+  void resumableBreakpoint();
   void crash();
 
   // Trigger the simulator's interactive read-eval-print loop.

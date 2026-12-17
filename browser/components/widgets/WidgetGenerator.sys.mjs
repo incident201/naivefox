@@ -55,17 +55,24 @@ export const OUTPUT_DIRECTORY = "widget-generator";
  * The longest prompt that GeneratedWidgetManifest in builtin_widget.json
  * accepts.
  */
-const MAX_PROMPT_LENGTH = 2000;
+export const MAX_PROMPT_LENGTH = 2000;
 
 const ENDPOINT_PREF = "browser.widgets.generated.endpoint";
 const CUSTOM_ENDPOINT_PREF = "browser.widgets.generated.customEndpoint";
 const API_KEY_PREF = "browser.widgets.generated.apiKey";
 const MODEL_PREF = "browser.widgets.generated.model";
+const PARAMETERS_PREF = "browser.widgets.generated.parameters";
 const MAX_TURNS_PREF = "browser.widgets.generated.maxTurns";
 const LOCAL_PROMPT_PREF = "browser.widgets.generated.localPrompt";
 
 const COLLECTION = "widget-generation";
 const LOCAL_PROMPT_URL = "chrome://browser/content/widgets/prompt.md";
+
+const DEFAULT_MODEL = "deepseek-v4.1-flash-1017";
+const DEFAULT_PARAMETERS = Object.freeze({
+  reasoning_effort: "medium",
+  max_completion_tokens: 32768,
+});
 
 /**
  * The record version this build reads. Bump it when the tools or file checks
@@ -91,8 +98,20 @@ export const GENERATION_ERRORS = Object.freeze({
   CAPACITY: "capacity",
   /** The network blocks requests to the service. */
   NETWORK: "network",
-  /** The model's files don't make a widget. */
-  GENERATION: "generation",
+  /** The device has no internet connection. */
+  OFFLINE: "offline",
+  /** The prompt is too long for the service. */
+  PROMPT_TOO_LONG: "prompt_too_long",
+  /** The model finished without writing any files. */
+  NO_FILES: "no_files",
+  /** The model stopped after a tool call failed, without writing a file. */
+  TOOL_ERROR: "tool_error",
+  /** The model was still calling tools after the last turn. */
+  TURN_LIMIT: "turn_limit",
+  /** The model's manifest.json is missing, not valid JSON or has no name. */
+  INVALID_MANIFEST: "invalid_manifest",
+  /** The model didn't write the widget page. */
+  MISSING_PAGE: "missing_page",
   /** The model declined a request that needs more than a widget can do. */
   UNSUPPORTED: DECLINE_KINDS.UNSUPPORTED,
   /** The model declined a request that doesn't describe a widget. */
@@ -107,51 +126,57 @@ export const GENERATION_ERRORS = Object.freeze({
 const MLPA_ERRORS = Object.freeze({
   BUDGET_EXCEEDED: 1,
   RATE_LIMIT_EXCEEDED: 2,
+  REQUEST_TOO_LARGE: 3,
   MAX_USERS_REACHED: 4,
   UPSTREAM_RATE_LIMIT: 5,
   FASTLY_WAF_RATE_LIMIT: 6,
   GLOBAL_BUDGET_EXCEEDED: 10,
+  GUEST_BUDGET_EXCEEDED: 11,
+  MAX_GUESTS_REACHED: 12,
 });
 
 /**
- * The GENERATION_ERRORS code for each HTTP status of a failed model request,
- * either directly or by the MLPA error code in the response body.
+ * The GENERATION_ERRORS code for each MLPA error code of a failed model
+ * request.
+ */
+const MLPA_REQUEST_ERRORS = new Map([
+  [MLPA_ERRORS.BUDGET_EXCEEDED, GENERATION_ERRORS.BUDGET],
+  [MLPA_ERRORS.RATE_LIMIT_EXCEEDED, GENERATION_ERRORS.RATE_LIMIT],
+  [MLPA_ERRORS.REQUEST_TOO_LARGE, GENERATION_ERRORS.PROMPT_TOO_LONG],
+  [MLPA_ERRORS.MAX_USERS_REACHED, GENERATION_ERRORS.CAPACITY],
+  [MLPA_ERRORS.UPSTREAM_RATE_LIMIT, GENERATION_ERRORS.RATE_LIMIT],
+  [MLPA_ERRORS.FASTLY_WAF_RATE_LIMIT, GENERATION_ERRORS.RATE_LIMIT],
+  [MLPA_ERRORS.GLOBAL_BUDGET_EXCEEDED, GENERATION_ERRORS.CAPACITY],
+  [MLPA_ERRORS.GUEST_BUDGET_EXCEEDED, GENERATION_ERRORS.BUDGET],
+  [MLPA_ERRORS.MAX_GUESTS_REACHED, GENERATION_ERRORS.CAPACITY],
+]);
+
+/**
+ * The GENERATION_ERRORS code for each HTTP status of a failed model request
+ * without a known MLPA error code.
  */
 const REQUEST_ERRORS = new Map([
   [401, GENERATION_ERRORS.AUTH],
-  [403, new Map([[MLPA_ERRORS.MAX_USERS_REACHED, GENERATION_ERRORS.CAPACITY]])],
   [406, GENERATION_ERRORS.NETWORK],
-  [413, GENERATION_ERRORS.GENERATION],
-  [
-    429,
-    new Map([
-      [MLPA_ERRORS.BUDGET_EXCEEDED, GENERATION_ERRORS.BUDGET],
-      [MLPA_ERRORS.RATE_LIMIT_EXCEEDED, GENERATION_ERRORS.RATE_LIMIT],
-      [MLPA_ERRORS.UPSTREAM_RATE_LIMIT, GENERATION_ERRORS.RATE_LIMIT],
-      [MLPA_ERRORS.FASTLY_WAF_RATE_LIMIT, GENERATION_ERRORS.RATE_LIMIT],
-      [MLPA_ERRORS.GLOBAL_BUDGET_EXCEEDED, GENERATION_ERRORS.CAPACITY],
-    ]),
-  ],
-  [
-    500,
-    new Map([[MLPA_ERRORS.GLOBAL_BUDGET_EXCEEDED, GENERATION_ERRORS.CAPACITY]]),
-  ],
+  [413, GENERATION_ERRORS.PROMPT_TOO_LONG],
+  [429, GENERATION_ERRORS.RATE_LIMIT],
 ]);
 
 /**
  * @param {Error} error - the error of a failed model request
- * @returns {string} the GENERATION_ERRORS code for it. A 429 without a known
- *   MLPA error code is a rate limit.
+ * @returns {string} OFFLINE when it got no response while the device has no
+ *   connection, or else the GENERATION_ERRORS code for its MLPA error code or
+ *   its HTTP status
  */
 function requestErrorCode(error) {
-  let code = REQUEST_ERRORS.get(error?.status);
-  if (code instanceof Map) {
-    code = code.get(error.error);
+  if (!error?.status && (Services.io.offline || !Services.io.connectivity)) {
+    return GENERATION_ERRORS.OFFLINE;
   }
-  if (!code && error?.status === 429) {
-    return GENERATION_ERRORS.RATE_LIMIT;
-  }
-  return code ?? GENERATION_ERRORS.SERVICE;
+  return (
+    MLPA_REQUEST_ERRORS.get(error?.error) ??
+    REQUEST_ERRORS.get(error?.status) ??
+    GENERATION_ERRORS.SERVICE
+  );
 }
 
 /**
@@ -199,7 +224,7 @@ class _WidgetGenerator {
     if (prompt.length > MAX_PROMPT_LENGTH) {
       throw new WidgetGeneratorError(
         `The prompt is longer than ${MAX_PROMPT_LENGTH} characters`,
-        GENERATION_ERRORS.GENERATION
+        GENERATION_ERRORS.PROMPT_TOO_LONG
       );
     }
     this.#throwIfBlocked();
@@ -246,7 +271,7 @@ class _WidgetGenerator {
     if (!files.size) {
       throw new WidgetGeneratorError(
         "The model wrote no files",
-        GENERATION_ERRORS.GENERATION
+        GENERATION_ERRORS.NO_FILES
       );
     }
     let path = await this.#package({ prompt, files, signal });
@@ -273,11 +298,12 @@ class _WidgetGenerator {
 
   /**
    * Reads the latest generator record for PROMPT_MAJOR_VERSION. Without one,
-   * the local prompt is used and the server picks the model and parameters.
-   * LOCAL_PROMPT_PREF uses the local prompt with any record. The prompt ends
-   * with the local date.
+   * the local prompt is used with DEFAULT_MODEL and DEFAULT_PARAMETERS.
+   * LOCAL_PROMPT_PREF uses the local prompt with any record, and a JSON object
+   * in PARAMETERS_PREF replaces the parameters. The prompt ends with the local
+   * date.
    *
-   * @returns {Promise<{systemPrompt: string, version: ?string, model: ?string, parameters: ?object}>}
+   * @returns {Promise<{systemPrompt: string, version: ?string, model: string, parameters: object}>}
    *   version comes from the Remote Settings record, or is null for the
    *   local prompt
    */
@@ -296,9 +322,37 @@ class _WidgetGenerator {
     return {
       systemPrompt,
       version,
-      model: record?.model,
-      parameters: record?.parameters,
+      model: record?.model ?? DEFAULT_MODEL,
+      parameters:
+        this.#readParametersPref() ?? record?.parameters ?? DEFAULT_PARAMETERS,
     };
+  }
+
+  /**
+   * @returns {?object} the object in PARAMETERS_PREF, or null when the pref is
+   *   empty or holds no JSON object
+   */
+  #readParametersPref() {
+    let value = Services.prefs.getStringPref(PARAMETERS_PREF, "");
+    if (!value) {
+      return null;
+    }
+    let parameters;
+    try {
+      parameters = JSON.parse(value);
+    } catch (error) {
+      lazy.logger.warn(`${PARAMETERS_PREF} is not valid JSON`, error);
+      return null;
+    }
+    if (
+      typeof parameters != "object" ||
+      !parameters ||
+      Array.isArray(parameters)
+    ) {
+      lazy.logger.warn(`${PARAMETERS_PREF} is not a JSON object`);
+      return null;
+    }
+    return parameters;
   }
 
   /**
@@ -450,7 +504,7 @@ class _WidgetGenerator {
         if (!workspace.changed && lastError) {
           throw new WidgetGeneratorError(
             lastError,
-            GENERATION_ERRORS.GENERATION
+            GENERATION_ERRORS.TOOL_ERROR
           );
         }
         return {
@@ -494,7 +548,7 @@ class _WidgetGenerator {
     }
     throw new WidgetGeneratorError(
       "The model was still calling tools after the last turn",
-      GENERATION_ERRORS.GENERATION
+      GENERATION_ERRORS.TURN_LIMIT
     );
   }
 
@@ -512,7 +566,7 @@ class _WidgetGenerator {
     } catch (error) {
       throw new WidgetGeneratorError(
         "The manifest is missing or not valid JSON",
-        GENERATION_ERRORS.GENERATION,
+        GENERATION_ERRORS.INVALID_MANIFEST,
         error
       );
     }
@@ -531,13 +585,13 @@ class _WidgetGenerator {
     if (typeof name != "string" || !name.trim()) {
       throw new WidgetGeneratorError(
         "The widget has no name",
-        GENERATION_ERRORS.GENERATION
+        GENERATION_ERRORS.INVALID_MANIFEST
       );
     }
     if (!files.has(WIDGET_PAGE)) {
       throw new WidgetGeneratorError(
         "The widget page is missing",
-        GENERATION_ERRORS.GENERATION
+        GENERATION_ERRORS.MISSING_PAGE
       );
     }
   }

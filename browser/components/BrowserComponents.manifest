@@ -11,10 +11,8 @@ category app-startup nsBrowserGlue @mozilla.org/browser/browserglue;1 applicatio
 
 category first-startup-new-profile resource:///modules/AboutNewTabResourceMapping.sys.mjs AboutNewTabResourceMapping.firstStartupNewProfile
 
-#ifdef NIGHTLY_BUILD
 category addon-provider-module GeneratedWidgetsProvider moz-src:///toolkit/components/widgets/GeneratedWidgetsProvider.sys.mjs
 category browser-idle-startup moz-src:///browser/components/widgets/GeneratedWidgetsFeature.sys.mjs GeneratedWidgetsFeature.init
-#endif
 
 # Browser global components initializing before UI startup
 category browser-before-ui-startup moz-src:///browser/components/sessionstore/SessionStore.sys.mjs SessionStore.init
@@ -44,7 +42,7 @@ category browser-window-before-initial-xul-layout-document-preparation moz-src:/
 
 category browser-window-before-initial-xul-layout resource://gre/modules/LightweightThemeConsumer.sys.mjs LightweightThemeConsumer.init
 category browser-window-before-initial-xul-layout moz-src:///browser/themes/ToolbarIconColor.sys.mjs ToolbarIconColor.init
-category browser-window-before-initial-xul-layout chrome://browser/content/browser-customtitlebar.js CustomTitlebar.init
+category browser-window-before-initial-xul-layout moz-src:///browser/modules/CustomTitlebar.sys.mjs CustomTitlebar.init
 
 # The two categories below are specific to Tabbrowser creation. For consumers that need to initialize during
 # 'DOMContentLoaded', use 'browser-window-domcontentloaded' instead.
@@ -125,7 +123,7 @@ category browser-window-idle-tasks moz-src:///browser/modules/BrowserThumbnails.
 category browser-window-idle-tasks chrome://browser/content/browser-gestureSupport.js#gGestureSupport gGestureSupport.init
 category browser-window-idle-tasks chrome://browser/content/browser-gestureSupport.js#gHistorySwipeAnimation gHistorySwipeAnimation.init
 category browser-window-idle-tasks moz-src:///browser/components/tabbrowser/NewTabPagePreloading.sys.mjs NewTabPagePreloading.maybeCreatePreloadedBrowser
-category browser-window-idle-tasks chrome://browser/content/browser-graphics-utils.js gGfxUtils.init
+category browser-window-idle-tasks moz-src:///browser/modules/GfxUtils.sys.mjs GfxUtils.init
 category browser-window-idle-tasks moz-src:///browser/components/profiles/BrowserProfiles.sys.mjs BrowserProfiles.init
 category browser-window-idle-tasks moz-src:///browser/components/downloads/DownloadsCommon.sys.mjs DownloadsCommon.initializeForWindow
 
@@ -139,7 +137,7 @@ category browser-window-location-change resource:///actors/AboutReaderParent.sys
 category browser-window-location-change resource://gre/actors/TranslationsParent.sys.mjs TranslationsParent.onLocationChange
 category browser-window-location-change moz-src:///toolkit/components/pictureinpicture/PictureInPicture.sys.mjs PictureInPicture.onLocationChange
 
-category browser-window-unload-begin chrome://browser/content/browser-customtitlebar.js CustomTitlebar.uninit
+category browser-window-unload-begin moz-src:///browser/modules/CustomTitlebar.sys.mjs CustomTitlebar.uninit
 category browser-window-unload-begin moz-src:///browser/themes/ToolbarIconColor.sys.mjs ToolbarIconColor.uninit
 category browser-window-unload-begin moz-src:///browser/components/reportbrokensite/ReportBrokenSite.sys.mjs ReportBrokenSite.uninit
 category browser-window-unload-begin chrome://browser/content/browser.js gUIDensity.uninit

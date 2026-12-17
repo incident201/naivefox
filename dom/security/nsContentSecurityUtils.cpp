@@ -1106,9 +1106,9 @@ void EnforceXFrameOptionsCheck(nsIChannel* aChannel,
     nsCOMPtr<nsILoadInfo> loadInfo = aChannel->LoadInfo();
     uint64_t innerWindowID = loadInfo->GetInnerWindowID();
     bool privateWindow = loadInfo->GetOriginAttributes().IsPrivateBrowsing();
-    AutoTArray<nsString, 2> params = {u"x-frame-options"_ns,
-                                      u"frame-ancestors"_ns};
-    CSP_LogLocalizedStr("IgnoringSrcBecauseOfDirective", params,
+    CSP_LogLocalizedStr("csp-ignored-because-of-directive"_ns,
+                        {{"ignored"_ns, "x-frame-options"_ns},
+                         {"directive"_ns, "frame-ancestors"_ns}},
                         ""_ns,   // no sourcefile
                         u""_ns,  // no scriptsample
                         0,       // no linenumber
@@ -1254,19 +1254,16 @@ static nsLiteralCString sStyleSrcUnsafeInlineAllowList[] = {
     "chrome://browser/content/places/interactionsViewer.html"_ns,
     "chrome://browser/content/places/places.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/applicationManager.xhtml"_ns,
-    "chrome://browser/content/preferences/dialogs/browserLanguages.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/colors.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/connection.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/containers.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/dohExceptions.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/fonts.xhtml"_ns,
-    "chrome://browser/content/preferences/dialogs/languages.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/permissions.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/selectBookmark.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/siteDataSettings.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/sitePermissions.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/syncChooseWhatToSync.xhtml"_ns,
-    "chrome://browser/content/preferences/dialogs/translations.xhtml"_ns,
     "chrome://browser/content/preferences/fxaPairDevice.xhtml"_ns,
     "chrome://browser/content/safeMode.xhtml"_ns,
     "chrome://browser/content/sanitize_v2.xhtml"_ns,

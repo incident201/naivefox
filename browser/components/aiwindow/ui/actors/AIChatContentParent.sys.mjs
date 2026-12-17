@@ -60,6 +60,18 @@ export class AIChatContentParent extends JSWindowActorParent {
     this.sendAsyncMessage("AIChatContent:DispatchMessage", message);
   }
 
+  /**
+   * Retrieves the largest observed text update gap for the completed turn.
+   *
+   * @param {string} requestId - The user message that initiated the turn.
+   * @returns {Promise<number | null>} The observed maximum in milliseconds, if any.
+   */
+  async takeMaxReplyTextUpdateGap(requestId) {
+    return this.sendQuery("AIChatContent:TakeMaxReplyTextUpdateGap", {
+      requestId,
+    });
+  }
+
   dispatchTruncateToChatContent(payload) {
     this.sendAsyncMessage("AIChatContent:TruncateConversation", payload);
   }
@@ -70,6 +82,14 @@ export class AIChatContentParent extends JSWindowActorParent {
 
   dispatchRemoveAppliedMemoryToChatContent(payload) {
     this.sendAsyncMessage("AIChatContent:RemoveAppliedMemory", payload);
+  }
+
+  /**
+   * @param {object} payload
+   * @param {number} payload.ordinal - The user message to scroll to.
+   */
+  scrollToMessageInChatContent(payload) {
+    this.sendAsyncMessage("AIChatContent:ScrollToMessage", payload);
   }
 
   /**

@@ -8,7 +8,7 @@
   &.ds-outer-wrapper-breakpoint-override {
     padding: var(--space-xxlarge) 0;
 
-    @media(min-width: $break-point-medium) {
+    @media (min-width: $break-point-medium) {
       padding: var(--space-xxlarge);
     }
   }
@@ -160,7 +160,7 @@ main.newtab-main {
 .body-wrapper {
   // Hide certain elements so the page structure is fixed, e.g., placeholders,
   // while avoiding flashes of changing content, e.g., icons and text
-  $selectors-to-hide: '.section-title, .sections-list .section:last-of-type, .topics';
+  $selectors-to-hide: ".section-title, .sections-list .section:last-of-type, .topics";
 
   #{$selectors-to-hide} {
     opacity: 0;
@@ -261,9 +261,12 @@ main.newtab-main {
 // applying once the names merge, and the toolkit theme tests
 // (browser_ext_themes_ntp_colors{,_perwindow}.js) select on .nova-outer-wrapper.
 .nova-outer-wrapper {
+  --nova-outer-wrapper-padding-block-start: var(--space-xlarge);
+  --nova-outer-wrapper-padding-block-end: 0px;
+
   color: var(--newtab-text-primary-color);
   min-height: 100vh;
-  padding-block-start: var(--space-xlarge);
+  padding-block: var(--nova-outer-wrapper-padding-block-start) var(--nova-outer-wrapper-padding-block-end);
 
   // The attribution is positioned against #root, so the page needs clear space
   // at the bottom for it. Classic gets that from .outer-wrapper's all-round
@@ -274,7 +277,7 @@ main.newtab-main {
   // block-end padding at least this large. If that merge is deferred to its own
   // bug, leave this block alone.
   &:has(.wallpaper-attribution) {
-    padding-block-end: calc(var(--space-large) + var(--space-xxlarge));
+    --nova-outer-wrapper-padding-block-end: calc(var(--space-large) + var(--space-xxlarge));
   }
 }
 
@@ -303,7 +306,8 @@ main.newtab-main {
     }
   }
 
-  &:has(.search-inner-wrapper > moz-urlbar) {
+  // @backward-compat { version 164 }
+  &:has(.search-inner-wrapper > :is(moz-urlbar, moz-newtab-searchbar)) {
     @include at-outer-grid-cols(6) {
       .message-wrapper:has(> .asrouter-multistage-message-wrapper) {
         width: $search-width-ratio * 100cqi;

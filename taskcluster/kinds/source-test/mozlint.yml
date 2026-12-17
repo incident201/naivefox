@@ -192,6 +192,7 @@ eslint:
             cp -r $MOZ_FETCHES_DIR/node_modules node_modules &&
             ln -s ../tools/lint/eslint/eslint-plugin-mozilla node_modules &&
             ln -s ../tools/lint/eslint/eslint-plugin-spidermonkey-js node_modules &&
+            ln -s ../tools/lint/stylelint/stylelint-plugin-mozilla node_modules &&
             ./mach lint -v -l eslint -f treeherder -f json:/builds/worker/mozlint.json .
     when:
         files-changed:
@@ -238,6 +239,7 @@ eslint-build:
             cp -r $MOZ_FETCHES_DIR/node_modules node_modules &&
             ln -s ../tools/lint/eslint/eslint-plugin-mozilla node_modules &&
             ln -s ../tools/lint/eslint/eslint-plugin-spidermonkey-js node_modules &&
+            ln -s ../tools/lint/stylelint/stylelint-plugin-mozilla node_modules &&
             ./mach lint -v -l eslint -f treeherder --quiet -f json:/builds/worker/mozlint.json . --rule "mozilla/valid-services-property: error" --rule "mozilla/valid-ci-uses: error"
     worker:
         env:
@@ -263,12 +265,14 @@ stylelint:
             cp -r $MOZ_FETCHES_DIR/node_modules node_modules &&
             ln -s ../tools/lint/eslint/eslint-plugin-mozilla node_modules &&
             ln -s ../tools/lint/eslint/eslint-plugin-spidermonkey-js node_modules &&
+            ln -s ../tools/lint/stylelint/stylelint-plugin-mozilla node_modules &&
             ./mach lint -v -l stylelint -f treeherder -f json:/builds/worker/mozlint.json .
     when:
         files-changed:
             # Files that are likely audited.
             - '**/*.css'
-            - 'tools/lint/stylelint.yml'
+            - '**/*.scss'
+            - 'tools/lint/styleint.yml'
             # Run when stylelint policies change.
             - '**/.stylelintignore'
             - '**/*stylelintrc*'
@@ -297,6 +301,7 @@ typescript:
             cp -r $MOZ_FETCHES_DIR/node_modules node_modules &&
             ln -s ../tools/lint/eslint/eslint-plugin-mozilla node_modules &&
             ln -s ../tools/lint/eslint/eslint-plugin-spidermonkey-js node_modules &&
+            ln -s ../tools/lint/stylelint/stylelint-plugin-mozilla node_modules &&
             ./mach lint -v -l typescript -f treeherder -f json:/builds/worker/mozlint.json .
     when:
         files-changed:
@@ -405,6 +410,7 @@ node-licenses:
             cp -r $MOZ_FETCHES_DIR/node_modules node_modules &&
             ln -s ../tools/lint/eslint/eslint-plugin-mozilla node_modules &&
             ln -s ../tools/lint/eslint/eslint-plugin-spidermonkey-js node_modules &&
+            ln -s ../tools/lint/stylelint/stylelint-plugin-mozilla node_modules &&
             cp -r $MOZ_FETCHES_DIR/eslint-plugin-mozilla/node_modules tools/lint/eslint/eslint-plugin-mozilla/node_modules &&
             cp -r $MOZ_FETCHES_DIR/stylelint-plugin-mozilla/node_modules tools/lint/stylelint/stylelint-plugin-mozilla/node_modules &&
             cp -r $MOZ_FETCHES_DIR/terser/node_modules tools/terser/node_modules &&
@@ -842,6 +848,7 @@ file-whitespace:
             - '**/*.py'
             - '**/*.rs'
             - '**/*.rst'
+            - '**/*.scss'
             - '**/*.toml'
             - '**/*.webidl'
             - '**/*.yaml'
@@ -1007,21 +1014,6 @@ ignorefile-test:
         files-changed:
             - '.gitignore'
             - '.hgignore'
-
-agent-skills-sync:
-    description: Keep .claude/skills and .agents/skills in sync
-    platform: lint/opt
-    treeherder:
-        symbol: agent-skills-sync
-    run:
-        mach: lint -v -l agent-skills-sync -f treeherder -f json:/builds/worker/mozlint.json .claude/skills .agents/skills
-    when:
-        files-changed:
-            - '.claude/skills/**'
-            - '.agents/skills/**'
-            - 'tools/lint/agent-skills-sync.yml'
-            - 'tools/lint/agent-skills-sync/**'
-
 
 toolchain-parity:
     description: Ensure local-toolchain/local-fetch tasks cover all tier-1 host platforms

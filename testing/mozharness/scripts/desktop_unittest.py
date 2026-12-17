@@ -360,15 +360,6 @@ class DesktopUnittest(TestingMixin, MercurialScript, MozbaseMixin, CodeCoverageM
                 },
             ],
             [
-                ["--conditioned-profile"],
-                {
-                    "action": "store_true",
-                    "default": False,
-                    "dest": "conditioned_profile",
-                    "help": "run tests with a conditioned profile",
-                },
-            ],
-            [
                 ["--tag"],
                 {
                     "action": "append",
@@ -687,7 +678,7 @@ class DesktopUnittest(TestingMixin, MercurialScript, MozbaseMixin, CodeCoverageM
 
         return suite_test_paths
 
-    def _query_abs_base_cmd(self, suite_category, suite):
+    def _query_abs_base_cmd(self, suite_category, suite):  # noqa: PLR0912, PLR0915
         if self.binary_path:
             c = self.config
             dirs = self.query_abs_dirs()
@@ -883,9 +874,6 @@ class DesktopUnittest(TestingMixin, MercurialScript, MozbaseMixin, CodeCoverageM
 
             if c["crash_as_pass"]:
                 base_cmd.append("--crash-as-pass")
-
-            if c["conditioned_profile"]:
-                base_cmd.append("--conditioned-profile")
 
             if suite_category not in c["suite_definitions"]:
                 self.fatal("'%s' not defined in the config!")
