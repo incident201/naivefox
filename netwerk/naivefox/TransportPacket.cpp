@@ -32,6 +32,13 @@ using Bytes = TransportPacket::Bytes;
 using Headers = std::vector<std::pair<nsCString, nsCString>>;
 constexpr size_t kPacketLimit = 65536;
 constexpr size_t kPacketSlots = 16;
+constexpr size_t kMacSize = 16;
+constexpr size_t kUploadPrefix = 8 + kMacSize;
+constexpr size_t kUploadCipherLimit = kPacketLimit - kUploadPrefix;
+constexpr size_t kDownHeader = 8 + 4 + kMacSize;
+constexpr size_t kUploadReplySize = 8 + 8 + kMacSize;
+constexpr size_t kAuthReplyHeader = 8 + kMacSize + 4;
+constexpr uint64_t kCursorAckBlocks = 32;
 
 void Put32(Bytes& out, uint32_t value) {
   for (int shift = 24; shift >= 0; shift -= 8) out.push_back(value >> shift);
@@ -229,6 +236,7 @@ class TransportPacket::Impl final {
 
   struct Upload {
     uint64_t sequence, cursor;
+    std::array<uint8_t, 32> digest{};
     Bytes body;
     Headers headers;
     RefPtr<PacketRequest> request;
@@ -244,8 +252,16 @@ class TransportPacket::Impl final {
     if (callback) callback(status);
   }
 
-  bool MAC(const char* operation, uint64_t sequence, uint64_t cursor,
-           const Bytes& body, std::array<uint8_t, 32>& tag) {
+  static bool HashBytes(const uint8_t* data, size_t length,
+                        std::array<uint8_t, 32>& hash) {
+    static const uint8_t empty = 0;
+    return PK11_HashBuf(SEC_OID_SHA256, hash.data(), length ? data : &empty,
+                        length) == SECSuccess;
+  }
+
+  bool MACDigest(const char* operation, uint64_t sequence, uint64_t cursor,
+                 const std::array<uint8_t, 32>& hash,
+                 std::array<uint8_t, kMacSize>& tag) {
     if (!key) return false;
     Bytes message;
     for (const nsCString& field :
@@ -255,35 +271,54 @@ class TransportPacket::Impl final {
     }
     Put64(message, sequence);
     Put64(message, cursor);
-    std::array<uint8_t, 32> hash{};
-    static const uint8_t empty = 0;
-    if (PK11_HashBuf(SEC_OID_SHA256, hash.data(),
-                     body.empty() ? &empty : body.data(),
-                     body.size()) != SECSuccess)
-      return false;
     message.insert(message.end(), hash.begin(), hash.end());
+    std::array<uint8_t, 32> full{};
     SECItem input{siBuffer, message.data(), unsigned(message.size())};
-    SECItem output{siBuffer, tag.data(), unsigned(tag.size())};
-    return PK11_SignWithSymKey(key, CKM_SHA256_HMAC, nullptr, &output,
-                               &input) == SECSuccess &&
-           output.len == tag.size();
+    SECItem output{siBuffer, full.data(), unsigned(full.size())};
+    if (PK11_SignWithSymKey(key, CKM_SHA256_HMAC, nullptr, &output, &input) !=
+            SECSuccess ||
+        output.len != full.size()) {
+      return false;
+    }
+    std::copy_n(full.begin(), kMacSize, tag.begin());
+    return true;
   }
 
-  bool Verify(const char* operation, uint64_t sequence, uint64_t cursor,
-              const Bytes& body, const uint8_t* received) {
-    std::array<uint8_t, 32> tag{};
-    return MAC(operation, sequence, cursor, body, tag) &&
+  bool MACSpan(const char* operation, uint64_t sequence, uint64_t cursor,
+               const uint8_t* data, size_t length,
+               std::array<uint8_t, kMacSize>& tag) {
+    std::array<uint8_t, 32> hash{};
+    return HashBytes(data, length, hash) &&
+           MACDigest(operation, sequence, cursor, hash, tag);
+  }
+
+  bool VerifyDigest(const char* operation, uint64_t sequence, uint64_t cursor,
+                    const std::array<uint8_t, 32>& hash,
+                    const uint8_t* received) {
+    std::array<uint8_t, kMacSize> tag{};
+    return MACDigest(operation, sequence, cursor, hash, tag) &&
            NSS_SecureMemcmp(tag.data(), received, tag.size()) == 0;
   }
 
+  bool VerifySpan(const char* operation, uint64_t sequence, uint64_t cursor,
+                  const uint8_t* data, size_t length, const uint8_t* received) {
+    std::array<uint8_t, 32> hash{};
+    return HashBytes(data, length, hash) &&
+           VerifyDigest(operation, sequence, cursor, hash, received);
+  }
+
   bool SignedHeaders(const char* operation, uint64_t sequence, uint64_t cursor,
-                     const Bytes& body, Headers& headers) {
-    std::array<uint8_t, 32> tag{};
-    if (!MAC(operation, sequence, cursor, body, tag)) return false;
-    nsCString value;
-    value.AppendInt(cursor);
-    headers = {{"NaiveFox-Cursor"_ns, value},
+                     const uint8_t* data, size_t length, bool includeCursor,
+                     Headers& headers) {
+    std::array<uint8_t, kMacSize> tag{};
+    if (!MACSpan(operation, sequence, cursor, data, length, tag)) return false;
+    headers = {{"NaiveFox-Session"_ns, id},
                {"NaiveFox-MAC"_ns, Hex(tag.data(), tag.size())}};
+    if (includeCursor) {
+      nsCString value;
+      value.AppendInt(cursor);
+      headers.emplace_back("NaiveFox-Cursor"_ns, value);
+    }
     return true;
   }
 
@@ -331,15 +366,16 @@ class TransportPacket::Impl final {
   }
 
   bool SetupReply(const Bytes& response) {
-    if (response.size() < 44 ||
-        Get32(response.data() + 40) != response.size() - 44) {
-      return false;
-    }
-    Bytes flight(response.begin() + 44, response.end());
     if (id.IsEmpty()) {
+      if (response.size() < 44 ||
+          Get32(response.data() + 40) != response.size() - 44) {
+        return false;
+      }
+      const uint8_t* flight = response.data() + 44;
+      const size_t flightLen = response.size() - 44;
       id = Hex(response.data(), 32);
       down = Get64(response.data() + 32);
-      if (!down || !tls.Feed(flight.data(), flight.size()) ||
+      if (!down || !tls.Feed(flight, flightLen) ||
           tls.Handshake() != TransportTls::Progress::Ready)
         return false;
       std::array<uint8_t, 32> secret{};
@@ -353,6 +389,7 @@ class TransportPacket::Impl final {
       std::fill(secret.begin(), secret.end(), 0);
       if (!key) return false;
       Bytes plain;
+      plain.reserve(4 + auth.size());
       Put32(plain, auth.size());
       plain.insert(plain.end(), auth.begin(), auth.end());
       if (tls.Write(plain.data(), plain.size()) != int32_t(plain.size())) {
@@ -361,21 +398,31 @@ class TransportPacket::Impl final {
       auth.clear();
       setupBody = tls.TakeOutput(kPacketLimit);
       if (tls.PendingOutput() || setupBody.empty()) return false;
-      setupPath = "/api/packet/"_ns + id + "/auth"_ns;
-      if (!SignedHeaders("auth", 1, down, setupBody, setupHeaders))
+      setupPath = "/api/packet/auth"_ns;
+      if (!SignedHeaders("auth", 1, down, setupBody.data(), setupBody.size(),
+                         true, setupHeaders))
         return false;
       setupAttempts = 0;
       setupStarted = TimeStamp::Now();
       StartSetup();
       return true;
     }
+    if (response.size() < kAuthReplyHeader ||
+        Get32(response.data() + 8 + kMacSize) !=
+            response.size() - kAuthReplyHeader) {
+      return false;
+    }
+    const uint8_t* flight = response.data() + kAuthReplyHeader;
+    const size_t flightLen = response.size() - kAuthReplyHeader;
     const uint64_t cursor = Get64(response.data());
     if (cursor <= down ||
-        !Verify("auth-reply", 2, cursor, flight, response.data() + 8) ||
-        !tls.Feed(flight.data(), flight.size()) || !PumpPlain(false) ||
-        !hello || !cells.Empty())
+        !VerifySpan("auth-reply", 2, cursor, flight, flightLen,
+                    response.data() + 8) ||
+        !tls.Feed(flight, flightLen) || !PumpPlain(false) || !hello ||
+        !cells.Empty())
       return false;
     down = cursor;
+    ackedDown = cursor;
     authenticated = true;
     setupBody.clear();
     setupHeaders.clear();
@@ -426,14 +473,14 @@ class TransportPacket::Impl final {
     }
     ++generation;
     wire.clear();
-    nsCString path("/api/packet/");
-    path.Append(id);
-    path.AppendLiteral("/download?generation=");
+    ackedDown = std::max(ackedDown, down);
+    nsCString path("/api/packet/download?generation=");
     path.AppendInt(generation);
     path.AppendLiteral("&cursor=");
     path.AppendInt(down);
     Headers headers;
-    if (!SignedHeaders("download", generation, down, {}, headers)) {
+    if (!SignedHeaders("download", generation, down, nullptr, 0, false,
+                       headers)) {
       Fail(NS_ERROR_FAILURE);
       return;
     }
@@ -459,8 +506,8 @@ class TransportPacket::Impl final {
 
   bool ReceiveWire(const uint8_t* data, size_t length) {
     while (length) {
-      size_t target = 44;
-      if (wire.size() >= 44) {
+      size_t target = kDownHeader;
+      if (wire.size() >= kDownHeader) {
         const uint32_t size = Get32(wire.data() + 8);
         if (!size || size > kPacketLimit) return false;
         target += size;
@@ -469,14 +516,14 @@ class TransportPacket::Impl final {
       wire.insert(wire.end(), data, data + amount);
       data += amount;
       length -= amount;
-      if (wire.size() < 44) continue;
+      if (wire.size() < kDownHeader) continue;
       const uint32_t size = Get32(wire.data() + 8);
       if (!size || size > kPacketLimit) return false;
-      if (wire.size() < 44 + size) continue;
-      Bytes body(wire.begin() + 44, wire.end());
+      if (wire.size() < kDownHeader + size) continue;
+      const uint8_t* payload = wire.data() + kDownHeader;
       if (Get64(wire.data()) != down || down == UINT64_MAX ||
-          !Verify("down", down, 0, body, wire.data() + 12) ||
-          !tls.Feed(body.data(), body.size()) || !PumpPlain(true))
+          !VerifySpan("down", down, 0, payload, size, wire.data() + 12) ||
+          !tls.Feed(payload, size) || !PumpPlain(true))
         return false;
       ++down;
       wire.clear();
@@ -504,15 +551,15 @@ class TransportPacket::Impl final {
             p.Retry();
             return;
           }
-          if (response.size() != 48 ||
+          if (response.size() != kUploadReplySize ||
               Get64(response.data() + 8) != upload->sequence) {
             p.Fail(NS_ERROR_CORRUPTED_CONTENT);
             return;
           }
           const uint64_t next = Get64(response.data());
           if (next < 2 || next > p.nextUpload ||
-              !p.Verify("upload-reply", next, upload->sequence, upload->body,
-                        response.data() + 16)) {
+              !p.VerifyDigest("upload-reply", next, upload->sequence,
+                              upload->digest, response.data() + 16)) {
             p.Fail(NS_ERROR_CORRUPTED_CONTENT);
             return;
           }
@@ -527,9 +574,7 @@ class TransportPacket::Impl final {
           p.PumpUploads();
           if (!p.closed && p.writable) p.writable();
         });
-    nsCString path("/api/packet/");
-    path.Append(id);
-    path.AppendLiteral("/upload/");
+    nsCString path("/api/packet/upload/");
     path.AppendInt(upload->sequence);
     nsresult rv = upload->request->Start(config, cookies, path, &upload->body,
                                          upload->headers);
@@ -546,14 +591,22 @@ class TransportPacket::Impl final {
       auto upload = std::make_shared<Upload>();
       upload->sequence = nextUpload++;
       upload->cursor = down;
-      upload->body = tls.TakeOutput(kPacketLimit);
-      upload->started = TimeStamp::Now();
-      upload->retry = upload->started;
-      if (!SignedHeaders("upload", upload->sequence, upload->cursor,
-                         upload->body, upload->headers)) {
+      Bytes cipher = tls.TakeOutput(kUploadCipherLimit);
+      std::array<uint8_t, kMacSize> tag{};
+      if (!HashBytes(cipher.data(), cipher.size(), upload->digest) ||
+          !MACDigest("upload", upload->sequence, upload->cursor,
+                     upload->digest, tag)) {
         Fail(NS_ERROR_FAILURE);
         return;
       }
+      upload->body.reserve(kUploadPrefix + cipher.size());
+      Put64(upload->body, upload->cursor);
+      upload->body.insert(upload->body.end(), tag.begin(), tag.end());
+      upload->body.insert(upload->body.end(), cipher.begin(), cipher.end());
+      upload->headers = {{"NaiveFox-Session"_ns, id}};
+      upload->started = TimeStamp::Now();
+      upload->retry = upload->started;
+      ackedDown = std::max(ackedDown, upload->cursor);
       uploads.push_back(upload);
     }
     for (const auto& upload : uploads) {
@@ -574,7 +627,7 @@ class TransportPacket::Impl final {
   TransportConfig config;
   std::shared_ptr<TransportCookies> cookies;
   TransportTls tls;
-  wire::CellStreamDecoder cells;
+  wire::CellStreamDecoder cells{true};
   PK11SymKey* key = nullptr;
   nsCString id, setupPath;
   Bytes auth, setupBody, wire;
@@ -582,7 +635,8 @@ class TransportPacket::Impl final {
   RefPtr<PacketRequest> setupRequest, download;
   nsCOMPtr<nsITimer> retryTimer;
   std::deque<std::shared_ptr<Upload>> uploads;
-  uint64_t down = 0, generation = 0, nextUpload = 2, acknowledged = 2;
+  uint64_t down = 0, ackedDown = 0, generation = 0, nextUpload = 2,
+           acknowledged = 2;
   uint32_t setupAttempts = 0, downloadAttempts = 0;
   TimeStamp setupStarted, setupRetry, lastReceive, downloadRetry;
   bool closed = false, authenticated = false, hello = false;
@@ -650,14 +704,29 @@ bool TransportPacket::Blocked() const {
          p.nextUpload - p.acknowledged >= kPacketSlots ||
          p.tls.PendingOutput() > 128 * 1024;
 }
+bool TransportPacket::Idle() const {
+  const auto& p = *mImpl;
+  return p.uploads.empty() && !p.tls.PendingOutput();
+}
+bool TransportPacket::NeedsCursorAck() const {
+  const auto& p = *mImpl;
+  return !p.closed && p.authenticated && p.down >= p.ackedDown + kCursorAckBlocks;
+}
 bool TransportPacket::Send(const Bytes& body) {
   RefPtr self = this;
   if (Blocked()) return false;
-  auto& p = *mImpl;
   Bytes plain;
+  plain.reserve(4 + body.size());
   Put32(plain, body.size());
   plain.insert(plain.end(), body.begin(), body.end());
-  if (p.tls.Write(plain.data(), plain.size()) != int32_t(plain.size())) {
+  return SendPrefixed(plain);
+}
+bool TransportPacket::SendPrefixed(const Bytes& prefixed) {
+  RefPtr self = this;
+  if (Blocked()) return false;
+  auto& p = *mImpl;
+  if (p.tls.Write(prefixed.data(), prefixed.size()) !=
+      int32_t(prefixed.size())) {
     p.Fail(NS_ERROR_FAILURE);
     return false;
   }

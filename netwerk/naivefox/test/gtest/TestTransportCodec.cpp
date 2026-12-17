@@ -616,5 +616,80 @@ TEST_F(NaiveFoxTransportCodec, Http3RejectsInvalidLengthAndDetectsTruncation) {
   EXPECT_FALSE(decoder.Empty());
 }
 
+TEST_F(NaiveFoxTransportCodec, PacketCellStreamAcceptsExactFitAndRejectsOversize) {
+  using namespace mozilla::naivefox::wire;
+  CellStreamDecoder decoder(true);
+  std::vector<uint8_t> encoded;
+  Frame frame{Kind::Data, 1, 0, {1, 2, 3, 4, 5}};
+  const size_t exact = kCellHeader + frame.Size();
+  ASSERT_TRUE(EncodePrefixed(0, exact, {frame}, encoded));
+  ASSERT_EQ(encoded.size(), 4 + exact);
+  size_t seen = 0;
+  ASSERT_TRUE(decoder.Feed(encoded.data(), encoded.size(),
+                           [&](const std::vector<uint8_t>& body) {
+                             ++seen;
+                             EXPECT_EQ(body.size(), exact);
+                             return true;
+                           }));
+  EXPECT_EQ(seen, 1U);
+  EXPECT_TRUE(decoder.Empty());
+  const uint8_t tooSmall[] = {0, 0, 0, 15};
+  EXPECT_FALSE(decoder.Feed(tooSmall, sizeof(tooSmall),
+                            [](const std::vector<uint8_t>&) { return true; }));
+  CellStreamDecoder bigDecoder(true);
+  const uint32_t oversize = kPacketMaxCell + 1;
+  const uint8_t tooBig[] = {uint8_t(oversize >> 24), uint8_t(oversize >> 16),
+                            uint8_t(oversize >> 8), uint8_t(oversize)};
+  EXPECT_FALSE(bigDecoder.Feed(tooBig, sizeof(tooBig),
+                               [](const std::vector<uint8_t>&) { return true; }));
+}
+
+TEST_F(NaiveFoxTransportCodec, PacketStreamThresholdsCreditAndDropsPostFinCredit) {
+  using namespace mozilla::naivefox::wire;
+  StreamState stream(1, false, true);
+  ASSERT_TRUE(stream.Receive({Kind::Opened, 1, 0, {}}));
+  std::vector<uint8_t> chunk(65536, 0x22);
+  ASSERT_TRUE(stream.Receive({Kind::Data, 1, 0, chunk}));
+  ASSERT_TRUE(stream.Delivered(chunk.size()));
+  EXPECT_EQ(stream.PendingCredit(), chunk.size());
+  EXPECT_FALSE(stream.NeedsCreditWake());
+  uint32_t seq = chunk.size();
+  while (!stream.NeedsCreditWake()) {
+    ASSERT_TRUE(stream.Receive({Kind::Data, 1, seq, chunk}));
+    ASSERT_TRUE(stream.Delivered(chunk.size()));
+    seq += chunk.size();
+  }
+  EXPECT_GE(stream.PendingCredit(), kPacketCreditThreshold);
+  Frame credit;
+  ASSERT_TRUE(stream.TakeCredit(credit));
+  EXPECT_FALSE(stream.NeedsCreditWake());
+  ASSERT_TRUE(stream.Receive({Kind::Data, 1, seq, {7, 8}}));
+  ASSERT_TRUE(stream.Receive({Kind::Fin, 1, seq + 2, {}}));
+  ASSERT_TRUE(stream.Delivered(2));
+  EXPECT_EQ(stream.PendingCredit(), 0U);
+  EXPECT_FALSE(stream.TakeCredit(credit));
+}
+
+TEST_F(NaiveFoxTransportCodec, PacketAdaptivePaddingProtectsSmallAndSkipsBulk) {
+  using namespace mozilla::naivefox::wire;
+  size_t first = PacketPaddedCapacity(36);
+  bool varied = false;
+  for (int i = 0; i < 32; ++i) {
+    const size_t c = PacketPaddedCapacity(36);
+    EXPECT_GE(c, 36U + 32U);
+    EXPECT_LE(c, 36U + 416U);
+    varied |= (c != first);
+  }
+  EXPECT_TRUE(varied);
+  for (int i = 0; i < 16; ++i) {
+    const size_t c = PacketPaddedCapacity(1500);
+    EXPECT_GE(c, 1500U + 64U);
+    EXPECT_LE(c, 1500U + 576U);
+  }
+  EXPECT_EQ(PacketPaddedCapacity(kPacketPadThreshold), kPacketPadThreshold);
+  EXPECT_EQ(PacketPaddedCapacity(16384), 16384U);
+  EXPECT_EQ(PacketPaddedCapacity(kPacketMaxCell), kPacketMaxCell);
+}
+
 }  // namespace
 }  // namespace mozilla::naivefox::wire

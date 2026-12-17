@@ -28,7 +28,10 @@ class TransportPacket final {
                  std::shared_ptr<TransportCookies> aCookies,
                  const Bytes& aAuth);
   bool Send(const Bytes& aBody);
+  bool SendPrefixed(const Bytes& aPrefixedBody);
   bool Blocked() const;
+  bool Idle() const;
+  bool NeedsCursorAck() const;
   const nsCString& SessionID() const;
   void Close();
 

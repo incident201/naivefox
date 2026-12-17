@@ -74,20 +74,21 @@ func (f *fixture) once(key string) bool {
 	return true
 }
 func (f *fixture) gapUpload(r *http.Request, body []byte) (*http.Response, error) {
-	prefix, suffix, ok := strings.Cut(r.URL.Path, "/upload/")
+	_, suffix, ok := strings.Cut(r.URL.Path, "/upload/")
 	sequence, err := strconv.ParseUint(suffix, 10, 64)
-	if !ok || err != nil {
+	sessionKey := r.Header.Get("NaiveFox-Session")
+	if !ok || err != nil || sessionKey == "" {
 		return nil, errors.New("invalid packet upload path")
 	}
 	f.mu.Lock()
 	if f.packetGaps == nil {
 		f.packetGaps = make(map[string]*packetGap)
 	}
-	gap := f.packetGaps[prefix]
+	gap := f.packetGaps[sessionKey]
 	first := false
 	if gap == nil && len(body) >= 32768 && len(f.packetGaps) < 32 {
 		gap = &packetGap{sequence: sequence, until: time.Now().Add(1200 * time.Millisecond), receipts: make(map[uint64]bool)}
-		f.packetGaps[prefix] = gap
+		f.packetGaps[sessionKey] = gap
 		first = true
 		f.stats["packet_gap_held"]++
 	}
@@ -126,9 +127,9 @@ func (f *fixture) gapUpload(r *http.Request, body []byte) (*http.Response, error
 	if err != nil || response.StatusCode != http.StatusOK {
 		return response, err
 	}
-	reply, err := io.ReadAll(io.LimitReader(response.Body, 49))
+	reply, err := io.ReadAll(io.LimitReader(response.Body, 33))
 	response.Body.Close()
-	if err != nil || len(reply) != 48 || binary.BigEndian.Uint64(reply[8:16]) != sequence {
+	if err != nil || len(reply) != 32 || binary.BigEndian.Uint64(reply[8:16]) != sequence {
 		return nil, errors.New("invalid packet receipt")
 	}
 	response.Body = io.NopCloser(bytes.NewReader(reply))
@@ -187,8 +188,9 @@ func (f *fixture) packetRound(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	setup := r.URL.Path == "/api/packet" || strings.HasSuffix(r.URL.Path, "/auth")
+	faultKey := "post " + r.Header.Get("NaiveFox-Session") + " " + r.URL.Path
 	if f.mode == "packet-loss" && response.StatusCode == 200 &&
-		(setup || strings.HasSuffix(r.URL.Path, "/upload/2")) && f.once("post "+r.URL.Path) {
+		(setup || strings.HasSuffix(r.URL.Path, "/upload/2")) && f.once(faultKey) {
 		_, err := io.Copy(io.Discard, response.Body)
 		response.Body.Close()
 		if err != nil {
@@ -322,9 +324,10 @@ func main() {
 			http.Error(w, "fixture upstream failure", 502)
 		},
 		ModifyResponse: func(r *http.Response) error {
+			sessionKey := r.Request.Header.Get("NaiveFox-Session")
 			if f.mode == "packet-loss" && strings.HasSuffix(r.Request.URL.Path, "/download") &&
 				r.Request.URL.Query().Get("generation") == "2" && r.StatusCode == 200 &&
-				f.once("connection "+r.Request.URL.Path) {
+				f.once("connection "+sessionKey+" "+r.Request.URL.Path) {
 				remote := r.Request.RemoteAddr
 				time.AfterFunc(10*time.Millisecond, func() {
 					connMu.Lock()
@@ -340,7 +343,7 @@ func main() {
 			}
 
 			if f.mode == "packet-loss" && strings.HasSuffix(r.Request.URL.Path, "/download") &&
-				r.StatusCode == 200 && f.once("get "+r.Request.URL.Path) {
+				r.StatusCode == 200 && f.once("get "+sessionKey+" "+r.Request.URL.Path) {
 				r.Body = cutBody{io.LimitReader(r.Body, 91), r.Body}
 				f.count("packet_cut_downloads")
 			}

@@ -23,7 +23,8 @@ bool CellStreamDecoder::Feed(
     if (mPrefixBytes < 4) {
       return true;
     }
-    if (!ValidRealtimeDownCapacity(mLength)) {
+    if (mPacket ? (mLength < kCellHeader || mLength > kPacketMaxCell)
+                : !ValidRealtimeDownCapacity(mLength)) {
       return false;
     }
     const size_t count = std::min(aLength, size_t(mLength) - mBody.size());
@@ -111,8 +112,11 @@ bool UploadBuffer::CopyTo(uint8_t* aData, size_t aLength) const {
   return true;
 }
 
-bool Encode(uint32_t aSequence, size_t aCapacity,
-            const std::vector<Frame>& aFrames, std::vector<uint8_t>& aOutput) {
+namespace {
+
+bool EncodeAt(uint32_t aSequence, size_t aCapacity,
+              const std::vector<Frame>& aFrames, size_t aPrefix,
+              std::vector<uint8_t>& aOutput) {
   if (aCapacity < kCellHeader || aCapacity > kMaxCell ||
       aFrames.size() > kMaxFrames) {
     return false;
@@ -126,36 +130,66 @@ bool Encode(uint32_t aSequence, size_t aCapacity,
     used += frame.Size();
   }
 
-  std::vector<uint8_t> output(aCapacity);
+  std::vector<uint8_t> output(aPrefix + aCapacity);
+  uint8_t* cell = output.data() + aPrefix;
   // NSS limits one DRBG request to 65536 bytes.
   for (size_t offset = used; offset < aCapacity;) {
     const size_t length = std::min(aCapacity - offset, size_t{65536});
-    if (PK11_GenerateRandom(output.data() + offset, static_cast<int>(length)) !=
+    if (PK11_GenerateRandom(cell + offset, static_cast<int>(length)) !=
         SECSuccess) {
       return false;
     }
     offset += length;
   }
-  std::memcpy(output.data(), "NFOX", 4);
-  WriteUint32(output.data() + 4, aSequence);
-  WriteUint32(output.data() + 8, static_cast<uint32_t>(used));
-  output[12] = static_cast<uint8_t>(aFrames.size() >> 8);
-  output[13] = static_cast<uint8_t>(aFrames.size());
+  std::memcpy(cell, "NFOX", 4);
+  WriteUint32(cell + 4, aSequence);
+  WriteUint32(cell + 8, static_cast<uint32_t>(used));
+  cell[12] = static_cast<uint8_t>(aFrames.size() >> 8);
+  cell[13] = static_cast<uint8_t>(aFrames.size());
   size_t pos = kCellHeader;
   for (const Frame& frame : aFrames) {
-    output[pos] = static_cast<uint8_t>(frame.kind);
-    WriteUint32(output.data() + pos + 4, frame.stream);
-    WriteUint32(output.data() + pos + 8, frame.sequence);
-    WriteUint32(output.data() + pos + 12,
-                static_cast<uint32_t>(frame.body.size()));
+    cell[pos] = static_cast<uint8_t>(frame.kind);
+    WriteUint32(cell + pos + 4, frame.stream);
+    WriteUint32(cell + pos + 8, frame.sequence);
+    WriteUint32(cell + pos + 12, static_cast<uint32_t>(frame.body.size()));
     if (!frame.body.empty()) {
-      std::memcpy(output.data() + pos + kFrameHeader, frame.body.data(),
+      std::memcpy(cell + pos + kFrameHeader, frame.body.data(),
                   frame.body.size());
     }
     pos += frame.Size();
   }
   aOutput = std::move(output);
   return true;
+}
+
+}  // namespace
+
+bool Encode(uint32_t aSequence, size_t aCapacity,
+            const std::vector<Frame>& aFrames, std::vector<uint8_t>& aOutput) {
+  return EncodeAt(aSequence, aCapacity, aFrames, 0, aOutput);
+}
+
+bool EncodePrefixed(uint32_t aSequence, size_t aCapacity,
+                    const std::vector<Frame>& aFrames,
+                    std::vector<uint8_t>& aOutput) {
+  if (!EncodeAt(aSequence, aCapacity, aFrames, 4, aOutput)) {
+    return false;
+  }
+  WriteUint32(aOutput.data(), static_cast<uint32_t>(aCapacity));
+  return true;
+}
+
+size_t PacketPaddedCapacity(size_t aUsed) {
+  if (aUsed >= kPacketPadThreshold || aUsed >= kPacketMaxCell) {
+    return aUsed;
+  }
+  uint8_t raw[2] = {0, 0};
+  if (PK11_GenerateRandom(raw, sizeof(raw)) != SECSuccess) {
+    return aUsed;
+  }
+  const size_t r = (size_t(raw[0]) << 8) | raw[1];
+  const size_t pad = aUsed < 512 ? (32 + (r % 385)) : (64 + (r % 513));
+  return std::min(aUsed + pad, kPacketMaxCell);
 }
 
 bool Decode(uint32_t aExpectedSequence, size_t aExpectedCapacity,
@@ -242,6 +276,9 @@ bool StreamState::Receive(const Frame& aFrame) {
         return Fail();
       }
       mReceivedFin = true;
+      if (mPacket) {
+        mPendingCredit = 0;
+      }
       return true;
     case Kind::Reset:
       if (aFrame.sequence != 0 || !aFrame.body.empty()) {
@@ -303,7 +340,9 @@ bool StreamState::Delivered(uint32_t aBytes) {
     return Fail();
   }
   mBufferedBytes -= aBytes;
-  mPendingCredit += aBytes;
+  if (!mPacket || !mReceivedFin) {
+    mPendingCredit += aBytes;
+  }
   return true;
 }
 
