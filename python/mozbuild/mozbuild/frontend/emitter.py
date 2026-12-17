@@ -111,6 +111,8 @@ class _FileExistenceCache:
         self._listings = {}
 
     def exists(self, path):
+        if os.environ.get("NAIVEFOX_TRACE_FILE_EXISTENCE") == "1":
+            return os.path.exists(path)
         dirname, name = os.path.split(path)
         listing = self._listings.get(dirname)
         if listing is None:

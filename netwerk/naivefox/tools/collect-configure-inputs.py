@@ -114,6 +114,7 @@ def main() -> int:
     ]
     environment = os.environ.copy()
     environment["NAIVEFOX_ENABLE_TESTS"] = "0"
+    environment["NAIVEFOX_TRACE_FILE_EXISTENCE"] = "1"
     environment["MOZCONFIG"] = str(mozconfig)
     environment["NAIVEFOX_OBJDIR"] = str(objdir)
     try:
