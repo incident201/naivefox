@@ -297,7 +297,7 @@ class MozbuildObject(ProcessExecutionMixin):
         dep_file = "%s.in" % backend_file
         return self.build_out_of_date(backend_file, dep_file)
 
-    def ensure_backend_current(self):
+    def ensure_backend_current(self, append_env=None):
         backends = self.substs.get("BUILD_BACKENDS", [])
         if not any(
             self.backend_out_of_date(
@@ -316,6 +316,7 @@ class MozbuildObject(ProcessExecutionMixin):
             [self.substs["PYTHON3"], mozpath.join(self.topobjdir, "config.status")],
             cwd=self.topobjdir,
             pass_thru=True,
+            append_env=append_env,
         )
 
     @property
@@ -829,7 +830,7 @@ class MozbuildObject(ProcessExecutionMixin):
 
         return num_jobs
 
-    def _run_make(
+    def _run_make(  # noqa: PLR0913
         self,
         directory=None,
         filename=None,
@@ -1286,4 +1287,7 @@ class ExecutionSummary(dict):
         return self._summary_format.format(**self)
 
     def __getattr__(self, key):
-        return self[key]
+        try:
+            return self[key]
+        except KeyError:
+            raise AttributeError(key) from None

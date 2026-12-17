@@ -349,46 +349,13 @@ static nsresult OverrideAllowedForHost(
   return NS_OK;
 }
 
-// This function assumes that we will only use the SPDY connection coalescing
-// feature on connections where we have negotiated SPDY using NPN. If we ever
-// talk SPDY without having negotiated it with SPDY, this code will give wrong
-// and perhaps unsafe results.
-//
-// Returns SECSuccess on the initial handshake of all connections, on
-// renegotiations for any connections where we did not negotiate SPDY, or on any
-// SPDY connection where the server's certificate did not change.
-//
-// Prohibit changing the server cert only if we negotiated SPDY,
-// in order to support SPDY's cross-origin connection pooling.
-static SECStatus BlockServerCertChangeForSpdy(
+// Refuses a change of server certificate during renegotiation.
+static SECStatus BlockServerCertChangeOnRenegotiation(
     NSSSocketControl* socketControl, const nsTArray<uint8_t>& serverCertDER) {
   if (!socketControl->IsHandshakeCompleted()) {
     // first handshake on this connection, not a
     // renegotiation.
     return SECSuccess;
-  }
-
-  // Filter out sockets that did not neogtiate SPDY via NPN
-  nsCOMPtr<nsITransportSecurityInfo> securityInfo;
-  nsresult rv = socketControl->GetSecurityInfo(getter_AddRefs(securityInfo));
-  MOZ_ASSERT(NS_SUCCEEDED(rv), "GetSecurityInfo() failed during renegotiation");
-  if (NS_FAILED(rv) || !securityInfo) {
-    PR_SetError(SEC_ERROR_LIBRARY_FAILURE, 0);
-    return SECFailure;
-  }
-  nsAutoCString negotiatedNPN;
-  rv = securityInfo->GetNegotiatedNPN(negotiatedNPN);
-  MOZ_ASSERT(NS_SUCCEEDED(rv),
-             "GetNegotiatedNPN() failed during renegotiation");
-
-  if (NS_SUCCEEDED(rv) && !StringBeginsWith(negotiatedNPN, "spdy/"_ns)) {
-    return SECSuccess;
-  }
-  // If GetNegotiatedNPN() failed we will assume spdy for safety's safe
-  if (NS_FAILED(rv)) {
-    MOZ_LOG(gPIPNSSLog, LogLevel::Debug,
-            ("BlockServerCertChangeForSpdy failed GetNegotiatedNPN() call."
-             " Assuming spdy."));
   }
 
   // Check to see if the cert has actually changed
@@ -408,7 +375,7 @@ static SECStatus BlockServerCertChangeForSpdy(
 
   // Report an error - changed cert is confirmed
   MOZ_LOG(gPIPNSSLog, LogLevel::Debug,
-          ("SPDY refused to allow new cert during renegotiation"));
+          ("refused to allow new cert during renegotiation"));
   PR_SetError(SSL_ERROR_RENEGOTIATION_NOT_ALLOWED, 0);
   return SECFailure;
 }
@@ -495,6 +462,138 @@ void GatherCertificateTransparencyTelemetry(
   }
 }
 
+class CertificateTelemetryTrustDomain : public TrustDomain {
+ public:
+  void UpdateTelemetry() {
+    if (mUsedRSAPKCS1) {
+      mozilla::glean::tls::cert_chain_signature_rsa_pkcs1.AddToNumerator(1);
+    }
+    if (mUsedRSAPSS) {
+      mozilla::glean::tls::cert_chain_signature_rsa_pss.AddToNumerator(1);
+    }
+    if (mUsedECDSAP256) {
+      mozilla::glean::tls::cert_chain_signature_ecdsa_p256.AddToNumerator(1);
+    }
+    if (mUsedECDSAP384) {
+      mozilla::glean::tls::cert_chain_signature_ecdsa_p384.AddToNumerator(1);
+    }
+    if (mUsedECDSAP521) {
+      mozilla::glean::tls::cert_chain_signature_ecdsa_p521.AddToNumerator(1);
+    }
+    if (mUsedMLDSA44) {
+      mozilla::glean::tls::cert_chain_signature_mldsa44.AddToNumerator(1);
+    }
+    if (mUsedMLDSA65) {
+      mozilla::glean::tls::cert_chain_signature_mldsa65.AddToNumerator(1);
+    }
+    if (mUsedMLDSA87) {
+      mozilla::glean::tls::cert_chain_signature_mldsa87.AddToNumerator(1);
+    }
+  }
+
+  Result GetCertTrust(EndEntityOrCA, const CertPolicyId&, Input,
+                      TrustLevel&) override {
+    return Result::FATAL_ERROR_LIBRARY_FAILURE;
+  }
+
+  Result FindIssuer(Input, IssuerChecker&, Time) override {
+    return Result::FATAL_ERROR_LIBRARY_FAILURE;
+  }
+
+  Result CheckRevocation(EndEntityOrCA, const CertID&, Time, Duration,
+                         const Input*, const Input*) override {
+    return Result::FATAL_ERROR_LIBRARY_FAILURE;
+  }
+
+  Result IsChainValid(const DERArray&, Time, const CertPolicyId&) override {
+    return Result::FATAL_ERROR_LIBRARY_FAILURE;
+  }
+
+  Result DigestBuf(Input, DigestAlgorithm, uint8_t*, size_t) override {
+    return Result::FATAL_ERROR_LIBRARY_FAILURE;
+  }
+
+  Result CheckSignatureDigestAlgorithm(DigestAlgorithm, EndEntityOrCA,
+                                       Time) override {
+    return Success;
+  }
+
+  Result CheckECDSACurveIsAcceptable(EndEntityOrCA, NamedCurve curve) override {
+    switch (curve) {
+      case NamedCurve::secp256r1:
+        mUsedECDSAP256 = true;
+        break;
+      case NamedCurve::secp384r1:
+        mUsedECDSAP384 = true;
+        break;
+      case NamedCurve::secp521r1:
+        mUsedECDSAP521 = true;
+        break;
+    }
+    return Success;
+  }
+
+  pkix::Result VerifyECDSASignedData(Input, DigestAlgorithm, Input,
+                                     Input) override {
+    return Success;
+  }
+
+  pkix::Result CheckRSAPublicKeyModulusSizeInBits(EndEntityOrCA,
+                                                  unsigned int) override {
+    return Success;
+  }
+
+  pkix::Result VerifyRSAPKCS1SignedData(Input, DigestAlgorithm, Input,
+                                        Input) override {
+    mUsedRSAPKCS1 = true;
+    return Success;
+  }
+
+  pkix::Result VerifyRSAPSSSignedData(Input, DigestAlgorithm, Input,
+                                      Input) override {
+    mUsedRSAPSS = true;
+    return Success;
+  }
+
+  pkix::Result CheckMLDSAParameterSetIsAcceptable(
+      EndEntityOrCA, MLDSAParameterSet parameterSet) override {
+    switch (parameterSet) {
+      case MLDSAParameterSet::ml_dsa_44:
+        mUsedMLDSA44 = true;
+        break;
+      case MLDSAParameterSet::ml_dsa_65:
+        mUsedMLDSA65 = true;
+        break;
+      case MLDSAParameterSet::ml_dsa_87:
+        mUsedMLDSA87 = true;
+        break;
+    }
+    return Success;
+  }
+
+  pkix::Result VerifyMLDSASignedData(Input, MLDSAParameterSet, Input,
+                                     Input) override {
+    return Success;
+  }
+
+  pkix::Result CheckValidityIsAcceptable(Time, Time, EndEntityOrCA,
+                                         KeyPurposeId) override {
+    return pkix::Result::FATAL_ERROR_LIBRARY_FAILURE;
+  }
+
+  void NoteAuxiliaryExtension(AuxiliaryExtension, Input) override {}
+
+ private:
+  bool mUsedRSAPKCS1 = false;
+  bool mUsedRSAPSS = false;
+  bool mUsedECDSAP256 = false;
+  bool mUsedECDSAP384 = false;
+  bool mUsedECDSAP521 = false;
+  bool mUsedMLDSA44 = false;
+  bool mUsedMLDSA65 = false;
+  bool mUsedMLDSA87 = false;
+};
+
 // This function collects telemetry about certs. It will be called on one of
 // CertVerificationThread.
 static void CollectCertTelemetry(
@@ -580,6 +679,49 @@ static void CollectCertTelemetry(
       mozilla::glean::verification_used_cert_from::pkcs11_module.AddToNumerator(
           1);
     }
+
+    // Gather telemetry on what signature algorithms were used in signatures on
+    // certificates. This involves looking at issuer subject public key infos
+    // for ECDSA and ML-DSA and at the signatures themselves for RSA-PKCS#1v1.5
+    // and RSA-PSS.
+    CertificateTelemetryTrustDomain trustDomain;
+    for (size_t i = 0; i < aBuiltCertChain.Length(); i++) {
+      const nsTArray<uint8_t>& certDER(aBuiltCertChain[i]);
+      Input certInput;
+      if (certInput.Init(certDER.Elements(), certDER.Length()) != Success) {
+        continue;
+      }
+      BackCert cert(
+          certInput,
+          i == 0 ? EndEntityOrCA::MustBeEndEntity : EndEntityOrCA::MustBeCA,
+          nullptr);
+      if (cert.Init() != Success) {
+        continue;
+      }
+      // Only gather signature algorithm telemetry for certificate issuers.
+      if (i > 0) {
+        (void)CheckSubjectPublicKeyInfo(cert.GetSubjectPublicKeyInfo(),
+                                        trustDomain, EndEntityOrCA::MustBeCA);
+      }
+      // Ignore the signature on the root.
+      if (i < aBuiltCertChain.Length() - 1) {
+        const nsTArray<uint8_t>& issuerDER(aBuiltCertChain[i + 1]);
+        Input issuerInput;
+        if (issuerInput.Init(issuerDER.Elements(), issuerDER.Length()) !=
+            Success) {
+          continue;
+        }
+        BackCert issuer(issuerInput, EndEntityOrCA::MustBeCA, nullptr);
+        if (issuer.Init() != Success) {
+          continue;
+        }
+        // This doesn't actually verify anything. The trust domain gathers
+        // telemetry on what signature algorithms are used.
+        (void)VerifySignedData(trustDomain, cert.GetSignedData(),
+                               issuer.GetSubjectPublicKeyInfo());
+      }
+    }
+    trustDomain.UpdateTelemetry();
   }
 
   if ((aCertVerificationResult == Success ||
@@ -925,7 +1067,7 @@ SECStatus AuthCertificateHook(void* arg, PRFileDesc* fd, PRBool checkSig,
   nsTArray<nsTArray<uint8_t>> peerCertsBytes =
       CreateCertBytesArray(peerCertChain);
 
-  if (BlockServerCertChangeForSpdy(socketInfo, peerCertsBytes[0]) !=
+  if (BlockServerCertChangeOnRenegotiation(socketInfo, peerCertsBytes[0]) !=
       SECSuccess) {
     return SECFailure;
   }

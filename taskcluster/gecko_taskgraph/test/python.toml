@@ -47,6 +47,8 @@ subsuite = "taskgraph"
 
 ["test_transforms_perftest.py"]
 
+["test_transforms_ab_tasks.py"]
+
 ["test_transforms_raptor.py"]
 
 ["test_transforms_raptor_ab.py"]
@@ -59,6 +61,8 @@ subsuite = "taskgraph"
 
 ["test_transforms_test.py"]
 
+["test_util_ab.py"]
+
 ["test_util_attributes.py"]
 
 ["test_util_backstop.py"]
@@ -70,6 +74,8 @@ subsuite = "taskgraph"
 ["test_util_partials.py"]
 
 ["test_util_partners.py"]
+
+["test_util_partner_releases.py"]
 
 ["test_util_runnable_jobs.py"]
 

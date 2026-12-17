@@ -163,11 +163,6 @@ mozilla::UniquePtr<mozilla::ProfileChunkedBuffer> profiler_capture_backtrace() {
   return nullptr;
 }
 
-mozilla::ProfileBufferControlledChunkManager*
-profiler_get_controlled_chunk_manager() {
-  return nullptr;
-}
-
 template mozilla::ProfileBufferBlockIndex AddMarkerToBuffer(
     mozilla::ProfileChunkedBuffer&, const mozilla::ProfilerString8View&,
     const mozilla::MarkerCategory&, mozilla::MarkerOptions&&,

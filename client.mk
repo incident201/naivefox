@@ -46,6 +46,7 @@ endif
 # The default rule is build
 build:
 ifdef MOZBUILD_MANAGE_SCCACHE_DAEMON
+	@echo 'BUILDSTATUS START_SccacheServer start'
 	# Terminate any sccache server that might still be around.
 	-$(SCCACHE_STOP) > /dev/null 2>&1
 	# Start a new server, ensuring it gets the jobserver file descriptors
@@ -53,15 +54,20 @@ ifdef MOZBUILD_MANAGE_SCCACHE_DAEMON
 	# the command doesn't run in that case)
 	mkdir -p $(UPLOAD_PATH)
 	$(if $(findstring n,$(filter-out --%, $(MAKEFLAGS))),,+)env SCCACHE_LOG=sccache=debug SCCACHE_ERROR_LOG=$(UPLOAD_PATH)/sccache.log SCCACHE_LOG_MILLIS=true $(MOZBUILD_MANAGE_SCCACHE_DAEMON) --start-server
+	@echo 'BUILDSTATUS END_SccacheServer start'
 endif
 	### Build it
-	+$(MOZ_MAKE) $(SCCACHE_STOP_ON_FAILURE)
 ifdef MOZ_AUTOMATION
+	+$(MOZ_MAKE) default automation-parallel $(SCCACHE_STOP_ON_FAILURE)
 	+$(MOZ_MAKE) automation/build $(SCCACHE_STOP_ON_FAILURE)
+else
+	+$(MOZ_MAKE) $(SCCACHE_STOP_ON_FAILURE)
 endif
 ifdef MOZBUILD_MANAGE_SCCACHE_DAEMON
+	@echo 'BUILDSTATUS START_SccacheServer stop'
 	# Terminate sccache server. This prints sccache stats.
 	-$(SCCACHE_STOP)
+	@echo 'BUILDSTATUS END_SccacheServer stop'
 endif
 
 .PHONY: \

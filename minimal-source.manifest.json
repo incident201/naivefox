@@ -1,10 +1,10 @@
 {
   "counts": {
     "executable_files": 134,
-    "files": 22497
+    "files": 22383
   },
-  "evidence_commit": "6160ad7090b8de8d421fb9c26090e1e8f803a829",
-  "evidence_source_commit": "6127305a79bce586071e57e85f5193ca0d1b8c2c",
+  "evidence_commit": "4dbc983a1e4b714538b52dc8658626acdb1020f1",
+  "evidence_source_commit": "c84901af088e381cebc38980fe0c02fed97dc2fc",
   "files": [
     {
       "mode": "0644",
@@ -29,12 +29,12 @@
     {
       "mode": "0644",
       "path": "Cargo.lock",
-      "sha256": "dfbf4491523daafd1d80d4a4acd129c729b287fadbad0f541ff456eb297cbf02"
+      "sha256": "b4fa9b2b941d43e6b31438b8024cbad95cbf140cf3805515b31b194c889a6ad9"
     },
     {
       "mode": "0644",
       "path": "Cargo.toml",
-      "sha256": "ed0f9b734070cb259acadfc3956abc564d4f08b1fe6bd91cee1387ca17689098"
+      "sha256": "411a2ebbccac45b2c3ecf2c5ac689c9acd19333513d47edaa48915a37f892d9f"
     },
     {
       "mode": "0644",
@@ -44,7 +44,7 @@
     {
       "mode": "0644",
       "path": "Makefile.in",
-      "sha256": "16c8bb8784fe231328bbb44c706b38858c3c5c6bebc443eba213331b2c64dbb3"
+      "sha256": "4b487ff6c3b0f9a4c26db4182d8619a2f67f965ff3fa48f085f63873002c9aae"
     },
     {
       "mode": "0644",
@@ -119,12 +119,12 @@
     {
       "mode": "0755",
       "path": "build/build-clang/build-clang.py",
-      "sha256": "3a5233dc1a75720ef05b427c02f242428b694cb1e00f099e366749c13724e9e5"
+      "sha256": "b0ad69faeaaed91822dbeb6248310501d8c015535b597501e903e32b44603e84"
     },
     {
       "mode": "0644",
-      "path": "build/build-clang/clang-19.json",
-      "sha256": "69beb92570520e6591b231ac430b3d7b37ae3ff522dccc34455c82ab2d1f0f00"
+      "path": "build/build-clang/clang-20.json",
+      "sha256": "266ca9f62bb38b5296829dbd93157f511332f0f65739b05588133356a2a2e70d"
     },
     {
       "mode": "0644",
@@ -239,7 +239,7 @@
     {
       "mode": "0644",
       "path": "build/build-rust/Zprofile.patch",
-      "sha256": "422468e42edfea5270d31c9a787bd0c528b46a81d5f9772825ebb96e5c6ac032"
+      "sha256": "bc3c038c36fd393e9bcd54a00440a793688a2afa8c8413e4d93b84563d9b0050"
     },
     {
       "mode": "0644",
@@ -275,6 +275,11 @@
       "mode": "0644",
       "path": "build/cargo-linker.bat",
       "sha256": "d8b4444f0349027553342392fa0a3d88c58b28e89da506dd701a267b9d0404b8"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/.clang-format",
+      "sha256": "1b2d59e65f7b6c363bbab45a7a1057d0f4a1be3adb307b8320c0951ac5721069"
     },
     {
       "mode": "0644",
@@ -529,7 +534,7 @@
     {
       "mode": "0644",
       "path": "build/clang-plugin/MozCheckAction.cpp",
-      "sha256": "b60c4d416a918a8ae68a7e5562b859a050fd95f07c9ac66ad4209a8435d47f2b"
+      "sha256": "339554b4a21da87fa5c56b42cd58eeca02fb7ef0d16a3f367df4668d411955b1"
     },
     {
       "mode": "0644",
@@ -854,7 +859,7 @@
     {
       "mode": "0644",
       "path": "build/clang-plugin/Utils.h",
-      "sha256": "7e8a388fc64ca70013e9ef4c48e9ccd48137836b13a48f2ce5b50e2d6fc3343b"
+      "sha256": "4780a7776b56f2c945c08f5afb5379ab06672b0d406ac54d3539b2b5ee8a13ec"
     },
     {
       "mode": "0644",
@@ -865,6 +870,16 @@
       "mode": "0644",
       "path": "build/clang-plugin/VariableUsageHelpers.h",
       "sha256": "0fbe0f5a8bb28929c35a578e3af9861ccd8db2ea10bef40986a3eb86b4f5c007"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/alpha/AlphaChecks.inc",
+      "sha256": "d32f7980421eafc1b3fba8990218007b3a7270da68c8c3e7999cc2c32f457aa8"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/alpha/AlphaIncludes.inc",
+      "sha256": "51a31ba819a0182d138f8d14498ba3a97db95bd83b01f4fa675a709538c343da"
     },
     {
       "mode": "0644",
@@ -888,6 +903,11 @@
     },
     {
       "mode": "0644",
+      "path": "build/clang-plugin/alpha/sources.mozbuild",
+      "sha256": "b8cf7c35987c8b4c029f6921ebcc969013b0e2a35a279dfdbc468a12fc76e386"
+    },
+    {
+      "mode": "0644",
       "path": "build/clang-plugin/alpha/tests/TestNonStdMove.cpp",
       "sha256": "350476fc02d32080ff6907184ae4c536648a3cdd0f5ba6ef0bb09d6a41a07507"
     },
@@ -895,6 +915,41 @@
       "mode": "0644",
       "path": "build/clang-plugin/alpha/tests/TestTempRefPtr.cpp",
       "sha256": "21801d70089438c8070283ce406cee0182813a7e6cc4c0677f35a0d4ee1d0ec0"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/alpha/tests/sources.mozbuild",
+      "sha256": "21dfb4bd3761686c4f480c0db87152a13dccfe0e68f290674ecffb9d1672a16e"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/external/CustomAttributes.inc",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/external/ExternalChecks.inc",
+      "sha256": "93f6f2f347ef1d6a787524bda05d70533551f0a223493b0e65ab2e250370d238"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/external/ExternalIncludes.inc",
+      "sha256": "25cd4582a7700b6867c0ae2a3767d595ae935e49212f355ca9183320d1b925c2"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/external/sources.cmake",
+      "sha256": "131f12fb091a8bb9df0217cf746b8e4b7c445dc8e49c8ee1eec93de191da257a"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/external/sources.mozbuild",
+      "sha256": "22ce2b446fa443525d2b91d2a04f4fc9175f8f4d536f619d6cc6e781851e7a71"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/external/tests/sources.mozbuild",
+      "sha256": "07c3fac5cde638e90528e6e59d74982d319121a3b77cb285c8a882582d9cd75a"
     },
     {
       "mode": "0755",
@@ -938,6 +993,11 @@
     },
     {
       "mode": "0644",
+      "path": "build/clang-plugin/mozsearch-plugin/README",
+      "sha256": "56ae4a9239b5cc8775b16faa1a28d73675e972c31e90552903f1929c22f6a255"
+    },
+    {
+      "mode": "0644",
       "path": "build/clang-plugin/mozsearch-plugin/StringOperations.cpp",
       "sha256": "58db020bf01d6e50cc4fb212426925165d425e64da30c58026c62ef14a766e1e"
     },
@@ -958,13 +1018,28 @@
     },
     {
       "mode": "0644",
+      "path": "build/clang-plugin/mozsearch-plugin/from-clangd/README.md",
+      "sha256": "b50d3efa90a02cd48cd4131462641bc572b230184e1b29db01d0c4bab1f74ee8"
+    },
+    {
+      "mode": "0644",
       "path": "build/clang-plugin/plugin.h",
-      "sha256": "decb4d1e3419ebe50d36a23cd8f494a8a250e31159a92e50bf8101ad73f13a6b"
+      "sha256": "5a302978f9f3b0163523e469e124335373d04bcc0c8124415ed4d5c2c9da4d7b"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/tests/Makefile.in",
+      "sha256": "aefdf635764b298c896394b5fd02d0035cfebc55701c94ce7f5e6ebf357222c8"
     },
     {
       "mode": "0644",
       "path": "build/clang-plugin/tests/NonParameterTestCases.h",
       "sha256": "c56adedc0139eb11fba9a84167d31a8957c201a15967f7c242fc38982c219d66"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/tests/RelativeLineMarker.h",
+      "sha256": "29a54a8925eefb68b858bf1ea8ec6d1536c86a0006c572a70580e64ef7b07497"
     },
     {
       "mode": "0644",
@@ -974,7 +1049,7 @@
     {
       "mode": "0644",
       "path": "build/clang-plugin/tests/TestBadImplicitConversionCtor.cpp",
-      "sha256": "e5c4c73d9ce5c90216ebce83dd8e0b06244093ae27956ec3767ac51df6f571f3"
+      "sha256": "600c5f2ad5694691f75d23a53a515af6a93ea0df095c51cd30617a653f105b30"
     },
     {
       "mode": "0644",
@@ -1090,6 +1165,11 @@
       "mode": "0644",
       "path": "build/clang-plugin/tests/TestNANTestingExpr.cpp",
       "sha256": "9a29cfad1a4d443287bd8ac719bfce8493dcc7c768aeb1bc1b7ccaeb82ce930f"
+    },
+    {
+      "mode": "0644",
+      "path": "build/clang-plugin/tests/TestNANTestingExprC.c",
+      "sha256": "939b4f4d65817eeaca2c467a3a1b635a266af1181fb9541691c3b71ed7797a93"
     },
     {
       "mode": "0644",
@@ -1243,6 +1323,11 @@
     },
     {
       "mode": "0644",
+      "path": "build/clang-plugin/tests/moz.build",
+      "sha256": "9503527dfa5f582b109593a3f822f7572ec17b8e877289bd49eee5fc616bdfe8"
+    },
+    {
+      "mode": "0644",
       "path": "build/compare-mozconfig/compare-mozconfigs.py",
       "sha256": "d55496f3cd6034d1a26cf0947d7f0a136d2f9fb1468ee14d1bf13786ec8a5f90"
     },
@@ -1259,7 +1344,7 @@
     {
       "mode": "0644",
       "path": "build/gen_test_packages_manifest.py",
-      "sha256": "147b19bccac0d969ed5c43bea53ffe36e3b277e856e797fee9c4516f0aec3799"
+      "sha256": "c9e06492f9c75864a60dd4884a86db6c10875afca12ff44f2b6640aa8d0e581f"
     },
     {
       "mode": "0644",
@@ -1269,7 +1354,7 @@
     {
       "mode": "0644",
       "path": "build/mach_initialize.py",
-      "sha256": "2b2a1160679d6a953334960d10b8f3196a9c6a68dd33c227ddad533ab1629a50"
+      "sha256": "95045026a29513074468493006b3cf6a11b289d470523f238024f986b81d7d81"
     },
     {
       "mode": "0644",
@@ -1284,7 +1369,7 @@
     {
       "mode": "0644",
       "path": "build/moz-automation.mk",
-      "sha256": "c3d67ccf44566773f67148f7d2fd01d79dc6865178f9431dcadce3703f5755e8"
+      "sha256": "d7669314a00d213d28663e112b4f81da0e0f24c1a348432a9bb16daa7f599155"
     },
     {
       "mode": "0644",
@@ -1324,7 +1409,7 @@
     {
       "mode": "0644",
       "path": "build/moz.configure/clang_plugin.configure",
-      "sha256": "409b0be4e0458a89a8d3685361c4bc49f35f036670d3560299e8e92f869b6a35"
+      "sha256": "4fda1f57c3466139f4dab18f5fb222aa53cafa3204bd734443f1f79504e2bebe"
     },
     {
       "mode": "0644",
@@ -1334,7 +1419,7 @@
     {
       "mode": "0644",
       "path": "build/moz.configure/compilers-util.configure",
-      "sha256": "efea4f1befeca9f211a1f88c46011efcf1b9b5141559e25daeb3df5d8f8de350"
+      "sha256": "77eca3cb41f2781a1f9ab7808063a17ac732fdecf9ba08cb8ad83a78c753739f"
     },
     {
       "mode": "0644",
@@ -1359,7 +1444,7 @@
     {
       "mode": "0644",
       "path": "build/moz.configure/init.configure",
-      "sha256": "602cc87af53725b1b93b0e834b6932f9c14ebc3f2e9e9af649f25b861a419d60"
+      "sha256": "7f4b037a28443b120cfff8344091a060a654a29facfa20c9da5259eb6879833e"
     },
     {
       "mode": "0644",
@@ -1379,7 +1464,7 @@
     {
       "mode": "0644",
       "path": "build/moz.configure/lto-pgo.configure",
-      "sha256": "93bd18541744f254d071fde2b6148ba3a28d9220534ab9e0651da20abeb63834"
+      "sha256": "290c20a585e2d1d2d814b98f972a10b6b40e46cfb8eebaa515c3550e61699339"
     },
     {
       "mode": "0644",
@@ -1414,7 +1499,7 @@
     {
       "mode": "0644",
       "path": "build/moz.configure/toolchain.configure",
-      "sha256": "0c723786563e3e48b0b60609e2457e8267153dd87248f32adb22c443a746d8cd"
+      "sha256": "b5296130aa145be2960aa048406aaea6c90aefb605a6fb533c2fc7e5884deb7a"
     },
     {
       "mode": "0644",
@@ -1424,12 +1509,12 @@
     {
       "mode": "0644",
       "path": "build/moz.configure/util.configure",
-      "sha256": "aad062961c38eb2782b68f7ca22bf0a2e469536e45efaab6af4a84d0811a681e"
+      "sha256": "62130631deef0c25f65168764b0718518c74f960fb8c45fc392539d36e11ec9c"
     },
     {
       "mode": "0644",
       "path": "build/moz.configure/warnings.configure",
-      "sha256": "8622d4844fda573aecaf1f60ec0a940888642b2d1d1b5cfca1bfbbd2a6e098a1"
+      "sha256": "a7ca1c206e4c7b14058fbc0eb438e660913eaacab97dd4ca97e82a42b2017ef3"
     },
     {
       "mode": "0644",
@@ -1748,16 +1833,6 @@
     },
     {
       "mode": "0644",
-      "path": "build/rust/num-derive/Cargo.toml",
-      "sha256": "1f39e61efa3e53411fcbdcf9df89bf1dc38ebcbbc82007805fdcb3abf5818ff2"
-    },
-    {
-      "mode": "0644",
-      "path": "build/rust/num-derive/lib.rs",
-      "sha256": "9a568bb46db0c7ad9d5e4d4f3114e9042f64ad3633d666fc6bf052d5047e237a"
-    },
-    {
-      "mode": "0644",
       "path": "build/rust/oslog/Cargo.toml",
       "sha256": "f32d3b01676d54df4abfe1bd646e29198f33ad033c25ecf84bdbcacf2f8c97fe"
     },
@@ -1933,11 +2008,6 @@
     },
     {
       "mode": "0644",
-      "path": "build/test/python/test_android_gradle_build.py",
-      "sha256": "efc468c52d56bbd5e25916cb10f785c532b114138d56266b32fae3214ac62aa3"
-    },
-    {
-      "mode": "0644",
       "path": "build/test/python/test_gradle_jvmargs.py",
       "sha256": "52f2c7d2a5723d3b85f2a2aa4a2bf340a7ffc393d6e7b1fb67078c31af6d8d81"
     },
@@ -2029,7 +2099,7 @@
     {
       "mode": "0644",
       "path": "build/workspace-hack/Cargo.toml",
-      "sha256": "6c3d33ca600cc8af1f780030aa6ae23b1bb5b2ee9f98770179aae474b2ee7778"
+      "sha256": "bb66b1fee267b701acd331bdc3badcc8e349fcb1ba563e0fec60f7c63a71585a"
     },
     {
       "mode": "0644",
@@ -2044,7 +2114,7 @@
     {
       "mode": "0644",
       "path": "caps/BasePrincipal.cpp",
-      "sha256": "78428f87e3c31590496c27b3e4d6ec110018d79a9ae87e48b9626be6f149867a"
+      "sha256": "23abde7bdd5906262cefe8a7b0d7394fe400d420342da07a6637ee86d5c49ff9"
     },
     {
       "mode": "0644",
@@ -2058,23 +2128,8 @@
     },
     {
       "mode": "0644",
-      "path": "caps/ContentPrincipalJSONHandler.h",
-      "sha256": "41943ca609aad27df005af29230cd5b27c12eea125dd6b81f1db03cf184d0f72"
-    },
-    {
-      "mode": "0644",
-      "path": "caps/DomainPolicy.h",
-      "sha256": "a8ea3f02fe03e5f9793b8ab4db72bea8898b24bcba018a13b286a12ae80db62c"
-    },
-    {
-      "mode": "0644",
       "path": "caps/ExpandedPrincipal.h",
       "sha256": "e3b47b7893594ec6e099ba749ef2fedda6530316346dfab3ae36f2f67f631aa1"
-    },
-    {
-      "mode": "0644",
-      "path": "caps/ExpandedPrincipalJSONHandler.h",
-      "sha256": "9166ad505ce5cdc19e984a05608f8da184cbe1f30b8504c19a36d532ad97d8a4"
     },
     {
       "mode": "0644",
@@ -2093,13 +2148,8 @@
     },
     {
       "mode": "0644",
-      "path": "caps/NullPrincipalJSONHandler.h",
-      "sha256": "201b1f85c438de1a855e344f2883d854ff7e588ef24f8b38b58eddd5dbf50c0e"
-    },
-    {
-      "mode": "0644",
       "path": "caps/OriginAttributes.cpp",
-      "sha256": "5f97893dc7b225cf65fc16e5d677c24bc978b38cfb5c1dbda2acd9cf770b30ef"
+      "sha256": "619b6c6077aa5d2644b418c8c8e3cd0745339c057af2f3fb94f90b81d3399bc7"
     },
     {
       "mode": "0644",
@@ -2115,21 +2165,6 @@
       "mode": "0644",
       "path": "caps/PrincipalHashKey.h",
       "sha256": "d576e3a3643872f62f8894879c6e1e5a7d3c839079c898523c762f5853426435"
-    },
-    {
-      "mode": "0644",
-      "path": "caps/PrincipalJSONHandler.h",
-      "sha256": "a5873ebb889943235df577eaa7bfb1b0b912dbb48b394ce77614420a23ed3c12"
-    },
-    {
-      "mode": "0644",
-      "path": "caps/SharedJSONHandler.h",
-      "sha256": "2a33b8e6b975c6b132c79efe5942841837076c44eca430249153dc44d556cdff"
-    },
-    {
-      "mode": "0644",
-      "path": "caps/SubsumedPrincipalJSONHandler.h",
-      "sha256": "9bbeea7ed26f67c7fcfc40ae696206d0701cdf775a1ca889c15097133c7b4cfa"
     },
     {
       "mode": "0644",
@@ -2179,12 +2214,12 @@
     {
       "mode": "0644",
       "path": "caps/nsScriptSecurityManager.h",
-      "sha256": "d9a9eb3648ffc62e134a130eba6fdac646738aeda4d4e6135306c9876b1f3581"
+      "sha256": "a8b46786fe3e0422bdd2e35a6b74ff1633b01e7b2c16714d0da7469c00ccb0c0"
     },
     {
       "mode": "0644",
       "path": "caps/nsScriptSecurityManagerNaiveFox.cpp",
-      "sha256": "7de61e7c86f1e2e36ddd19f1da5c8036b070292a5b218b3ba9dc4338a0de5998"
+      "sha256": "b5c4f50cb5b252ed221b00dcefcaacffcb1f04cff9a75043c2909102b4c20d57"
     },
     {
       "mode": "0644",
@@ -2293,6 +2328,16 @@
     },
     {
       "mode": "0644",
+      "path": "caps/tests/unit/test_ai_chrome_subresources.js",
+      "sha256": "eb9fb936db6561925591eff5f4e994cc8026e2f257a643b08dc9975e1554fd83"
+    },
+    {
+      "mode": "0644",
+      "path": "caps/tests/unit/test_ai_l10n.js",
+      "sha256": "cc401de18cd44813440f7d92589ad56dc877cbaa78b32aace793485480f6209f"
+    },
+    {
+      "mode": "0644",
       "path": "caps/tests/unit/test_ipv6_host_literal.js",
       "sha256": "8327211bf1ed691ea91c702fcceec85d14305b4b3c2c4f202b6a47adafecb187"
     },
@@ -2329,7 +2374,7 @@
     {
       "mode": "0644",
       "path": "caps/tests/unit/xpcshell.toml",
-      "sha256": "2246bb24600151c2aa1d021f8979867a3dc0dc03201ec0acfcc10ab96a65e998"
+      "sha256": "304b8b7d1e2bea256e7abe567c2b77c523ad2b0067bc7155d36c55bbe2abb9d8"
     },
     {
       "mode": "0644",
@@ -2394,7 +2439,7 @@
     {
       "mode": "0644",
       "path": "client.mk",
-      "sha256": "699b6253aab2f88da2a6a9ecd3d46410b7a763531fa54ead4f10af1dc3b0da7a"
+      "sha256": "c30da9c995066c75ad60936c3271f5f5e720440bfd1e8f8d717685632be836db"
     },
     {
       "mode": "0644",
@@ -2448,11 +2493,6 @@
     },
     {
       "mode": "0644",
-      "path": "config/external/nspr/_pr_bld.h",
-      "sha256": "4fd6d80d85e417965f1361e28650699de30a8ea4758ce1668aaea411594331bd"
-    },
-    {
-      "mode": "0644",
       "path": "config/external/nspr/ds/moz.build",
       "sha256": "2a008f26df3cfbc074db2233b8a8cc6da17844bd3879a7e502a96ca56e723d98"
     },
@@ -2489,7 +2529,7 @@
     {
       "mode": "0644",
       "path": "config/faster/rules.mk",
-      "sha256": "2e70cf459ca2d8f8d2d89296287123351e1b233bd41367bcab9e02616ddad97a"
+      "sha256": "96703cbed6105a73b4a970fb540dccc5c2117ef1e2283da7c58c51194a2e7fcd"
     },
     {
       "mode": "0644",
@@ -2629,7 +2669,7 @@
     {
       "mode": "0644",
       "path": "config/system-headers.mozbuild",
-      "sha256": "8f16baa0dc636e4663aa77c3d2390e322cf13fcaf25b8b35db232d619bad00fb"
+      "sha256": "2e8039e5dc68f4d8bdeefc7a7561cfa69dcb005a212611c57f8c360cfd930072"
     },
     {
       "mode": "0644",
@@ -2679,7 +2719,7 @@
     {
       "mode": "0644",
       "path": "configure.py",
-      "sha256": "db5dab35406e58f24cac87ff46b81dd52053a8c81634b4bafef840d7e5291215"
+      "sha256": "bdb3639b8276caddb046e8fe0c404278bd8414bcb7f038d54e2b16abb73a1440"
     },
     {
       "mode": "0644",
@@ -2704,7 +2744,7 @@
     {
       "mode": "0644",
       "path": "docshell/base/nsIDocumentViewer.idl",
-      "sha256": "8b5f1d50c0ac3e78b4895e7dab8fdd85675029e5ace9f38aef0a497c141f8f30"
+      "sha256": "fa5422f44f95b791baee4460d8852c7b55aa8a8cf935ecd3df25440b324e7f89"
     },
     {
       "mode": "0644",
@@ -2824,7 +2864,7 @@
     {
       "mode": "0644",
       "path": "dom/bindings/Bindings.conf",
-      "sha256": "20abb21695f7fdc53b2e14a97f4648c93971df076c28a548606cbd0fb048ab5f"
+      "sha256": "67d5f071c91274e5bbe9521aa26b33567e32ce1248fa48431e4068fc863f5dd0"
     },
     {
       "mode": "0644",
@@ -2849,7 +2889,7 @@
     {
       "mode": "0644",
       "path": "dom/bindings/Configuration.py",
-      "sha256": "f5d1531f7456bea5390746a57fe59558cdcfaf26bceb2235a3d8437f3da8bd5e"
+      "sha256": "9993621a410a4832e350022cfa573dcdbd35d69c8b46da609ed163041d7c9abc"
     },
     {
       "mode": "0644",
@@ -3204,12 +3244,12 @@
     {
       "mode": "0644",
       "path": "dom/security/ReferrerInfo.cpp",
-      "sha256": "5ab7742cca427443c29310592e9493f18a9bfae0193a13010ae733e69c1e2b06"
+      "sha256": "7d467ac254567b852007dd89e8ed5370f6c33b62681e2143602d531f601178a9"
     },
     {
       "mode": "0644",
       "path": "dom/security/ReferrerInfo.h",
-      "sha256": "af15ec25587b912663aff09143e01744ec4c5d4c70d37130c8936a64441737c7"
+      "sha256": "462f139967caec0caf0f31a358a02e7165fb84421364b7194489cfe535d9e15e"
     },
     {
       "mode": "0644",
@@ -8953,6 +8993,11 @@
     },
     {
       "mode": "0644",
+      "path": "intl/l10n/FluentArg.h",
+      "sha256": "e14bac2689878daf35d23a86b5b949a7473afd588666932c51e3d5854daf4be0"
+    },
+    {
+      "mode": "0644",
       "path": "intl/locale/AppCollator.cpp",
       "sha256": "cf2be4d30b49848e2d7446480a2144c52cf3b817f464533c5574de5235ef0a8d"
     },
@@ -8969,12 +9014,12 @@
     {
       "mode": "0644",
       "path": "intl/locale/EncodingToLang.cpp",
-      "sha256": "600393fd189e96bbfac8f5898f569640f84c48a1edce6cbbef868f6b393d4cd0"
+      "sha256": "35a5b681eb470009a7c1b543a524720f1387161cb0e51bd4ee8b0a8efd2f7ba3"
     },
     {
       "mode": "0644",
       "path": "intl/locale/EncodingToLang.h",
-      "sha256": "91398c82cb477aade379d6ad2b19ea93ddbeaec301b7de27d608be485ae53f5d"
+      "sha256": "ee2296977f52b5552f0325c094d75398765ac2536c6c92c335adaf77e6fe2dbb"
     },
     {
       "mode": "0644",
@@ -9270,11 +9315,6 @@
       "mode": "0644",
       "path": "intl/lwbrk/moz.build",
       "sha256": "b6f165f5b596aafb3e2136e91bf74ada22780c329b4fa7e912ac61f7fdf0ee78"
-    },
-    {
-      "mode": "0644",
-      "path": "intl/lwbrk/nsLWBrkCIID.h",
-      "sha256": "fe8d3afb0e2162439dafc31db3b279b6cc3f5a073ef88a3b912470b7f6a00ac9"
     },
     {
       "mode": "0644",
@@ -9884,7 +9924,7 @@
     {
       "mode": "0644",
       "path": "ipc/chromium/src/chrome/common/ipc_channel_win.h",
-      "sha256": "d0090260acdc9fa3e0bd2082549efe342b6f5dc5e0afa491242987f87f333a96"
+      "sha256": "4c36b56d97b44370e456783bdd3d5081c0cb6dac81a1abfda6757d4f5622ac34"
     },
     {
       "mode": "0644",
@@ -10273,18 +10313,8 @@
     },
     {
       "mode": "0644",
-      "path": "ipc/glue/BackgroundChildImpl.h",
-      "sha256": "5451a10a943280306370f0cd875b2ace45fc37d5eaf0d9e0b09e448a0169ca0c"
-    },
-    {
-      "mode": "0644",
       "path": "ipc/glue/BackgroundParent.h",
       "sha256": "26eaa8cb051ef2f9d64569924d4a233eb3e584d60f599fe4a74b133873934556"
-    },
-    {
-      "mode": "0644",
-      "path": "ipc/glue/BackgroundParentImpl.h",
-      "sha256": "8d9b6ce07b88a98114da53aebd342b41cf191a9b381efabfbafbd78a299efeb9"
     },
     {
       "mode": "0644",
@@ -10804,7 +10834,7 @@
     {
       "mode": "0644",
       "path": "ipc/ipdl/ipdl.py",
-      "sha256": "fb6b3ff89def4cbde0c8a68b8423b58d3d57fa748a5ff530eade99c463092062"
+      "sha256": "406200d3a28054624010b9154d1564af2c037561d99b4d680beb924677e76dca"
     },
     {
       "mode": "0644",
@@ -10839,7 +10869,7 @@
     {
       "mode": "0644",
       "path": "ipc/ipdl/ipdl/cxx/ast.py",
-      "sha256": "cdf444304531968ead88715331aa1cffc765d5f73d0ef3807b609c03fb82f60a"
+      "sha256": "67d236dd490c18a9c0582e0a1a1942d75b4c6afa54ccc3591572879d83f7336c"
     },
     {
       "mode": "0644",
@@ -10859,7 +10889,7 @@
     {
       "mode": "0644",
       "path": "ipc/ipdl/ipdl/lower.py",
-      "sha256": "6e7ac372925e44ec267c8c09f0337b1ae61b142b3cebac08135dc35e620a10af"
+      "sha256": "11c88821f0bf0ed94111bb7695d3fcb7a040a6bb931441d3ab70abfe8c1babc3"
     },
     {
       "mode": "0644",
@@ -10869,7 +10899,7 @@
     {
       "mode": "0644",
       "path": "ipc/ipdl/ipdl/type.py",
-      "sha256": "a2ec2fdaa047c4d9bc7c61c8c43b0756da6a820c764b45e9d9d8e4de358718c3"
+      "sha256": "d6d5423368377e3569e8d00c85a837dd1aa8f1c3744df4c79d04e631f67d44c0"
     },
     {
       "mode": "0644",
@@ -10889,7 +10919,7 @@
     {
       "mode": "0644",
       "path": "ipc/ipdl/sync-messages.ini",
-      "sha256": "ae29b4b947fd853923970dc15b83d3781e51623b8690060259afe9b297f612ac"
+      "sha256": "1f639c08e0a7bd4ba6c56b69fb35a99b325ef47bc4af75ea1735ba39ceca93f4"
     },
     {
       "mode": "0644",
@@ -11774,7 +11804,7 @@
     {
       "mode": "0644",
       "path": "ipc/ipdl/test/ipdl/runtests.py",
-      "sha256": "bcae66a01b5d8e585cacd3ffdda8149e524862e262ff329d49eac2ff3eee487d"
+      "sha256": "ec24c47c1790a3a0656ec58309c94da29dad98f1626314dc91ada025fdb0952a"
     },
     {
       "mode": "0644",
@@ -11859,7 +11889,7 @@
     {
       "mode": "0644",
       "path": "js/moz.configure",
-      "sha256": "8f40748f85a5112f6b875bec51ace5676ea7f1ad76694b50211aa4cd15b73652"
+      "sha256": "8831053600c99a1ca524a722497b0dfcd0761cb3d882e964fa2175692a8b1300"
     },
     {
       "mode": "0644",
@@ -11994,7 +12024,7 @@
     {
       "mode": "0644",
       "path": "js/public/ErrorReport.h",
-      "sha256": "986663ca94ba4abe72792c4e78fc5496f893d29653a91b7fc75514787b23bb49"
+      "sha256": "4b9e8c1595b9afe8ee33a955282ae2dbe3aa44c46f61f45844f01971aabc3745"
     },
     {
       "mode": "0644",
@@ -12054,7 +12084,7 @@
     {
       "mode": "0644",
       "path": "js/public/HeapAPI.h",
-      "sha256": "b61740f3663e11c6e14c84f3d26ce45f501ef3079dad83734e530044a91dbe6b"
+      "sha256": "3ca636aba9af5a87e2f11f9fab61c388524f2b8c1cd0359dd99b67765aa7213d"
     },
     {
       "mode": "0644",
@@ -12194,7 +12224,7 @@
     {
       "mode": "0644",
       "path": "js/public/ProtoKey.h",
-      "sha256": "34053e4e0631bce839b7644c7d3941a9d100b1a35ed1aa08bd122cd91308b732"
+      "sha256": "bc40015f45e369b331f56e1a719f3a302fe0263d801186e9a8bd0340dba42679"
     },
     {
       "mode": "0644",
@@ -12259,7 +12289,7 @@
     {
       "mode": "0644",
       "path": "js/public/SharedArrayBuffer.h",
-      "sha256": "9ad8996f64d9470ff28cf662c716995357777c2d4767ae59d5d0da3ce10dac40"
+      "sha256": "2f7384bfee762a1ab42823dea8e76a6931112edb6485f7ef16f976c815127bee"
     },
     {
       "mode": "0644",
@@ -12519,7 +12549,7 @@
     {
       "mode": "0644",
       "path": "js/public/friend/ErrorNumbers.msg",
-      "sha256": "ba46bd0d5313a7e569d75c9358e2eaf1177ff42d00b6833f1cfff1881c803b97"
+      "sha256": "25159993d87be59fdca07b0724b44b31a07a778f3d82221c937bc0ce3b54bca0"
     },
     {
       "mode": "0644",
@@ -12594,7 +12624,7 @@
     {
       "mode": "0644",
       "path": "js/public/shadow/Zone.h",
-      "sha256": "82c330a91d7c23415b0c12512b21d8b4041f47b440f846fbd5e6e3eec0edd280"
+      "sha256": "2509b331f2f5f3996e6ec4f8fd27fdca7a6968aa352dedd90a7220294f2ba09f"
     },
     {
       "mode": "0644",
@@ -12739,7 +12769,7 @@
     {
       "mode": "0644",
       "path": "memory/build/Arena.h",
-      "sha256": "a737b585acc64a82c7f5e9b6e879d20d426fb6e5ef89c088c4e4ce0be8b456fa"
+      "sha256": "d393ad6936a3fabc1e9494ea29a0fc75fe8ebc868a7e9399b14b24887da5b426"
     },
     {
       "mode": "0644",
@@ -12779,7 +12809,7 @@
     {
       "mode": "0644",
       "path": "memory/build/Constants.h",
-      "sha256": "692092060e9f3cb26d88227af4472aeae3460bc57c93dbaed2c654c4ff342ab2"
+      "sha256": "308284ce7aa48463732cd50bca31aea704c65f09eb72ccdcc0bb433671158bb7"
     },
     {
       "mode": "0644",
@@ -12874,7 +12904,7 @@
     {
       "mode": "0644",
       "path": "memory/build/mozjemalloc.cpp",
-      "sha256": "97e53cf27afa1929ae28037709795f81b6eb083d5e3747b10d074ffd4cb38c5f"
+      "sha256": "24124d0484169457b3183668a1b776789058c2a91520c0a60a7149a6a0da4220"
     },
     {
       "mode": "0644",
@@ -12934,7 +12964,7 @@
     {
       "mode": "0644",
       "path": "memory/mozalloc/cxxalloc.h",
-      "sha256": "796ef0cd672ab3847d88a468ddb67fdb7cee3772519bee3b4747c0fbe425fa75"
+      "sha256": "06d523278da5274fb033c9e3111ad6567ca76fd2ad9a7741902dff42ed85e27c"
     },
     {
       "mode": "0644",
@@ -12949,7 +12979,7 @@
     {
       "mode": "0644",
       "path": "memory/mozalloc/mozalloc.h",
-      "sha256": "fc198c3c4109de941948b9167600ec5bb80bc4e9dcc5cd34ae8b37d1631a1c15"
+      "sha256": "f7098ed038818db59ceb3dc0dda78a42a729edc3078625f74604f9483d5f92af"
     },
     {
       "mode": "0644",
@@ -13064,7 +13094,7 @@
     {
       "mode": "0644",
       "path": "mfbt/Assertions.h",
-      "sha256": "15fd622fe0592e00e1dbee77e19d968158a283f76c1b77b9efd24da52a860580"
+      "sha256": "560ae345ea171ed8c120f2a08b342e2ffaa469fd8d1ce35e36c4b6d85d84ccf1"
     },
     {
       "mode": "0644",
@@ -13079,7 +13109,7 @@
     {
       "mode": "0644",
       "path": "mfbt/Attributes.h",
-      "sha256": "d8a77894341aefc920472560dd0802332d4a7152f6d49f72c201c2747f394b32"
+      "sha256": "ba4480503a298752cee1a481bff8accb8474700bc7ce75bf8d22e80ab55098ca"
     },
     {
       "mode": "0644",
@@ -13129,7 +13159,7 @@
     {
       "mode": "0644",
       "path": "mfbt/Char16.h",
-      "sha256": "27a0e330303baf917e229b50ddab27c8f7339c4a83ac7dcf866328b9c6f43415"
+      "sha256": "bf2efff79fd02feb12eb8858eddd00ae1eb1731e261729767bc2e30e63ba17e5"
     },
     {
       "mode": "0644",
@@ -13169,7 +13199,7 @@
     {
       "mode": "0644",
       "path": "mfbt/DbgMacro.h",
-      "sha256": "2b500465299fb238960414ae95cea16474d8c2866382ee2375f5f8c3fde602b4"
+      "sha256": "d231b5a4aaf3cef58b13aee0c2e3234924ee35509d06ae4cc1ee4aac6b613904"
     },
     {
       "mode": "0644",
@@ -13214,7 +13244,7 @@
     {
       "mode": "0644",
       "path": "mfbt/FStream.h",
-      "sha256": "d4e7ae0d15e4ebc408bee3e2b0717c0bc5a0247f9d956f48bd5b6c14d09ac1c3"
+      "sha256": "de275681c2906498025eac2195e711c4b6fa6ede13aa637d8cd6841d0985a562"
     },
     {
       "mode": "0644",
@@ -13399,12 +13429,12 @@
     {
       "mode": "0644",
       "path": "mfbt/Path.h",
-      "sha256": "8ffa128383c453d5727353a07ce850964df500621a7b31deb4fb80a5129b400c"
+      "sha256": "589fd54a2e5777664f2c01312b31724c4ba0fdb76fb5d02d5a83e70002a3eac5"
     },
     {
       "mode": "0644",
       "path": "mfbt/PodOperations.h",
-      "sha256": "513d79156d4007d2d0fe80d7afa8ff799282d23da1efefa9e935dabd8a99491e"
+      "sha256": "12f65ff061713a4854f40667169eb3a1d8970b75504a6256f55652fc2a0248f4"
     },
     {
       "mode": "0644",
@@ -13449,7 +13479,7 @@
     {
       "mode": "0644",
       "path": "mfbt/RefCountType.h",
-      "sha256": "044b7134ff1c76100613c2c504753e9558326bbad7b829239a3caaa59dc46098"
+      "sha256": "28ba2ff31f65f3da17a92530b545d052200b590448be8d244b702aa3a364864e"
     },
     {
       "mode": "0644",
@@ -13479,7 +13509,7 @@
     {
       "mode": "0644",
       "path": "mfbt/ResultExtensions.h",
-      "sha256": "a76f67ba4acbb2c9e9d0e947b530c51a6087b8848c794961b78b3adbf3d52903"
+      "sha256": "5e8e1f5683fb3cc4a0fa55ee2182100c1cec96ae683db559e8580a11ba60d86d"
     },
     {
       "mode": "0644",
@@ -13534,7 +13564,7 @@
     {
       "mode": "0644",
       "path": "mfbt/SharedLibrary.h",
-      "sha256": "32ad2fc1845326643e2480efaf2635a2bc94168524190338c01bc346f2a291da"
+      "sha256": "ce4a82e88356b147dc5d2b59639973650c86d09845aec2d7812fd96202d3b793"
     },
     {
       "mode": "0644",
@@ -13564,12 +13594,12 @@
     {
       "mode": "0644",
       "path": "mfbt/TaggedAnonymousMemory.cpp",
-      "sha256": "972ebb0c3644273b082d56b1090fd9e48e877f7abdb2fcbb2ae3898360cf6f37"
+      "sha256": "ea3ded04e263e4c120f6ee7a590995d027fb5652f4ec71b8ebd7948274b19bbb"
     },
     {
       "mode": "0644",
       "path": "mfbt/TaggedAnonymousMemory.h",
-      "sha256": "cc66be9a997f8efa303dc71e3973420d56a83ba0118368f58d6882c5d306be4b"
+      "sha256": "dac520020fb4d4d6ad074ab96b8ff0b3845b3a02e0f8559f01d1ffcdb5567ac7"
     },
     {
       "mode": "0644",
@@ -13584,7 +13614,7 @@
     {
       "mode": "0644",
       "path": "mfbt/ThreadLocal.h",
-      "sha256": "1f9ec391101154534643505157fbd5ab26294f88d31d02d571b58c3a73ad9232"
+      "sha256": "e3b81b928732948600e17172f8dfe423cf702bdb0322b364c0a56e74c5781f7e"
     },
     {
       "mode": "0644",
@@ -13619,7 +13649,7 @@
     {
       "mode": "0644",
       "path": "mfbt/Types.h",
-      "sha256": "88970f13f974a52e7cd70f30bb19c65bd063aab99f8565822afdcfc63e3728e1"
+      "sha256": "47dc80713a46361fb5726e5ce4b45bc4f5c4c7c338dc545c5044ce0cb104833d"
     },
     {
       "mode": "0644",
@@ -13629,12 +13659,12 @@
     {
       "mode": "0644",
       "path": "mfbt/UniquePtrExtensions.cpp",
-      "sha256": "c7f7460dafdd1503661998dceccc7a13a3dc2df89d109304cd8efc56851fb7f8"
+      "sha256": "21e2d7afa9fab7d7443779427cfd243d67387654a29d2e3ae76ee87f09d3d4b3"
     },
     {
       "mode": "0644",
       "path": "mfbt/UniquePtrExtensions.h",
-      "sha256": "7b1093d807663a7c6fc7edadbe87cf7a3cb00d0b0dc903f0344a47a53d2e023f"
+      "sha256": "7949c4ae5983765b464ac6ff5ca44ff233220318f5fd553f973392bb3ebb9ffa"
     },
     {
       "mode": "0644",
@@ -13649,12 +13679,17 @@
     {
       "mode": "0644",
       "path": "mfbt/Utf8.cpp",
-      "sha256": "167407b58030cd9ffa4d9506314d9ff0d1716d87e229b2605abc7933cc2ee648"
+      "sha256": "73c1bcd5c095e5fbf137f693ff4a296c94345753e83d6b2a52fee4b3f1a2f547"
     },
     {
       "mode": "0644",
       "path": "mfbt/Utf8.h",
-      "sha256": "e7bf506abc028d469bb7bae27813dce578556195eb333f9ff43c470fce9ba909"
+      "sha256": "3b04ea797395557ff3eaa8eea44d02cd1fbe60cd21adb79f240e165c7395c898"
+    },
+    {
+      "mode": "0644",
+      "path": "mfbt/Utf8Iter.h",
+      "sha256": "68aadacdb170a1379bfeab118f484d2b4225c8124c611219e25578258d3068b3"
     },
     {
       "mode": "0644",
@@ -13794,7 +13829,7 @@
     {
       "mode": "0644",
       "path": "mfbt/moz.build",
-      "sha256": "bed7d5299eefcd6d69220637faaddb5ce2cdc5ff868ad8e460788559232abbbc"
+      "sha256": "1d82055a216277da90adc7dddc4973e69f2de1a7597ef4998aade7702eb9da99"
     },
     {
       "mode": "0644",
@@ -14393,11 +14428,6 @@
     },
     {
       "mode": "0644",
-      "path": "modules/libjar/nsJARChannel.h",
-      "sha256": "addf5f2cda23d1ab93203953a8466e57bb1aaf24562adb8818759a51066cd52a"
-    },
-    {
-      "mode": "0644",
       "path": "modules/libjar/nsJARInputStream.cpp",
       "sha256": "89859ece416df21d744e866fa85314edd1a8dc048c1c514b055705dce9143fcf"
     },
@@ -14969,7 +14999,7 @@
     {
       "mode": "0644",
       "path": "modules/libpref/init/StaticPrefList.yaml",
-      "sha256": "19a2f6301606907d762119b40940fac6ed765297afdb3795504f6c6dbad5f059"
+      "sha256": "9ee324e3c88c1c7c4af0e9ea0725deacb736e923eb12342accc9723965faaaaa"
     },
     {
       "mode": "0644",
@@ -14984,12 +15014,12 @@
     {
       "mode": "0644",
       "path": "modules/libpref/init/all.js",
-      "sha256": "d4a810ea2e33dd30f148e3489b4e639c33803e054ae329476b83e7d6251e4815"
+      "sha256": "c9cdccc9e9b3109f619c5b500cac3725010622b19e5b3424971a35563b1f383d"
     },
     {
       "mode": "0644",
       "path": "modules/libpref/init/generate_static_pref_list.py",
-      "sha256": "7ee3b750d8be9a97e8b320e8266e04938667e4d18b3540fc1803eb6417ca4add"
+      "sha256": "cad107536882db2d03f6e470fb2340a0ecf33abde2eadde97709f5653ba05522"
     },
     {
       "mode": "0644",
@@ -15429,7 +15459,7 @@
     {
       "mode": "0755",
       "path": "moz.configure",
-      "sha256": "f37abebe990c47e120a3d0d89a4725db5718cd7c87b7d05dc297a1fa76a23239"
+      "sha256": "93e4c586e5297cc48eafa6fe2fbb16f1e674ded822ed0bd4a353dba495cd436a"
     },
     {
       "mode": "0644",
@@ -15514,7 +15544,7 @@
     {
       "mode": "0644",
       "path": "mozglue/baseprofiler/core/ProfilerUtils.cpp",
-      "sha256": "1f2a0b97e0d6a117531bb64a62f1348f5d3d18fb6019934b29f417762b974b64"
+      "sha256": "f830a068b773d45d1df7daf39df9af2adc0c50463632a1d0727219f3a9416868"
     },
     {
       "mode": "0644",
@@ -15654,7 +15684,7 @@
     {
       "mode": "0644",
       "path": "mozglue/baseprofiler/public/BaseProfilerUtils.h",
-      "sha256": "e71e79d48443c0eeb0474517cca1cccab280271437863c3beafb6c516412cbb3"
+      "sha256": "2e0b41c9baabd9d5a823c42680c523b7bfbc919c7b8cc5f1e1ee5d9174be4d2b"
     },
     {
       "mode": "0644",
@@ -15704,12 +15734,12 @@
     {
       "mode": "0644",
       "path": "mozglue/baseprofiler/public/ProfileBufferChunkManagerWithLocalLimit.h",
-      "sha256": "cce827e83bcba6979db4f6c0419bb4ddd277e4b5158d08193164d2fe8b4ebc23"
+      "sha256": "2a1ea1c97f16e144f595c4d4badc83de205078270781a777f17f0de3dc955ef5"
     },
     {
       "mode": "0644",
       "path": "mozglue/baseprofiler/public/ProfileBufferControlledChunkManager.h",
-      "sha256": "2797bd19d07948ca781d17880a84163f090f9d70a7fe7e83a9c54cfc0b117609"
+      "sha256": "68b6464bf54c642906382cd3ca112fc2d2f4883b69236cfed2668ecbc7ed78bf"
     },
     {
       "mode": "0644",
@@ -15759,7 +15789,7 @@
     {
       "mode": "0644",
       "path": "mozglue/baseprofiler/public/SharedLibraries.h",
-      "sha256": "1563a226b73010f8cce1216526d57429049383382e97f21a095f4f4188a9f0bb"
+      "sha256": "5e5223195dd42f59f61176215164c5c3986e92151a88bfab5dfb71806da70bd1"
     },
     {
       "mode": "0644",
@@ -15858,11 +15888,6 @@
     },
     {
       "mode": "0644",
-      "path": "mozglue/misc/ConditionVariable_posix.cpp",
-      "sha256": "d2f9ebe1ff6e96f91f64de596779fcce42ac1cef8ad0bcbbfe8089b1fe7f8d19"
-    },
-    {
-      "mode": "0644",
       "path": "mozglue/misc/Debug.cpp",
       "sha256": "603e92b51ac096ef6c916617d5317ee40d965d1e2411ac136bed44d34962b994"
     },
@@ -15879,7 +15904,7 @@
     {
       "mode": "0644",
       "path": "mozglue/misc/Futex.h",
-      "sha256": "a1d0b6b07d7b0718f12160d3d61f975f2a13823d560375601c688df58280d6ce"
+      "sha256": "4fc1bfd0fded371f639a6f92a689aa8ca63e9029f8375c1e36c2f8131ccdba51"
     },
     {
       "mode": "0644",
@@ -15909,12 +15934,12 @@
     {
       "mode": "0644",
       "path": "mozglue/misc/IntegerPrintfMacros.h",
-      "sha256": "0832e27a44d41392c30ea2facdba611b0c8ffdb0e53de0cc2dd648558f4ad6c5"
+      "sha256": "7eb708e95668e5aff10f17daf0571a1fc6120445c3e1cbe5f8f47fae875a04d2"
     },
     {
       "mode": "0644",
       "path": "mozglue/misc/LSX.h",
-      "sha256": "3c0c3b8d1b74fa9ed3eac78d3d3f6595938a1299988335066ef45ddcba5160ba"
+      "sha256": "e3668c9063a9e59f1282a780f7430b8afb10ab7427a986e638d82c721b90d0f6"
     },
     {
       "mode": "0644",
@@ -15934,17 +15959,12 @@
     {
       "mode": "0644",
       "path": "mozglue/misc/MmapFaultHandler.h",
-      "sha256": "96b1fccc4a2fe1cf051c7e19361644e339215bfc24f9139bb715bb61398a5117"
+      "sha256": "4f193bede9755fbe072cc7b1e25e5b2f8a804877a60327684e4b204c85727b08"
     },
     {
       "mode": "0644",
       "path": "mozglue/misc/Mutex_futex.cpp",
       "sha256": "e32693f7119a19d00d39114e2c36f76ef3dd5229836232ef99316fb1b4335ea0"
-    },
-    {
-      "mode": "0644",
-      "path": "mozglue/misc/Mutex_posix.cpp",
-      "sha256": "757ef3ca9d33fd3c6b8ab18931a09c01b49c9ce81964d83b810d2ec775043f37"
     },
     {
       "mode": "0644",
@@ -15974,17 +15994,17 @@
     {
       "mode": "0644",
       "path": "mozglue/misc/PlatformConditionVariable.h",
-      "sha256": "7c658d6e196ce612368e904d28d22575e8e0d406759bb7a311a1adda9bce52d9"
+      "sha256": "f6014d6f700b54fab85df8eb6eef88fe59f22c01111b518153fe0f6dc2a69679"
     },
     {
       "mode": "0644",
       "path": "mozglue/misc/PlatformMutex.h",
-      "sha256": "f22249c8a815190eda69118e10f198c4ed0691e5689f82ed7e5e2bebc16a95da"
+      "sha256": "185f6346062ba03d236de41de1fc3737dbf004d09f32290567f18758ca4e980f"
     },
     {
       "mode": "0644",
       "path": "mozglue/misc/PlatformRWLock.h",
-      "sha256": "28a45e0f49e43cc045aa40dc32ed37c31c4904355c544bd0b0b5dfa11039edcf"
+      "sha256": "1a63ea11641741c00a3936547de195047b99abad8a03bfd60808189e419570c5"
     },
     {
       "mode": "0644",
@@ -16010,11 +16030,6 @@
       "mode": "0644",
       "path": "mozglue/misc/RWLock_futex.cpp",
       "sha256": "1af4997a09f9b4519715ecdcbf0017eeb5fabf40ff1c20064936260ec11333b1"
-    },
-    {
-      "mode": "0644",
-      "path": "mozglue/misc/RWLock_posix.cpp",
-      "sha256": "e280872e82315b557839425d47db9b40ed0d89a957da743e87cc94c5cc8a9cb9"
     },
     {
       "mode": "0644",
@@ -16069,7 +16084,7 @@
     {
       "mode": "0644",
       "path": "mozglue/misc/StackWalk.h",
-      "sha256": "8b4d84634261d89f65c2a098ac6e075b027657a9ece8e8ffee8ca37941d8f641"
+      "sha256": "364904d06c35abb3eb7db448f8962b768b4ca87d7d13679b79d4f63cc32e7ecf"
     },
     {
       "mode": "0644",
@@ -16089,7 +16104,7 @@
     {
       "mode": "0644",
       "path": "mozglue/misc/TimeStamp.h",
-      "sha256": "1bb32c0ff2f4e7a75ec7029b4d981fbab9d75d13d065ac0179269a2efa1ae113"
+      "sha256": "8bc38048e4414c3b383d1b16f98d9cd2eed017a25810edd75d73c90e0a95969f"
     },
     {
       "mode": "0644",
@@ -16304,7 +16319,7 @@
     {
       "mode": "0644",
       "path": "mozglue/static/rust/build.rs",
-      "sha256": "13ae0fcfb1238e49730005551a8aff63ed6b57f1e4f9adbd217c6055c7a0d96d"
+      "sha256": "a8d9a3203763ae76f1124897ac6c3e9c141bc75cafc80343ce63b81812c56ce7"
     },
     {
       "mode": "0644",
@@ -16468,11 +16483,6 @@
     },
     {
       "mode": "0644",
-      "path": "netwerk/base/LNAPermissionRequest.h",
-      "sha256": "bd71d271af2b7292dc59b6d0c95ff685e53db6dc33ff858cf3fc02546b7f27d0"
-    },
-    {
-      "mode": "0644",
       "path": "netwerk/base/LoadContextInfo.cpp",
       "sha256": "669bcd8936957c21de7dd45338ce2ae2cab3f78a8086a170934c33c5e1f4d838"
     },
@@ -16484,12 +16494,12 @@
     {
       "mode": "0644",
       "path": "netwerk/base/LoadInfo.cpp",
-      "sha256": "da9187c03e7721bd6f864576dc371da5cf7a33c4b9eadedecf9dae72b6b92dc0"
+      "sha256": "933168a8c7a8ac7e472fd7a169569c89cb9559620827df6291cc8bcb4c2dae96"
     },
     {
       "mode": "0644",
       "path": "netwerk/base/LoadInfo.h",
-      "sha256": "31d3b30e009cf43f7722e6aff9d07a5b52e332707f7cbecc77a57a6bbc1477ce"
+      "sha256": "149a031a7b1384f68203b35837daaf4c411cf3440f95dfc76725f553b5836953"
     },
     {
       "mode": "0644",
@@ -16505,16 +16515,6 @@
       "mode": "0644",
       "path": "netwerk/base/MimeType.h",
       "sha256": "f968d8275c8a534041668c3f2860b45c14cbe7c2de5fcc53ed0b7fd3e31c5e9d"
-    },
-    {
-      "mode": "0644",
-      "path": "netwerk/base/MockNetworkLayer.h",
-      "sha256": "30c68f914166a80807c0b1ffa9e0739631b398d0579726a7198d8f97f287a860"
-    },
-    {
-      "mode": "0644",
-      "path": "netwerk/base/MockNetworkLayerController.h",
-      "sha256": "ae596aca53cbefb6f997557bc8fa3272cdba6e13184f80043be12882685b362c"
     },
     {
       "mode": "0644",
@@ -16535,11 +16535,6 @@
       "mode": "0644",
       "path": "netwerk/base/NetworkDataCountLayer.h",
       "sha256": "9a817d2fd83a177a4a794dbfdd26f284101670fe919cc509afa5375143769655"
-    },
-    {
-      "mode": "0644",
-      "path": "netwerk/base/NetworkInfoServiceImpl.h",
-      "sha256": "ff88bdd5cf016c188d56e986cc6c4dccf67d7bef53ca343efcde537a15d5b679"
     },
     {
       "mode": "0644",
@@ -16580,11 +16575,6 @@
       "mode": "0644",
       "path": "netwerk/base/ProxyAutoConfig.h",
       "sha256": "0db8814424d028207c7cb7820d253df4de6817f1dc9f4c9c415af778f3cf706e"
-    },
-    {
-      "mode": "0644",
-      "path": "netwerk/base/ProxyConfig.h",
-      "sha256": "e206991aa00c95ea9f79dd2f8d01fb7b5cd04d8db492c6f3255b5750f8f0ac5d"
     },
     {
       "mode": "0644",
@@ -16684,7 +16674,7 @@
     {
       "mode": "0644",
       "path": "netwerk/base/TRRLoadInfo.cpp",
-      "sha256": "8488f068971239489729199f017a3767594e742aed8133a4094a21d3e1d380a0"
+      "sha256": "de4f2e5f088c5ded24032b00f0cd42d68705088e55a82aab8d4b7b879b3e31a5"
     },
     {
       "mode": "0644",
@@ -16829,7 +16819,7 @@
     {
       "mode": "0644",
       "path": "netwerk/base/mozurl/src/lib.rs",
-      "sha256": "20b4678240d05ce2dd5d813b988f069e067272292fef71bf138481af03c053b1"
+      "sha256": "6390d063bb62e6a25abddd972a4be91dde788e517ce5fefc3c0e0180dcd57050"
     },
     {
       "mode": "0644",
@@ -16914,7 +16904,7 @@
     {
       "mode": "0644",
       "path": "netwerk/base/nsBufferedStreams.cpp",
-      "sha256": "f073102dee961d128b02462c090cfcb50b87e9789e72638014104e56716fe29b"
+      "sha256": "22125de7de3d28e5e6acd0f072b7884f3f967e86c008c96709ea53d47c056977"
     },
     {
       "mode": "0644",
@@ -17189,7 +17179,7 @@
     {
       "mode": "0644",
       "path": "netwerk/base/nsILoadInfo.idl",
-      "sha256": "ef99974e1f598f3e31423e140a2122eafd88ea9c0dbfb64e944bbbc77b57ec1a"
+      "sha256": "b6f270461d9f4febb5f3254bb6384118b8f87859031c99072e702696d2184140"
     },
     {
       "mode": "0644",
@@ -17634,7 +17624,7 @@
     {
       "mode": "0644",
       "path": "netwerk/base/nsNetUtil.cpp",
-      "sha256": "f4f3769c70f6564509c8438f9ce1109d162ef1259139786d3dc1735f324db6b1"
+      "sha256": "a8a1a01a6d6169726ef3f8fa6b6dbbcb025607a7607fa74d239c7a54426e5b90"
     },
     {
       "mode": "0644",
@@ -17944,7 +17934,7 @@
     {
       "mode": "0644",
       "path": "netwerk/build/components.conf",
-      "sha256": "c62ae6ef650255b45bae0448339a9e364bee367652826eacfa12ec13fb1cdde7"
+      "sha256": "90dbf497e5bd73944bd86101839bdcfa61f2c5041187763c63874c17b80522f1"
     },
     {
       "mode": "0644",
@@ -17969,12 +17959,12 @@
     {
       "mode": "0644",
       "path": "netwerk/cache2/CacheCrypto.cpp",
-      "sha256": "a6acacad2819528ffb659781f5b2aa34c045f50501fd0ac5bae6e44e8ee5cc36"
+      "sha256": "f1d83ba52bbf96a0a66d300f8e176f4e2556c12849a494e584dc69745c823473"
     },
     {
       "mode": "0644",
       "path": "netwerk/cache2/CacheCrypto.h",
-      "sha256": "bf26633646a7e83eda517a2e1927fb1b0e2d359cbae73c7eea440350d2827083"
+      "sha256": "d532995eceaff99f81c47cc82dcb22a7dff9f96410191966d8ef7a2ff8da6b9b"
     },
     {
       "mode": "0644",
@@ -18233,18 +18223,8 @@
     },
     {
       "mode": "0644",
-      "path": "netwerk/cookie/CookieDBWriteQueue.h",
-      "sha256": "9d53d1e71f453f084570caddceaa7e7f88d61dfe35cf5647ba8d894fea6785ce"
-    },
-    {
-      "mode": "0644",
-      "path": "netwerk/cookie/CookieDummyStorage.h",
-      "sha256": "0a0c7bf4759f9a738f990a8c1ec3d2833228aea977b945a97bd264d70d942de3"
-    },
-    {
-      "mode": "0644",
       "path": "netwerk/cookie/CookieJarSettings.cpp",
-      "sha256": "c97f23a73d686715300790cb4db76b0ed884cd06da597d64ab90a295c45e0d98"
+      "sha256": "7b282c303e29ea3075fb13d184f08b493a5afa9a494e2cd445257efeff165238"
     },
     {
       "mode": "0644",
@@ -18255,11 +18235,6 @@
       "mode": "0644",
       "path": "netwerk/cookie/CookieKey.h",
       "sha256": "3cc9737a7c7f96c0d17e7d745e1995f25c48687fded315c0a62ebbdefd36965f"
-    },
-    {
-      "mode": "0644",
-      "path": "netwerk/cookie/CookieLogging.h",
-      "sha256": "f42b65dc5c9dbbe00af9d279cd91b6689eba17d641e9c88eb3b5d949d444d52b"
     },
     {
       "mode": "0644",
@@ -18959,7 +18934,7 @@
     {
       "mode": "0644",
       "path": "netwerk/dns/effective_tld_names.dat",
-      "sha256": "dde8d28a00a3d95d355b471e5ba630b3282d3b1487a4a9fe779b3a202857726e"
+      "sha256": "be3c5efd9195a1085de3e1520363d0bce8908752a69790d561fd90a7833f78c6"
     },
     {
       "mode": "0644",
@@ -19109,12 +19084,12 @@
     {
       "mode": "0644",
       "path": "netwerk/ipc/DocumentChannel.h",
-      "sha256": "8e6c119ede2148e757f81270c8f242fdf27f3ff93e064b3879c172d463050b9c"
+      "sha256": "c17093854370af12bd8d56ac0544befd251ba7467a531d71c268475d392d23cc"
     },
     {
       "mode": "0644",
       "path": "netwerk/ipc/DocumentChannelChild.h",
-      "sha256": "a2c5bc074399df114d8c068ef6e9a2fc2c07e5bdaf2f09a67a84035ef5b7a94e"
+      "sha256": "cf65d46afebba201cd1615c3cacee79399f56bd011fcae13823ea8828d154491"
     },
     {
       "mode": "0644",
@@ -19124,7 +19099,7 @@
     {
       "mode": "0644",
       "path": "netwerk/ipc/DocumentLoadListener.h",
-      "sha256": "36e8cdd9aaace199addb331e2a2a06a26a90eaac2e36bdc13dc69e4d65d83a8e"
+      "sha256": "164943c44ab6426e04a11747451c5561545b7d6d752e7a324a1454a32e069172"
     },
     {
       "mode": "0644",
@@ -19149,7 +19124,7 @@
     {
       "mode": "0644",
       "path": "netwerk/ipc/NeckoParent.h",
-      "sha256": "6df82a85989f7a2ec485fc3ec1a30925c9cf3a83e55473077305cbc9a8bd9d68"
+      "sha256": "6a2a19c3ad3fd54df8b889b4162ba34394fdb1f0a1bda43c4607fce358b41716"
     },
     {
       "mode": "0644",
@@ -19169,7 +19144,7 @@
     {
       "mode": "0644",
       "path": "netwerk/ipc/ParentProcessDocumentChannel.h",
-      "sha256": "5a82c2ac3a0f030f5dc620e6d6e0f008af56ef5a063f5ce4954fc271128c94b2"
+      "sha256": "c9748f5945113e25f5452af9fce7ce1768fc0a6a44ab5c83e4e07f8c3810a1aa"
     },
     {
       "mode": "0644",
@@ -19189,7 +19164,7 @@
     {
       "mode": "0644",
       "path": "netwerk/locales/en-US/necko.properties",
-      "sha256": "4da519f163fde3053424cf9de15b4fabcaf6d7e0ad560a730444294232e516aa"
+      "sha256": "e26d8eb110a29467976678c923e718093051cb1bd10bc1d74a979023b9fb3845"
     },
     {
       "mode": "0644",
@@ -19209,7 +19184,7 @@
     {
       "mode": "0644",
       "path": "netwerk/metrics.yaml",
-      "sha256": "e4ce5f4b54221b03f121646fd4eb20df2d48301a18c5347930c47a0efdf8d9ac"
+      "sha256": "bb67bf733fb6d792240b3ec41af1d90ab433a8c2ec2eec4a8b51377640970885"
     },
     {
       "mode": "0644",
@@ -19314,7 +19289,7 @@
     {
       "mode": "0644",
       "path": "netwerk/naivefox/HTTPS.md",
-      "sha256": "1c17d6b97b4f489f827496cd9540f25f062b4d9f21dba327267ec9844113f18b"
+      "sha256": "78232ba19101cce08d494b2b4933e0b00ff0316acd8e0b832c2afee618b1ba63"
     },
     {
       "mode": "0644",
@@ -19494,7 +19469,7 @@
     {
       "mode": "0644",
       "path": "netwerk/naivefox/Transport.cpp",
-      "sha256": "838d33bd8bf7ebc8b8b09beddf29958aec9bbb2f0985606ba6ea400243a63b39"
+      "sha256": "8bb57926fe83da843761ed6ab9251d12c793d537424bdd93c345a1b8cd6d46e5"
     },
     {
       "mode": "0644",
@@ -19504,12 +19479,12 @@
     {
       "mode": "0644",
       "path": "netwerk/naivefox/TransportCodec.cpp",
-      "sha256": "263a04d7be5da0fff61a0200227045d5cde34e0d15ead3015cc69e988a55747c"
+      "sha256": "a30d46433ddaf8bfc32a5f4d21f2b114850bdedf1410c82e514f9f30509a3f12"
     },
     {
       "mode": "0644",
       "path": "netwerk/naivefox/TransportCodec.h",
-      "sha256": "9f5841712b3a58c3c1ed2001b72f7ca6b6f707797cd2120b8fae25e946f1ab18"
+      "sha256": "44e0d2d931edbdb994f9c2530113b52ce8aa3d183bfc90b5829ce17a22e11922"
     },
     {
       "mode": "0644",
@@ -19529,12 +19504,12 @@
     {
       "mode": "0644",
       "path": "netwerk/naivefox/TransportPacket.cpp",
-      "sha256": "d248215c09a6a294a987c22df586f83ef5e1ab7c51c80055b20ee2ef8a93e210"
+      "sha256": "6c324cd7ded690e853f41d6382ad907070cf5fa83455c8742007575cc9bb6e38"
     },
     {
       "mode": "0644",
       "path": "netwerk/naivefox/TransportPacket.h",
-      "sha256": "4f1f5e6255600b1e083aa7b0789219d540260969e8b8c05d43263a6dec742062"
+      "sha256": "3570c2cfa0e295aa13c454f4e104980804a877ba79d1b3d24a2ca29fe8a2f882"
     },
     {
       "mode": "0644",
@@ -19599,7 +19574,7 @@
     {
       "mode": "0755",
       "path": "netwerk/naivefox/core/ProfilerNaiveFoxStub.cpp",
-      "sha256": "101c3bca09f21b2328ca8664e6340e26d70ca9c3a46f8811ffae64c2bddd7db7"
+      "sha256": "5f4fc96d367188c535aa921618ce4ba41b1f74efb8fe9cfadd19e024a1ca38c2"
     },
     {
       "mode": "0644",
@@ -19614,7 +19589,7 @@
     {
       "mode": "0644",
       "path": "netwerk/naivefox/core/moz.build",
-      "sha256": "11747af2398566afe591ed3503e8121f0e82ef6485a4a1606f4ba416cb799c99"
+      "sha256": "9b40128bbfcfee83c181f621f24eab05cafd486d0c53fa468c050fa9614edc8d"
     },
     {
       "mode": "0644",
@@ -19719,7 +19694,7 @@
     {
       "mode": "0644",
       "path": "netwerk/naivefox/test/gtest/TestTransportCodec.cpp",
-      "sha256": "0dee8958fc4295478c9b4e064172b9217d9d70523fbc48ba17cba48ba094c32d"
+      "sha256": "7dc2b187465a56c51e5dd915565642ec2328ffe203fedaca5ff17d0cc89b8694"
     },
     {
       "mode": "0644",
@@ -19809,7 +19784,7 @@
     {
       "mode": "0644",
       "path": "netwerk/naivefox/test/integration/cdn_proxy/main.go",
-      "sha256": "6b765cf367d48811abbba3d89cd5475c4aeed50e6972179a27550b2489260f2c"
+      "sha256": "fde6f42f0149dbac96c5994a4fec4d4162f5e90ce6a40ad48bcfd6a73dd695c1"
     },
     {
       "mode": "0644",
@@ -20039,7 +20014,7 @@
     {
       "mode": "0644",
       "path": "netwerk/naivefox/test/integration/versions.env",
-      "sha256": "b228806b0c0cc338a70424fe9a1f64037ef10142c21b00220809166a8eabe5e2"
+      "sha256": "d3f87404245dab00ecff6af7703fe2d05d92706f0b4adf1b0546401d53d794e9"
     },
     {
       "mode": "0755",
@@ -20343,11 +20318,6 @@
     },
     {
       "mode": "0644",
-      "path": "netwerk/protocol/http/EarlyHintPreconnect.h",
-      "sha256": "68ce7e7e3e1ea9edb58ee4a55c7a6420f67d013070538ac3c76dad52550c559b"
-    },
-    {
-      "mode": "0644",
       "path": "netwerk/protocol/http/EarlyHintPreloader.h",
       "sha256": "e696226487d90c566b79ff071ef3abcfdbc087c6ef2215bfa0b88e6038d45214"
     },
@@ -20389,12 +20359,12 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/HappyEyeballsConnectionAttempt.cpp",
-      "sha256": "9d15fa1b4690ef6fe0fb3ed35d902d44e32b39f5c047ee479bb65547640cfa3e"
+      "sha256": "561af7c5c9a71533a691e72476e56bee573091405d39192eedc62fe65beacea7"
     },
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/HappyEyeballsConnectionAttempt.h",
-      "sha256": "a1d427c7f7f0addb87b93ce3225c864a09c773482c199a6941542616b50a907e"
+      "sha256": "ff9565c4a8409c0e9391b6e611d64fe146ab9d94efe8a46de82892e06bcf6e9c"
     },
     {
       "mode": "0644",
@@ -20429,12 +20399,12 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/Http2Session.cpp",
-      "sha256": "939cf40de6aa16070eaa6a788efee44f1363336790d7afb62d758063c095f300"
+      "sha256": "500a4e2ca2e5ee4f732724ad614246e623b5303ffba1e1bdf1a8c4ae2daa3f2c"
     },
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/Http2Session.h",
-      "sha256": "2f02b8b19f8648bef14a5742c9583c50a882947dee4139e5ce720a8ac0f3a871"
+      "sha256": "9db31136cce66d38cf49fe9ee82e330f4496a691cb3b9b97e9dd5e573163339a"
     },
     {
       "mode": "0644",
@@ -20449,7 +20419,7 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/Http2StreamBase.cpp",
-      "sha256": "184701f4432f7be0d70ab9ab02a2f2e7ed0eccd2543115e9018ad6e6de26a0ef"
+      "sha256": "44ea84ae0e764cbd7cae60292df8cbfdd41630bebffcd4d6fad6c36664527a26"
     },
     {
       "mode": "0644",
@@ -20499,12 +20469,12 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/Http3Session.cpp",
-      "sha256": "f30924283408d06feb94ebb065198fb2bf3986ba6d0308665018f3c7fa74d200"
+      "sha256": "7756a4934931eecfa870ddef18b7d520d6ca954c02d75bb6b371d8f6e5b431c5"
     },
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/Http3Session.h",
-      "sha256": "97083c90624aa73a36a2f5ba5181c85f657d489e8c6a8cecc75bd9708a13ec05"
+      "sha256": "51f1d5e366cd1de75d7204e56eaa2833ee8fa3e305a5b6bdcd189f5e0f453a1d"
     },
     {
       "mode": "0644",
@@ -20544,7 +20514,7 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/Http3WebTransportStream.cpp",
-      "sha256": "9bec35417b2de93010b905b0d2ffa30d329797226ab175015ee75ea019ec1bdc"
+      "sha256": "bcfa4de15be5eb0b0d05b0ab5b0ee42755fc23f1c30f70159ad69b4a6fd15363"
     },
     {
       "mode": "0644",
@@ -20579,7 +20549,7 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/HttpBaseChannel.cpp",
-      "sha256": "e90348ca44962e401d67229968b982f0bbb7c46ded0e007d928d365ff71a5039"
+      "sha256": "47234ad558dab2b73e22e4fe99a022422d526d40d49e8b01b0c93e038a3fcd8b"
     },
     {
       "mode": "0644",
@@ -20614,7 +20584,7 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/HttpConnectionUDP.cpp",
-      "sha256": "11601e52cf9a6d338dc1c019ec91eb309ebe2f1d29522f689b13f536ff063679"
+      "sha256": "693a53cc9ad0416c4ee9f3c4266244f7b283bc3a184effbb31f9da19daed5bbf"
     },
     {
       "mode": "0644",
@@ -20683,11 +20653,6 @@
     },
     {
       "mode": "0644",
-      "path": "netwerk/protocol/http/InterceptedHttpChannel.h",
-      "sha256": "27764104ba1cf08e9951f13792e87ae1c86212b8d0cce260573f5b18ae1769ad"
-    },
-    {
-      "mode": "0644",
       "path": "netwerk/protocol/http/MockHttpAuth.cpp",
       "sha256": "96087706d328c52ea39b850a33dfbc737a0a8e5b6a8b116563ca67dd601f893d"
     },
@@ -20739,7 +20704,7 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/NullHttpTransaction.cpp",
-      "sha256": "eb40014394ddd85529a6e259868b2a8bee2ffc1b08514436c5bd065a2691d5f3"
+      "sha256": "207af2a83deda2f14d98e15044a77cf4716451d56a2090d44b242aaf03500cd1"
     },
     {
       "mode": "0644",
@@ -20755,11 +20720,6 @@
       "mode": "0644",
       "path": "netwerk/protocol/http/ObliviousHttpChannel.h",
       "sha256": "07e524e52bd34fd27b4c874d7a4ea7a764dc5c34b103636b315b557e77ce6e52"
-    },
-    {
-      "mode": "0644",
-      "path": "netwerk/protocol/http/ObliviousHttpService.h",
-      "sha256": "f0866a1f233e06a3125eceb63d317ee9f21c1d32eafaddb4d5b6b0d99ace3f97"
     },
     {
       "mode": "0644",
@@ -21014,7 +20974,7 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/nsAHttpTransaction.h",
-      "sha256": "53f768ad0be521e279d46ae833a661c6df110764d3ac8816525256f3f2a120d3"
+      "sha256": "684c23640019522aa4a231f400cf4c481299283613daeca2cc70fa0780a54fb6"
     },
     {
       "mode": "0644",
@@ -21089,12 +21049,12 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/nsHttpChannel.cpp",
-      "sha256": "563324d89677def2074a93bbce8153a285bd66155157338ecc7027b760c849d0"
+      "sha256": "b97d584714bedd670552ede6900faa13763cd6bacef489b0864afb89deac05a5"
     },
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/nsHttpChannel.h",
-      "sha256": "db16835c9cce28dddeba3c8a2e6d536644715bbee49c42ad954712805fd0b133"
+      "sha256": "a1bda4076ca406c2078c899f5b3e767934dbb88ac12159518929fc3de595a4c3"
     },
     {
       "mode": "0644",
@@ -21119,7 +21079,7 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/nsHttpConnection.cpp",
-      "sha256": "a3584150e0ee63add2b14b016d2a7d53132c805efebd6a00b372ea9529a327c1"
+      "sha256": "d54afc68172dde47ebfbaf16210c8edec30b674fe26761fa214e76d1f83a5b21"
     },
     {
       "mode": "0644",
@@ -21139,7 +21099,7 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/nsHttpConnectionMgr.cpp",
-      "sha256": "a0cdf759d61e2d9b90b78688726b728f46a9c3175854f5f3aa2ae6d73e68495e"
+      "sha256": "ddc50e3ea483b89f546d7dee55ff9d1d3469e667eeab8581158dcd8612215d3d"
     },
     {
       "mode": "0644",
@@ -21159,7 +21119,7 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/nsHttpHandler.cpp",
-      "sha256": "9d38cfbdeb159ae9014112fc2d431ae9a93c4c04532af82ea0ae677e2f16a299"
+      "sha256": "99e03662a9e0bd28005d19d9aabae4289bbc7f26c444000e76973d834915c18d"
     },
     {
       "mode": "0644",
@@ -21204,12 +21164,12 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/nsHttpTransaction.cpp",
-      "sha256": "bcacff1d9916248e06d01d62be276504546c904320d75a429258107df2da038e"
+      "sha256": "9c73de350b69e3d8580fb4e26836e395d32cd4b59ed8045bbefd0196b0d625be"
     },
     {
       "mode": "0644",
       "path": "netwerk/protocol/http/nsHttpTransaction.h",
-      "sha256": "74fa902634736172ec8f474c0841daac03e534281551f4f449536efd657a8884"
+      "sha256": "07f4fdd97d8c8e820bbfb81ebaa558152cbf357537fcba000afe23f5c6a752c3"
     },
     {
       "mode": "0644",
@@ -21349,7 +21309,7 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/moz.build",
-      "sha256": "012db387e4dbdad436c349f9b235b2fd93bb73001120699ff35b5feeb2f05cf0"
+      "sha256": "4c8ef4a43369d40de304bb056039e6cd6df9087f029ddf52a1d5c51c8ab91eb9"
     },
     {
       "mode": "0644",
@@ -21374,7 +21334,7 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/res/RemoteStreamGetter.h",
-      "sha256": "62fa22786faf29a6d56a50f65f91c5b5e290f07a87c6730bf7509ed8b486a5a5"
+      "sha256": "cd235b0501c0e1a6ddd05c4fa805e7e405d135df68c54b8be01a1cf34c205cad"
     },
     {
       "mode": "0644",
@@ -21384,7 +21344,7 @@
     {
       "mode": "0644",
       "path": "netwerk/protocol/res/SubstitutingProtocolHandler.cpp",
-      "sha256": "160f8e9f583fffded577854b310524f862c3ffee6d560f2552a85b4002451315"
+      "sha256": "6f8a1eb3b7fdae6f2c18fe236cd51cee3d4c4e9a76054158168f95bc2ceb2a49"
     },
     {
       "mode": "0644",
@@ -21488,11 +21448,6 @@
     },
     {
       "mode": "0644",
-      "path": "netwerk/protocol/websocket/WebSocketProtocolHandler.h",
-      "sha256": "6eed0470063b97aa4d53cb63d6ebc89532b14eb63ed17f60a6f4281b957f31ef"
-    },
-    {
-      "mode": "0644",
       "path": "netwerk/protocol/websocket/metrics.yaml",
       "sha256": "887f9d204c50cbeb3855f91cd23e174f1c592a4da5c1c1807e6e5124b2520727"
     },
@@ -21589,7 +21544,7 @@
     {
       "mode": "0644",
       "path": "netwerk/socket/neqo_glue/src/lib.rs",
-      "sha256": "bd8ffb5794279532affd1b5af745f216fed108101bb76e766e012627bd12fa08"
+      "sha256": "ca7d0d3eed014078c47e894a0883d2ee3dcc36c8aa9c80db2fae447d9b79c44d"
     },
     {
       "mode": "0644",
@@ -21798,11 +21753,6 @@
     },
     {
       "mode": "0644",
-      "path": "netwerk/system/android/AndroidLocalNetworkPermission.h",
-      "sha256": "7a0679418a7dc87a57438338560d9c4d79123b99132cece73f22dae103f7d4ed"
-    },
-    {
-      "mode": "0644",
       "path": "netwerk/system/android/AndroidNetworkBlockedReason.cpp",
       "sha256": "ff36d0cd50c657e527b28dfe2cdc33d522dcb64b10d1a4db8929e065a3249fa2"
     },
@@ -21879,7 +21829,7 @@
     {
       "mode": "0644",
       "path": "netwerk/test/unit/test_http3_network_change.js",
-      "sha256": "37db59ac63d6b908e0d11f776472e0df2499b06d8fd27b7d8f14b926a2ca8942"
+      "sha256": "3348ee5612b467de4011163c8b9f398109c4223f220c048503f0ba621175648b"
     },
     {
       "mode": "0644",
@@ -22719,12 +22669,12 @@
     {
       "mode": "0644",
       "path": "package-lock.json",
-      "sha256": "c8e86a1e7b321ef1acffdcf2e47f8f4a3ebf07b1986f4698693e4bfbb2886b1b"
+      "sha256": "cafa2a432b64c26b952398f97ce7cd9b4a01296e1069980f453dc4293bf82000"
     },
     {
       "mode": "0644",
       "path": "package.json",
-      "sha256": "b9ac7fe315fb9a00775b9c73b43f22710c82a997bc225219265b101752e14a30"
+      "sha256": "946054a86cebaa807a208568a7668c8594c974f3d4b35c78b8152fc36cee2a55"
     },
     {
       "mode": "0644",
@@ -22783,11 +22733,6 @@
     },
     {
       "mode": "0644",
-      "path": "parser/html/nsHtml5AutoPauseUpdate.h",
-      "sha256": "c7c654260d843e8da24ef6016037f7099b7f6e99de000152e5a4565e12a37650"
-    },
-    {
-      "mode": "0644",
       "path": "parser/html/nsHtml5ByteReadable.h",
       "sha256": "e203e4aa2707f8777a65bf4ddb7da6c3690ddd99fbcc164d3c87b93005cfdeeb"
     },
@@ -22809,7 +22754,7 @@
     {
       "mode": "0644",
       "path": "parser/html/nsHtml5DocumentBuilder.h",
-      "sha256": "50d2d71d2cf59f01b7825ed9426ce4feaa0b78f120e7b85fb58196d951beef0e"
+      "sha256": "280c0ff5c80871ce0b6f4fefb468f40407f16523c09413ced60a73bb70db5cdd"
     },
     {
       "mode": "0644",
@@ -22830,11 +22775,6 @@
       "mode": "0644",
       "path": "parser/html/nsHtml5FragmentFastPath.h",
       "sha256": "7d90f5ea21adbbe352495f22b06972abea033a0989b7622104d44c8160455b4d"
-    },
-    {
-      "mode": "0644",
-      "path": "parser/html/nsHtml5Highlighter.h",
-      "sha256": "55c12c6aa709f9da7e2599b947099182360518b2976031597525b2ac6fa7cb32"
     },
     {
       "mode": "0644",
@@ -23029,7 +22969,7 @@
     {
       "mode": "0644",
       "path": "parser/html/nsHtml5StringParser.h",
-      "sha256": "0d6fbb44ca5ca02f90ceaf68392110864b617787e87c7ca2fcf5a4c281b94da9"
+      "sha256": "1af5883fb3cb47b4c402d41ab2d02e4163a3fe60cb5fbee7ee57ef3d6aaee303"
     },
     {
       "mode": "0644",
@@ -23059,12 +22999,12 @@
     {
       "mode": "0644",
       "path": "parser/html/nsHtml5TokenizerCppSupplement.h",
-      "sha256": "0017f914b49a4633ef0eef52955a2b34eb0c5e6b61ae91b92d6e9720bffacb2b"
+      "sha256": "c858f80d335ec5663220b453ae4b896cf77acf4c133d928b74d0f9c772a2df9b"
     },
     {
       "mode": "0644",
       "path": "parser/html/nsHtml5TokenizerHSupplement.h",
-      "sha256": "f37a4d5ed0759875ea60fa965ccfcd73831d0306936bc79f6b9262d01186f0e3"
+      "sha256": "2bceff4a034ff801214fdecc849125a9fff97f13a4b47a8d7d47c2cc700ad56e"
     },
     {
       "mode": "0644",
@@ -23074,7 +23014,7 @@
     {
       "mode": "0644",
       "path": "parser/html/nsHtml5TokenizerLoopPoliciesSIMD.h",
-      "sha256": "ff844082e93b332def77de11a986c58af2efe490bb8a6bfc1d651f78f06fe080"
+      "sha256": "56b83379913b143a8303632c79faa0be97bf5f38c274bd3b3265f99c2c55cce0"
     },
     {
       "mode": "0644",
@@ -23093,13 +23033,8 @@
     },
     {
       "mode": "0644",
-      "path": "parser/html/nsHtml5TreeBuilderCppSupplement.h",
-      "sha256": "7fbfc0ed2415533ee6bbd48d81d7ae0c80bbdf6110fc93084097d392d8e12bea"
-    },
-    {
-      "mode": "0644",
       "path": "parser/html/nsHtml5TreeBuilderHSupplement.h",
-      "sha256": "3580ab84d1c0a4ebc95450594eab3e708f9f2ddd919adcb4c98cbd41838b70e5"
+      "sha256": "64a652538eab9968be0241e31c45dbabc73d5072c6de96d53ae7f14772ddd706"
     },
     {
       "mode": "0644",
@@ -23119,7 +23054,7 @@
     {
       "mode": "0644",
       "path": "parser/html/nsHtml5TreeOperation.h",
-      "sha256": "de9dff148725ebbe1ae612e9928511442570b66655a3102d7be40f841fb513f0"
+      "sha256": "62243389389204be9766ffa42fe3506d38bd3b4cebbcf46537ed595abbd7cca4"
     },
     {
       "mode": "0644",
@@ -23174,12 +23109,12 @@
     {
       "mode": "0644",
       "path": "parser/htmlaccel/htmlaccelNotInline.cpp",
-      "sha256": "7732fd7e040cfcfa13dc929fb0ad7dc9255877f9d7a89692317439a733b3129c"
+      "sha256": "9edb056e8a0f72176d74a65dffb2183d7b4b679705b2bbfdec7091a827ce3e80"
     },
     {
       "mode": "0644",
       "path": "parser/htmlaccel/htmlaccelNotInline.h",
-      "sha256": "323069f16bbe8bb5f191517a6d47135b4cb84ca56775217df7bea53feab57a4b"
+      "sha256": "d661e8b6ddef38ae4353a56c7fc70a4e873887c38502fff05a8a26230b2a15dd"
     },
     {
       "mode": "0644",
@@ -23199,12 +23134,12 @@
     {
       "mode": "0644",
       "path": "python/mach/mach/base.py",
-      "sha256": "a1d2ff3bc2b6aef555d2e9b3ee2f44ec5c299432891749525b30f9bbe0b12b40"
+      "sha256": "7014d7feadde36c00e85c086c1fc45b1156ada99318995c0f029283158d460cc"
     },
     {
       "mode": "0644",
       "path": "python/mach/mach/command_util.py",
-      "sha256": "8bd36ed1fc0a042dfdf09bc1fc2609706039ab32fbaea5febcdc1601542621df"
+      "sha256": "bfaac361c16a7141f1c24a8aaa598d25765ab0776a53bfbe836ad46dd32979b6"
     },
     {
       "mode": "0644",
@@ -23219,12 +23154,12 @@
     {
       "mode": "0644",
       "path": "python/mach/mach/decorators.py",
-      "sha256": "7c97bc9590949d0070ae48f94cec47c7dcb606aea5896da3a225127ebf89b865"
+      "sha256": "87e2a3dad1ba0a30595d2696d650213f612ce61d93d281e6d7950a9f56352e68"
     },
     {
       "mode": "0644",
       "path": "python/mach/mach/dispatcher.py",
-      "sha256": "3ac4c068c7cc01c618701789cab24449d3d5c4acccceeff1eacd4382872f2a35"
+      "sha256": "188456edb56ed41e536ed680193768195dbf3f377a9fcd685cb1074c87944b4e"
     },
     {
       "mode": "0644",
@@ -23234,17 +23169,17 @@
     {
       "mode": "0644",
       "path": "python/mach/mach/func_cache.py",
-      "sha256": "82320d44e6e6f09d868e1da37a909856e7026df5373b8c0166d1285933b5caed"
+      "sha256": "4941312da103c10eb7500bf8cc016f7bcf3c5d79df9c0e9c0d6490488d3621ca"
     },
     {
       "mode": "0644",
       "path": "python/mach/mach/logging.py",
-      "sha256": "b922a28a81585b890e70338c8e54eae4269296034efec86d755c6d0829542110"
+      "sha256": "c9e79d6117eb361d0f4b49d76811cd219494eac15fb39e86d6115723edee4758"
     },
     {
       "mode": "0644",
       "path": "python/mach/mach/main.py",
-      "sha256": "bd83491193ba7c90a5765f02579ead52bf991f7755a26a247d6d817892e9f1a7"
+      "sha256": "8ab634ada543ddefe8d077a327b23a99b83217604cc74ade276dcf5ec679beb9"
     },
     {
       "mode": "0644",
@@ -23259,12 +23194,12 @@
     {
       "mode": "0644",
       "path": "python/mach/mach/mixin/process.py",
-      "sha256": "99cce4843bd066c906b1c02670d8a763ba5c57afefa6e5896e227cf81cde6e0f"
+      "sha256": "a37ca4d81e038be1dfe483b9ba63a4c09e548fb0cb909f1510cd34897b3e8397"
     },
     {
       "mode": "0644",
       "path": "python/mach/mach/registrar.py",
-      "sha256": "bea1a191c5ce4b09be2a82cb7598ba688552c6e5bc2e66aaeeaf0b3c616795fd"
+      "sha256": "680ecad66c7d8bfd7f75839f1a9d5af4714d15d4fec115a5689ce0c95cfefb1e"
     },
     {
       "mode": "0644",
@@ -23273,8 +23208,13 @@
     },
     {
       "mode": "0644",
+      "path": "python/mach/mach/resource_usage.py",
+      "sha256": "e8955318665e14ab4d58a8ac5eae113417d3c6e00f2094c6c3c0fced3bfc39ad"
+    },
+    {
+      "mode": "0644",
       "path": "python/mach/mach/sentry.py",
-      "sha256": "7b4adbf37cfceb676bc649d01816ea5ea946a6223b344ef272ea36db1038861d"
+      "sha256": "8c9183788e0752202b8f3a86f4fd0bfd0233fd5db90a70afdbe080c8e78011fc"
     },
     {
       "mode": "0644",
@@ -23289,7 +23229,7 @@
     {
       "mode": "0644",
       "path": "python/mach/mach/telemetry.py",
-      "sha256": "fa76e8d8f785486258f54a61f6aef27329f377458c3a41b73218790a3e5b8fb3"
+      "sha256": "13e56e1dd5d0ff08d4a4b84d63a30a12901d1d214108e3775aea50ac92fc5504"
     },
     {
       "mode": "0644",
@@ -23299,12 +23239,17 @@
     {
       "mode": "0644",
       "path": "python/mach/mach/test/python.toml",
-      "sha256": "0baac254e6f85933b9bbaf9f6a75a59e022d935f3b44240979957088979af940"
+      "sha256": "98c40c7d27b5cb24375a25937e866cb36c37563915c8328c6d5fcc1f075dadb3"
     },
     {
       "mode": "0644",
       "path": "python/mach/mach/test/test_batch_paths.py",
       "sha256": "083dc7536d595fb7820f0145c8184f40207e4621cfe1ec2842691e81f48772ca"
+    },
+    {
+      "mode": "0644",
+      "path": "python/mach/mach/test/test_claude_skills_link.py",
+      "sha256": "9da748e23782c1c3e1d205f182511b09fe6f05da287f45d1364b9c3ec12505f2"
     },
     {
       "mode": "0644",
@@ -23354,7 +23299,7 @@
     {
       "mode": "0644",
       "path": "python/mach/mach/test/test_func_cache.py",
-      "sha256": "435f77247ba7a8411ca1efc0a98dd4e1d859e65d3f4fb6ed68f03ff8da563fa7"
+      "sha256": "b964d592d6b12f1b9a13558a28a6ca18bf47411586a920691b8402dd22755e0e"
     },
     {
       "mode": "0644",
@@ -23365,6 +23310,11 @@
       "mode": "0644",
       "path": "python/mach/mach/test/test_mach.py",
       "sha256": "5c078213938b11ceed08f1d391163567118b47465102c7eda7cb9fbc04ca27d4"
+    },
+    {
+      "mode": "0644",
+      "path": "python/mach/mach/test/test_resource_usage.py",
+      "sha256": "78796a09902ba558046263cff7573ac01c4911f473d64bc83c5c3d56f011faf4"
     },
     {
       "mode": "0644",
@@ -23384,7 +23334,7 @@
     {
       "mode": "0644",
       "path": "python/mach/mach/test/test_telemetry_instrumentation.py",
-      "sha256": "59861ada485deec462bf6eb13ad9eb8a1b57fa67c7182105950af9c895daf36b"
+      "sha256": "38b89d266bb0536e34cdd1f0b697dcb98610d4205888c20b7d4fa0fbe5649190"
     },
     {
       "mode": "0644",
@@ -23394,7 +23344,7 @@
     {
       "mode": "0644",
       "path": "python/mach/mach/util.py",
-      "sha256": "29b3b7467c5ad59b890ac9541222da6065c2158148159807e8616b8dfdd958ed"
+      "sha256": "5ac4754ed56b72163d2a3f3f8ff331ec0df651c9d06dff746f52b9f0c794b6f4"
     },
     {
       "mode": "0644",
@@ -23494,7 +23444,7 @@
     {
       "mode": "0644",
       "path": "python/mozboot/mozboot/bootstrap.py",
-      "sha256": "b1118efd25758e39964e675213f59ad19b7138050b57a9639f32f7e8fe63f53d"
+      "sha256": "f4f7375e37125e00c3ffbe6fb297add503cb1dfae287158a5b597f4f348aad42"
     },
     {
       "mode": "0644",
@@ -23599,7 +23549,7 @@
     {
       "mode": "0644",
       "path": "python/mozboot/mozboot/util.py",
-      "sha256": "63ae1c85ca3dfcb903071889f608d9aa2f43d72cf32b7096026483e57a8f5039"
+      "sha256": "f0e9facfa6c251b8a02c5b522c65c1da1805231cb2c157639dd4f1109d562a91"
     },
     {
       "mode": "0644",
@@ -23649,7 +23599,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/action/file_generate.py",
-      "sha256": "63947a1c1e43796dd35aaa54dea053c7fccadbc5886f4a5903217b6e4ddd0a63"
+      "sha256": "8854122e43dba8b393aaac63d31996bac81884c6eb15569fdba818ef8b22031d"
     },
     {
       "mode": "0644",
@@ -23659,7 +23609,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/action/package.py",
-      "sha256": "29a1b2db906700f3dd2b4e3f6be55db0d14738d5d0d6f413384e8dd8b67e11f8"
+      "sha256": "859aba798a10f68e2b488babd76599ec87b2e8b91a7e2c20ad71344434273acc"
     },
     {
       "mode": "0644",
@@ -23674,7 +23624,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/action/process_define_files.py",
-      "sha256": "fb420ce3e05131a7beb72c9addf267f7d90148e79b9a2f7e137ae2d7017bf33b"
+      "sha256": "7d3a47047de34d861178a9ab2be395861a1d58400d637beee57f2f69e6acab42"
     },
     {
       "mode": "0644",
@@ -23694,12 +23644,12 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/action/symbols_archive.py",
-      "sha256": "eb46a9ce290b38434503a009ce55076953e47597c49c5d0c16ca93dd6f34f77a"
+      "sha256": "b3c17af32c34d97a87817872ca2dc957b2ba2aa18695b00ae0f8116267ee0897"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/action/test_archive.py",
-      "sha256": "d4e6f95942f1c496214b28e9b9d5ee1ae61d5c199b042b997aa1c27db7747571"
+      "sha256": "81233a005858e6a3e6538d546bdda3fdc1f6f07855406dea55a49776dbd734fd"
     },
     {
       "mode": "0644",
@@ -23724,32 +23674,32 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/backend/base.py",
-      "sha256": "ba91738a858293c50415908fcce834916a230a9d4fabb714cb68e5211f440b97"
+      "sha256": "36481fe079cb1bd49afca082355a19c1841c0cb09c13f31de48f1abbacf4c8a4"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/backend/common.py",
-      "sha256": "506e43691736dbbea7aa9bd74c650cf23d2086dee4271eb5bb0a8eba7d2ed433"
+      "sha256": "ffeb829bb5711b6f123799586ee9dc8939b958a0c27cc781d213dcb8c717a442"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/backend/configenvironment.py",
-      "sha256": "d5bf0912793dd0040cf191c784490aad3e3b25992904fe32f56f74b1752ff219"
+      "sha256": "48aaefb103b19426198016fa9bc8b5b7f09ee6c645597a52e603d5878540a3c0"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/backend/make.py",
-      "sha256": "cf1a1e7f18778f27d0eb934ddeb217fe9ef485170433168cc423678c34861898"
+      "sha256": "3b31cad2faea54dc50e7514e6ca0e59b23f71309c4f3bc22be8a8d77181b1192"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/backend/recursivemake.py",
-      "sha256": "fa5aef7b5356a9c00210d411553ccedaba2269dfad9bc4ec31ad6b446eb8173c"
+      "sha256": "10440e1b019f7c710d90aa8e833768a570a54077a8683b4d56b9c62366a571ef"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/base.py",
-      "sha256": "8187cbc3b254ef193846abe7e42ae38803d0a7c129b2d21ad44bafc61d841247"
+      "sha256": "d3457abbc779635fcc41aa08eabd3b398190f1b972952d0c870902ae9a259c63"
     },
     {
       "mode": "0644",
@@ -23759,7 +23709,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/build_commands.py",
-      "sha256": "9f405c53881002acd6121183c49a76e3b14f7eed23093997ccf063c51e1aff4d"
+      "sha256": "5f71f6a2a410cdc43da802796699a21fe399ac00362d49ff718af7a2695ee5f3"
     },
     {
       "mode": "0644",
@@ -23779,12 +23729,12 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/config_status.py",
-      "sha256": "b7bb12a5b4b0af6e34016b07fe53e679cea474be0c0a48de364ed4ce57e7989c"
+      "sha256": "d51557442b227fe734029142c38c80d4da69c73f0f83ee949224a4cd89ec6b3e"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/configure/__init__.py",
-      "sha256": "46a8ac082ec1918fe125414ba70fbc01fb2d652aa4f785750106d0f4fe4586af"
+      "sha256": "94bbd7cd9f2647593a0b9b0fb2e963c811a03cfba84a12f2342bb5b8d1027740"
     },
     {
       "mode": "0644",
@@ -23804,7 +23754,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/configure/options.py",
-      "sha256": "374279b6b54f513c5d55fd9318a8b0dc69e2101ea84dce84a0bc352cfeeae560"
+      "sha256": "15181f05dcdfcadb1c50a5e8edfe06b11f2ecbc9a3f0532bb72d1e5e5672b802"
     },
     {
       "mode": "0644",
@@ -23819,7 +23769,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/controller/building.py",
-      "sha256": "ff3b3a280cd87c4bcd8b1dd46d011a58cba532cf169539f922e741643016fee8"
+      "sha256": "6829ee388e7422b34ec26f6189c00ba90e55023ce28d4885e67b976e632eadf6"
     },
     {
       "mode": "0644",
@@ -23844,22 +23794,22 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/frontend/context.py",
-      "sha256": "351e15d0ea6c33fe97f2194b1185e7e85125787b3b75c0a6087885c4e0083cbe"
+      "sha256": "831144bfa96b4d82f6644d0b2c9daa7e1c80c030f9b58df68628c823fec6ff21"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/frontend/data.py",
-      "sha256": "7078b42019287b10f61563223813a73a627f34ea51e30e0761a47698f7e0e5ff"
+      "sha256": "2131399f5682cbfe20b1340eb6c1271e73b18c4508ab7ea7c255c67acd707532"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/frontend/emitter.py",
-      "sha256": "a0f8a8352a3e1e1fc0e18ebd79ccaf44bd5f919ef40c0c0baf48a2b08d9d6a56"
+      "sha256": "971e708f7a292079da77e10f0af973bae97b0d202bec6d255aaecbc1025937cb"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/frontend/gyp_reader.py",
-      "sha256": "12efb48290db19ae3b6119aa879a2915e28d20261a3ea68b0f548ef61fd3a590"
+      "sha256": "19056acc5d9ce23c0b066d88dd15701e118c8cea2ec26d4f5b6559c18b5bb537"
     },
     {
       "mode": "0644",
@@ -23874,12 +23824,12 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/frontend/reader.py",
-      "sha256": "cb88e8a090bf84672afc32b02b622217bff52a2193cdff242758cfd24032f05b"
+      "sha256": "b0bb9afe8c5b1c9e139d4ff88fd6744971a8f55ec10c501d69a8b72ec569de4b"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/frontend/sandbox.py",
-      "sha256": "d5051b1fe30c23d566ecc48179713516509c092a8dce2b276bb00c1c4fafdbce"
+      "sha256": "527c9758b588eb631bf02fc58af0477c0df8df4da9576d7cf55cb24c7a342c01"
     },
     {
       "mode": "0644",
@@ -23914,7 +23864,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/nodeutil.py",
-      "sha256": "599479b36811de3c113015f69446f454e502b05e05794a15be5988b002f5f56a"
+      "sha256": "4d7d980c15868eccded13e43f3c41b511c66e2df33d83806eacdde8e202521ce"
     },
     {
       "mode": "0644",
@@ -24000,6 +23950,11 @@
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/action/test_generate_archive_symbols.py",
       "sha256": "0d39a43e16e1f09614f728ac4c1535f8cdc6d60ccee97d757d4e04256d461d59"
+    },
+    {
+      "mode": "0644",
+      "path": "python/mozbuild/mozbuild/test/action/test_generate_updater_ini.py",
+      "sha256": "50ae4612986d9796b59ffddd9e752e44e3a8a27a85a518eb1c48e48bf8e66ed6"
     },
     {
       "mode": "0644",
@@ -24109,7 +24064,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/backend/test_fastermake.py",
-      "sha256": "3b40e352b3859b95d6aa9eeb9d99c63cfded144e05037176c0dead746c85f589"
+      "sha256": "cce28885fbdc754b53f7a7bb4b6c0c5ea37f4d565973c7275f3a8e4b4c760667"
     },
     {
       "mode": "0644",
@@ -24134,7 +24089,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/backend/test_recursivemake.py",
-      "sha256": "dd4c96d4da45652c5b9eae52e0f6a4419d0270de8dfe4e990398994cea67aff7"
+      "sha256": "b96662ffbbb8704ee1add2f6b4a6468009c3a6cea52a7e5cacdd8306309b777d"
     },
     {
       "mode": "0644",
@@ -24149,7 +24104,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/backend/test_xpi_archive.py",
-      "sha256": "d7e2bc2614c9e4f328757cd6950ed9b02c21fb7e28c8dc161a20cac6277d49b1"
+      "sha256": "bbd5ff2c9fae34e54288bbec83fa1d31354696a800ba3f15d352b332965d45af"
     },
     {
       "mode": "0644",
@@ -24209,12 +24164,12 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/configure/test_options.py",
-      "sha256": "ff312bcc0552fcd4e2b906b7beff791996399464287153eabe41b8c7f5a79d30"
+      "sha256": "9ae9439f79aad0cbdcd5536f0e32d1c94947e138beb80be05dff3ce9e2e44a77"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/configure/test_toolchain_configure.py",
-      "sha256": "b08f8214a9a99f995d1c3e5f3058bd0c2c8d362cec6305d85d212b216e090f9e"
+      "sha256": "c78ffae1e64425fc013fe93c79bb4b33a36d86c1bbe7d4c013589b10e699b0f0"
     },
     {
       "mode": "0644",
@@ -24239,7 +24194,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/controller/test_build_times.py",
-      "sha256": "3497cc25ef181efca57294a74326b837ceead4a584fa465f364ac8259fd849a7"
+      "sha256": "700faa9605d0a99c08ff7f67d19f7797e7eb28c84253d4efc461b6faed74854b"
     },
     {
       "mode": "0644",
@@ -24274,7 +24229,12 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/frontend/test_emitter.py",
-      "sha256": "60ff619c357eccbee2de22354a77e8c9e66ee2b87695d47259c8f24d3ef6c60c"
+      "sha256": "e7b7832bcac18c42e57d3cf4c67891d3ec3d08186cbed1ce3c68dce0ab7d8a70"
+    },
+    {
+      "mode": "0644",
+      "path": "python/mozbuild/mozbuild/test/frontend/test_emitter_parallel.py",
+      "sha256": "59560073b1839aeda777fa1b1fe08247f3bba0efeffd5136e18d3221ad17484a"
     },
     {
       "mode": "0644",
@@ -24294,7 +24254,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/frontend/test_l10n_manifest.py",
-      "sha256": "90e2d0155a4cc788eb7b6d76699c059da1557dd0c7f6c1010d5c2f7d0dac48f0"
+      "sha256": "c429445c1757656850f50197a4a960edb5de2dc7b34103e8ac480cd998024635"
     },
     {
       "mode": "0644",
@@ -24308,18 +24268,23 @@
     },
     {
       "mode": "0644",
+      "path": "python/mozbuild/mozbuild/test/frontend/test_reader_parallel.py",
+      "sha256": "e5a0b381c7f923f8554b0a6b19ae4c446d69364d5a1b269b0b0f2f99355ebb39"
+    },
+    {
+      "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/frontend/test_sandbox.py",
-      "sha256": "c5395c7b6512b0ad09d2c3c17752cbb66237d2dd3c03b31666457726123ad03b"
+      "sha256": "a542a8bfb63ba456cd8460de7737c2898386b9705eddac083988bb823b54e191"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/python.toml",
-      "sha256": "96257a26823c60a1356e867f2480c82d8384fda12a6694516d1d6d19d58a8bbb"
+      "sha256": "f32fbdfc36e8152843bd5d5d841a734c26b3bb249e8d3ac038e0352b329f94d8"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/repackaging/test_deb.py",
-      "sha256": "2ce6183993bef036c2a3d1d9b9b9f6f84337df5c3724e1a8a308933844dd1eda"
+      "sha256": "ed52b65126561ffa2feb20b85ba34f10ce37c85b9f5c528c8c0d029e6c9c41f4"
     },
     {
       "mode": "0644",
@@ -24328,13 +24293,18 @@
     },
     {
       "mode": "0644",
+      "path": "python/mozbuild/mozbuild/test/repackaging/test_install_script_desktop_entry.py",
+      "sha256": "1eefdda26ea9c3bc3ca113bfb3a1abd0702724ab0996fa3be9a22e99c7669fa0"
+    },
+    {
+      "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/repackaging/test_rpm.py",
-      "sha256": "fc9b76ba5c8a3360e67083134b595aeb52ab4d72160078d6a80721d192b679b4"
+      "sha256": "bbd97e29b87ef390909a9d34148331984c6bebb6614c1c11b5ab843a279fa1b5"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/repackaging/test_utils.py",
-      "sha256": "c8550b740d8ac0026054333909cc1c2c9806270686b7d58109fb58901530a7e5"
+      "sha256": "1bd6db953ea473c602425f1363a4fd7660121c108ac3018c088c2b814b5777ac"
     },
     {
       "mode": "0644",
@@ -24344,12 +24314,17 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/test_artifacts.py",
-      "sha256": "f4dbb80b4d95b0b262136b5d2f757ecb8920139a5c0d1e2e71a657b825d8afef"
+      "sha256": "3f6ee09a8eb2a5e54ac217757331c2d246a3e7219dfc3aee0f9a8bf40e90522a"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/test_base.py",
-      "sha256": "824da13fd257b132f99948bd6390d0e9181eb810fa9800b46a6887e83698d7fd"
+      "sha256": "97c32bf09804eba32de3cf818b489ccd56766107849628300f7a2c7228bfeacb"
+    },
+    {
+      "mode": "0644",
+      "path": "python/mozbuild/mozbuild/test/test_config_status.py",
+      "sha256": "e5638b87a94b7e34e993ea1ab2c419e6db00b5d8a5ebec5c54f2818656e5deed"
     },
     {
       "mode": "0644",
@@ -24404,7 +24379,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/test_mach_cargo.py",
-      "sha256": "057964264b0e9ec33a7ce945f831538fe6ab970be67e4d9c54acacec564635c7"
+      "sha256": "f1c6e06da23901787b0581146b75b9cdbeec03dd751b8d597b5cacecd3b4dde7"
     },
     {
       "mode": "0644",
@@ -24459,7 +24434,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/test_rewrite_mozbuild.py",
-      "sha256": "867caf9e352621b8bc9721e7cb8bf21ef1961b53e1ed828af14815ff2a934926"
+      "sha256": "4da8676c7f57fd3252d21df66f58f32de27e4380bd685764691b19d2c8a7384d"
     },
     {
       "mode": "0644",
@@ -24479,7 +24454,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/test_telemetry_settings.py",
-      "sha256": "149bad826d37ee6e0a8471f32e71cbcc539892c9e719f0d9444afea1c2595fe4"
+      "sha256": "f91bfc41b96d748aec6ddb929e7378ae44c2ef491d28be43173d739a4278b177"
     },
     {
       "mode": "0644",
@@ -24494,7 +24469,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/test_util.py",
-      "sha256": "5fee5dd2ecd1791f9a99dbc8eb46192429007aa177b92ca8beb3770c23365043"
+      "sha256": "f554911b847b8a05168db0c9c05096d14a973cf649aebd3a5740d96c1accc10f"
     },
     {
       "mode": "0644",
@@ -24544,7 +24519,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/test/vendor/test_vendor_manifest.py",
-      "sha256": "7ec0a61657c399f2582633d3521775fa8a581ea4b81a3bdb6060f006e7591ff8"
+      "sha256": "086f3f37a8eed741fe816653759da827bdb4f08d3b5f02cb326184d4e63f3fcc"
     },
     {
       "mode": "0644",
@@ -24554,7 +24529,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/testing.py",
-      "sha256": "81a90ee25a97640215805648c03bbd2d08e66ab45abe47e5fcef29508ae81863"
+      "sha256": "dd9efd103a2ef6d4f27bba3b06d69ad78142ee6e4aa5a473c1103133fac0d54f"
     },
     {
       "mode": "0644",
@@ -24564,7 +24539,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/util.py",
-      "sha256": "15c8cc196b38cce18b885a1ac5ea138243b5e85716a1db76041686b2b4ff58e8"
+      "sha256": "8a4a6b642af22c858e8da156fa748b4c18b467c670cd15e68d5e31f7d81b6716"
     },
     {
       "mode": "0644",
@@ -24589,7 +24564,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozpack/copier.py",
-      "sha256": "690c2bd0d006d3fd6cadac46fcbeb1fd2de0afda657eba06e16e4ae1b37b19fb"
+      "sha256": "e1d0a2e0c7b5198219596af68248fb306cebbb096e8bb8523ceda0114d4269a4"
     },
     {
       "mode": "0644",
@@ -24619,12 +24594,12 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozpack/mozjar.py",
-      "sha256": "02d7f722e3ff72968a692d0dc67b7d8e99c745583b66158317ab2d122b8a5169"
+      "sha256": "42148eb5876ef63a15b74dc801687210daf6ef45156747b65c8595b1ea43b139"
     },
     {
       "mode": "0644",
       "path": "python/mozbuild/mozpack/path.py",
-      "sha256": "bf5f19e5967fbaf9ad0d162f7674eb14533bd8b15667148877205937ed5a3317"
+      "sha256": "4bcf68bb0ab40f813cfae58832965d98719a264d9e22673e9aa22a81025e9bfe"
     },
     {
       "mode": "0644",
@@ -24634,7 +24609,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozpack/test/test_archive.py",
-      "sha256": "ba43094ae9f6f51c568e0abd38ad8e7040e0b59aaaaa27fb5d348c3283622876"
+      "sha256": "ba4009f6f4d328255bcab67a540f8a3233a8be75d1809ef70a647fbac004fdf0"
     },
     {
       "mode": "0644",
@@ -24649,7 +24624,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozpack/test/test_copier.py",
-      "sha256": "c905f7bfe55b92d1dc25244e533638da788110bd9a2efd06d3aaa008236441c4"
+      "sha256": "9e9883a1f2606a4456c33e2d4498d1a28f320f17bb603a638fd58050413b2c3e"
     },
     {
       "mode": "0644",
@@ -24674,7 +24649,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozpack/test/test_mozjar.py",
-      "sha256": "3a2ebc7d895b18f8b8ccf76706e5131886a2e9de23498c1907f5bf3bcb66cd20"
+      "sha256": "1f75a5adfe976c784a083db2a918939973f28f4c9f584c4baf4fb081f42d92ab"
     },
     {
       "mode": "0644",
@@ -24699,7 +24674,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozpack/test/test_path.py",
-      "sha256": "182bf047eb6a292eeec54536f7e499d22e509de9a19b955353594f40ced5c244"
+      "sha256": "05bd1d5c027b3354ccf334d91f242dc70e21c9e5efcf9e0f83ac31bcd0bf2fbd"
     },
     {
       "mode": "0644",
@@ -24744,7 +24719,7 @@
     {
       "mode": "0644",
       "path": "python/mozlint/test/test_result.py",
-      "sha256": "f2a56612536a479dc79b144372f5e2c9917ab3c3120296e38ba81ea719d6944f"
+      "sha256": "8a46bd5b22eb9149f5ce57e9ffe0584758a722817fc5e2f452e374ee14122d1a"
     },
     {
       "mode": "0644",
@@ -24829,32 +24804,32 @@
     {
       "mode": "0644",
       "path": "python/mozversioncontrol/mozversioncontrol/factory.py",
-      "sha256": "0cb8b6ec651b1499ba940715eec27c397611a053b46cc51b849ed2e133aeb9ea"
+      "sha256": "5e536e6b62dd07d8766cfc2b4f3ea3559bb27eab8ec5fbf3f3801e51f8738345"
     },
     {
       "mode": "0644",
       "path": "python/mozversioncontrol/mozversioncontrol/repo/base.py",
-      "sha256": "0c8d2b89db416c73d8c719ad3fec203fca358f555328c82de80017a02580287a"
+      "sha256": "d40ffd4a24b947a322f372a3e37ad4d0bcbd21b6019653c3f6b584959657953f"
     },
     {
       "mode": "0644",
       "path": "python/mozversioncontrol/mozversioncontrol/repo/git.py",
-      "sha256": "a1466d45137f67959be520156eccd90e28c321a65b0e8087ff4b191ae28eb018"
+      "sha256": "563748f294c5006a861fc1481a23545d64a13f5d82d40a63767a012231eb9b33"
     },
     {
       "mode": "0644",
       "path": "python/mozversioncontrol/mozversioncontrol/repo/jj.py",
-      "sha256": "824ce44a4156bb36cce479c53b2e164c3db02ec260d73db4d4683f0d82ce4958"
+      "sha256": "0b09dd91d33d57fbd2fa5b8c60a5d07cf4ccce3f2b7f044aaee6fc1e3c5343a2"
     },
     {
       "mode": "0644",
       "path": "python/mozversioncontrol/mozversioncontrol/repo/mercurial.py",
-      "sha256": "7f5afd0151fc71f20652f203fbe71144a2a8ea98b45313d86a33796dcb8e2d73"
+      "sha256": "46f0e9dacf119a9e7ce18d2e5bc3b596ce44f673f0340b705e69a5b404afd9a4"
     },
     {
       "mode": "0644",
       "path": "python/mozversioncontrol/mozversioncontrol/repo/source.py",
-      "sha256": "e4b98bda228f33167f965d6e4f391c321327cb189e7aaea761b7f517de1974e1"
+      "sha256": "cf1ba4cfe01cbf7ff2e93ffa536a1ddf668816322fdb3687a42fdb3ccd02fef7"
     },
     {
       "mode": "0644",
@@ -24944,7 +24919,7 @@
     {
       "mode": "0644",
       "path": "python/mozversioncontrol/test/test_push_to_try.py",
-      "sha256": "0ebfa2fcb3c92e06dc160d556dc9c1ab485a588f686757937465e93927c558ca"
+      "sha256": "271a0bdc57f6801bd52ce407cd14ff29a6544db508e1136b9997922e3cde6285"
     },
     {
       "mode": "0644",
@@ -24974,7 +24949,7 @@
     {
       "mode": "0644",
       "path": "python/sites/build.txt",
-      "sha256": "b87898f30df6f70a2239e2fd4e7fe2af04ed292ca26eb0108f2078fcb4c2d5b4"
+      "sha256": "efb041f98ad35408e3eadbe70bfb3e252804a2f924e39d9fe0a075bfe0fdf7f5"
     },
     {
       "mode": "0644",
@@ -24984,7 +24959,7 @@
     {
       "mode": "0644",
       "path": "python/sites/mach.txt",
-      "sha256": "20c4088c843dd0229d018abadf44c408ad290ed666f48cbff19e9a0fc7158060"
+      "sha256": "2881bd59f4c731b2b92259c310f3fdcbf5d87607f58e28ecf9dc0ed256f621b6"
     },
     {
       "mode": "0644",
@@ -25089,7 +25064,7 @@
     {
       "mode": "0644",
       "path": "security/ct/CTKnownLogs.h",
-      "sha256": "1a8998e67878ee3cd07e7389618ad79d375b0483964f0462ce8a90d0f6368db3"
+      "sha256": "6aa054e99230c9bcc24757c0641986e789a6fe8b72ace828549964e97e6df27f"
     },
     {
       "mode": "0644",
@@ -25188,11 +25163,6 @@
     },
     {
       "mode": "0644",
-      "path": "security/manager/locales/en-US/chrome/pipnss/pipnss.properties",
-      "sha256": "ca5c557bcbd3601dbe46bbefc615b3f1cb0f6335ad9b0f11004d731471dad09e"
-    },
-    {
-      "mode": "0644",
       "path": "security/manager/locales/en-US/security/certificates/certManager.ftl",
       "sha256": "3cfbd07eab1a16aa9286e8b9d95fbdea859f948c6f2eeef5132d729b69137262"
     },
@@ -25203,13 +25173,18 @@
     },
     {
       "mode": "0644",
+      "path": "security/manager/locales/en-US/security/pipnss/pipnss.ftl",
+      "sha256": "1ba62c3a7a21c6ac501c1babf8e0fd015d7f6e6e51b6aaf9f7ab2b9a79722fad"
+    },
+    {
+      "mode": "0644",
       "path": "security/manager/locales/en-US/security/pippki/pippki.ftl",
       "sha256": "61e4815d14f676d4544a77950f29d08cdececb4fda7feb331de6ff3e5cb89c0b"
     },
     {
       "mode": "0644",
       "path": "security/manager/locales/jar.mn",
-      "sha256": "a1e4df33684445e993730d3f012c613102fc60991d02825e55ef2bd5dd647bc6"
+      "sha256": "9ef053123c5969167c2b04dadd41065e23ada01051b46e89e999f5c34ff5208c"
     },
     {
       "mode": "0644",
@@ -25220,11 +25195,6 @@
       "mode": "0644",
       "path": "security/manager/moz.build",
       "sha256": "9b91e7e92eaa3b77d92723ed78f6d098a4ca1df59a21f46f8a7d3e9ece26a86d"
-    },
-    {
-      "mode": "0644",
-      "path": "security/manager/ssl/AppSignatureVerification.h",
-      "sha256": "24b9c5b15df6682cadfad5d6752b4a708de3bed87d509d3f84366b12bee190ee"
     },
     {
       "mode": "0644",
@@ -25255,11 +25225,6 @@
       "mode": "0644",
       "path": "security/manager/ssl/CommonSocketControl.h",
       "sha256": "4a4353d01d8f1d61b625bc6d99d2e17c633d440e707ea0b423c58cc421d273f8"
-    },
-    {
-      "mode": "0644",
-      "path": "security/manager/ssl/ContentSignatureVerifier.h",
-      "sha256": "f1e3c90709d1bf4e667af45936a4a56e408d982c9f0c7880a7b6ba5950644f37"
     },
     {
       "mode": "0644",
@@ -25333,11 +25298,6 @@
     },
     {
       "mode": "0644",
-      "path": "security/manager/ssl/NSSKeyStore.h",
-      "sha256": "0fba9032e913065def9eb653a8c04c2dc9e064c269c17f8f61ad80f0c1c9152b"
-    },
-    {
-      "mode": "0644",
       "path": "security/manager/ssl/NSSSocketControl.cpp",
       "sha256": "dd973c6ccd675a6bc622494bb48b59f8ee806ab8ede0b0973f22b2797b68e933"
     },
@@ -25353,11 +25313,6 @@
     },
     {
       "mode": "0644",
-      "path": "security/manager/ssl/OSReauthenticator.h",
-      "sha256": "5ead6ce19a7d34c40656b7f404bdffb30242e4b7d47ac56cbd89e77b290641b6"
-    },
-    {
-      "mode": "0644",
       "path": "security/manager/ssl/PDFTrustDomain.cpp",
       "sha256": "9db2dd9847073f62e1e1805d68d254131119fcf1e93b8462ba3b8a2a2dee9c33"
     },
@@ -25369,7 +25324,7 @@
     {
       "mode": "0644",
       "path": "security/manager/ssl/PKCS11Module.cpp",
-      "sha256": "fb50fd8abd86c2bf870af2fbdb831b648bc0e1e342bd84e257ee9dac713b02a8"
+      "sha256": "485a9b3edd46725e1810e9321fdda23d3d55346b79946297d18d7ac56d3a281e"
     },
     {
       "mode": "0644",
@@ -25384,7 +25339,7 @@
     {
       "mode": "0644",
       "path": "security/manager/ssl/PKCS11Slot.cpp",
-      "sha256": "8fc8023634cd4b97a416d6b931c0d3d21ab6155cb2642d66f318850efdbccd57"
+      "sha256": "bfd708faa543dae496d3a3d40abaa3859e97bbd2ca11bbd3e39aa53dae7e6215"
     },
     {
       "mode": "0644",
@@ -25394,7 +25349,7 @@
     {
       "mode": "0644",
       "path": "security/manager/ssl/PKCS11Token.cpp",
-      "sha256": "9f8d086fe5485146166e413036ca83be070c268f203a9748f384ad69b3e90469"
+      "sha256": "6466dc8f89d5916a630d4e8659b4ee0112c26e5ffb1c527b6ced4dddf125ec83"
     },
     {
       "mode": "0644",
@@ -25469,7 +25424,7 @@
     {
       "mode": "0644",
       "path": "security/manager/ssl/SSLServerCertVerification.cpp",
-      "sha256": "7ca4011ce9fb9949b0cc70aefdb65f2aa4dc72b77edc93cb7044ffc61070ed38"
+      "sha256": "c93669af9ecfd9ffc61d118bd1609737b84ee3e16fae6c567fac4f860092004d"
     },
     {
       "mode": "0644",
@@ -25480,11 +25435,6 @@
       "mode": "0644",
       "path": "security/manager/ssl/ScopedNSSTypes.h",
       "sha256": "0187bca1d8493146bfbb818dd8148d12c28eee44c5fd09967574201906cce4a8"
-    },
-    {
-      "mode": "0644",
-      "path": "security/manager/ssl/SecretDecoderRing.h",
-      "sha256": "1de4a410d059a949a520e5a3c003d3a6971d286fc608040105eebc4b4979dd6b"
     },
     {
       "mode": "0644",
@@ -25504,7 +25454,7 @@
     {
       "mode": "0644",
       "path": "security/manager/ssl/StaticHPKPins.h",
-      "sha256": "8440f384d9b811ad8f438cfc81811f64a9ec4a982658835c7fdd3c24b083615f"
+      "sha256": "2ba167e4e8358dfafd73dcf6cbc2e933a87e6f5fba8c4a186ad07c12c1d3c62c"
     },
     {
       "mode": "0644",
@@ -25689,22 +25639,12 @@
     {
       "mode": "0644",
       "path": "security/manager/ssl/metrics.yaml",
-      "sha256": "487d24dad86cb9a35471adce7493b537e3b4d7935292cc20448f16eff173eb0a"
+      "sha256": "0bd1f8f96782daed57d487ad03fc6fade90d542f2e978e4ef5f7bb22e8d5732e"
     },
     {
       "mode": "0644",
       "path": "security/manager/ssl/moz.build",
       "sha256": "ad08ddb942bbf7245b901463575149b178419b53491069523bbdfec73d0932b3"
-    },
-    {
-      "mode": "0644",
-      "path": "security/manager/ssl/nsCertOverrideService.h",
-      "sha256": "788ddeca60c41853dba1d8a8fc906fb6631b109043c1fc414fbab225c086980c"
-    },
-    {
-      "mode": "0644",
-      "path": "security/manager/ssl/nsCertTree.h",
-      "sha256": "d2e8da593369c73f859c15bfa0f2b9944f33cc2bd4c8fb089ff97aee43e643bf"
     },
     {
       "mode": "0644",
@@ -25874,7 +25814,7 @@
     {
       "mode": "0644",
       "path": "security/manager/ssl/nsNSSCallbacks.cpp",
-      "sha256": "d7f91f0690bddff43e9f2d1d5f5d6a8879ca5264e334e8f207275425c48bd8d1"
+      "sha256": "35af09bd7fc0300889866ca253f139357d401821929e44d71534b7d2ef5371e3"
     },
     {
       "mode": "0644",
@@ -25884,12 +25824,12 @@
     {
       "mode": "0644",
       "path": "security/manager/ssl/nsNSSCertHelper.cpp",
-      "sha256": "b586b9824f23fa150b8e05b53b38f3137545ba7db7b67f2012720403905d2dfa"
+      "sha256": "46a22aacfebf5ac5876f54f31b402a680fb0c664c8527648961c27c4a2adb7b6"
     },
     {
       "mode": "0644",
       "path": "security/manager/ssl/nsNSSCertHelper.h",
-      "sha256": "a4e32f6e9bb81807672e71a4a8d94acabb471c4522e44c12d45e08b1ce17bafb"
+      "sha256": "6145cacb589c185437c97aa0e1e8b574baa5ea95a9bf9e3722185ccd42180f5b"
     },
     {
       "mode": "0644",
@@ -25904,7 +25844,7 @@
     {
       "mode": "0644",
       "path": "security/manager/ssl/nsNSSCertificate.cpp",
-      "sha256": "ac1636cfd074ed32ea4d6eb0099e574a68f9c4f9c7c9b98346f8f96276a5b911"
+      "sha256": "fd5f4aebcf486fb411ac765599d0c3fd590fee8080eda414de513a9d16fc354f"
     },
     {
       "mode": "0644",
@@ -25914,12 +25854,12 @@
     {
       "mode": "0644",
       "path": "security/manager/ssl/nsNSSCertificateDB.cpp",
-      "sha256": "7c4a466fb56436efe57fed00da3a683078c958aa7a42b9a276782f230702b1a7"
+      "sha256": "c0d8270c296146b8b73100fced6e64a882717c1168effa8134552703e704b995"
     },
     {
       "mode": "0644",
       "path": "security/manager/ssl/nsNSSCertificateDB.h",
-      "sha256": "d6be0509482e1b8e85f4c8fd401210b26989227a059fa0b88b08dcf3952d006f"
+      "sha256": "abe69907b7f0c0cafc41f728b3d13da446cfb1547a7d434934d552a04142833e"
     },
     {
       "mode": "0644",
@@ -25974,7 +25914,7 @@
     {
       "mode": "0644",
       "path": "security/manager/ssl/nsPKCS12Blob.cpp",
-      "sha256": "45bb43fc568dff47d6575a9c29646fde58f32671e5554429bdbaccb594c74912"
+      "sha256": "52c4e554dab21d27b12e69f1efda7014f2baf4e7a918f0771068e26ae3639e09"
     },
     {
       "mode": "0644",
@@ -26004,7 +25944,7 @@
     {
       "mode": "0644",
       "path": "security/manager/ssl/nsSTSPreloadList.inc",
-      "sha256": "40eea724fd6e23959ae899ae0afea07b95e3cab327882279f3f8e81ec91e08fe"
+      "sha256": "bc1279290eaa6952ef422e8920ba78f39f216bd574e0630f7a1436b952062e90"
     },
     {
       "mode": "0644",
@@ -26274,7 +26214,7 @@
     {
       "mode": "0644",
       "path": "security/moz.build",
-      "sha256": "36a1b14c56e0e7a0797f72f6ad0a44c94d3975fe05054692922d222e9e31573c"
+      "sha256": "3617f54879c5300a736f6013e5cf4ec4ff56f8eaa90c742db58dd3345ee4ebe0"
     },
     {
       "mode": "0644",
@@ -26394,22 +26334,12 @@
     {
       "mode": "0644",
       "path": "security/nss/coreconf/config.gypi",
-      "sha256": "665e586fd68c8c04faba05b3eeade9107b3546fcf508a1e6e12f1d6e4851ed0a"
-    },
-    {
-      "mode": "0644",
-      "path": "security/nss/coreconf/detect_host_arch.py",
-      "sha256": "ddc9af0e75b99b650355b3259bc7cb05dbd61e7744e6fd83068b933c03d54fd7"
+      "sha256": "4dcd3b60952c083c8be256fedb517293db8af6a08df38b95814faafdd32924f5"
     },
     {
       "mode": "0644",
       "path": "security/nss/coreconf/empty.c",
       "sha256": "36241665adbdb481875918d621445f18ada6dff7ee7b95eb818a4c8992f8f31d"
-    },
-    {
-      "mode": "0644",
-      "path": "security/nss/coreconf/werror.py",
-      "sha256": "d68c19679a4de75b1b7017c5f04ed7167a4c26c3b585e54ba5411e21fd826175"
     },
     {
       "mode": "0644",
@@ -26554,7 +26484,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/certdb/crl.c",
-      "sha256": "3cc84323c90c67710c03c7a1a380693ba96f0ab7acb95a949d1bffcc91b162af"
+      "sha256": "ab428f58d4bfb158bea45dffd85ecbe8969bb8deddd346b1b0b48ef562f65927"
     },
     {
       "mode": "0644",
@@ -26584,7 +26514,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/certdb/stanpcertdb.c",
-      "sha256": "3047d9ac1c5d5101fa1e50e66787e0a67d7b608304c6c126fee8440312a91ba3"
+      "sha256": "64017e412df32206d2c918e42794e8e074d8108967412418cd3c2cc9aa8402f1"
     },
     {
       "mode": "0644",
@@ -26649,7 +26579,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/certhigh/ocsp.c",
-      "sha256": "f7d7443e6ef2ada5ce1b028b7e0353847bfaf657122cbf45ee7017ab12a30ed2"
+      "sha256": "c11fc22189ea87489167925062f47bf3e4c89216730fb57de609e3ed780b9c37"
     },
     {
       "mode": "0644",
@@ -26904,7 +26834,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/cryptohi/seckey.c",
-      "sha256": "89c638cfec644164e9e0539242ac174ecf2f2403c1b907357ac6c682f0521e3c"
+      "sha256": "8c6eb12ffbd2dddf6378789800d966980b79e48825fd4b8c370bc2029d102112"
     },
     {
       "mode": "0644",
@@ -27073,18 +27003,8 @@
     },
     {
       "mode": "0644",
-      "path": "security/nss/lib/freebl/arcfour-amd64-gas.s",
-      "sha256": "e3ecb788330ef27af13917ec3cf20abffe93f863890ae4ad4e86acfaeb49be91"
-    },
-    {
-      "mode": "0644",
-      "path": "security/nss/lib/freebl/arcfour-amd64-masm.asm",
-      "sha256": "b30f047d76b5514a8276361c8b3622939f17302206f950dd01a694b9b747fc8a"
-    },
-    {
-      "mode": "0644",
       "path": "security/nss/lib/freebl/arcfour.c",
-      "sha256": "c1defb2794e973e08ed9818be0495d2dc0646f9518c5c93cf9a549e8913cc447"
+      "sha256": "39d70130fd9646b5a7d627cdf315435d208a3c3ab0ebb428cb67d342c6d04dd1"
     },
     {
       "mode": "0644",
@@ -27185,16 +27105,6 @@
       "mode": "0644",
       "path": "security/nss/lib/freebl/deprecated/alg2268.c",
       "sha256": "b8410188f58c2d170611f73cca611ff9c76e029aae061caaf891ff235020dd63"
-    },
-    {
-      "mode": "0644",
-      "path": "security/nss/lib/freebl/deprecated/seed.c",
-      "sha256": "ca37d72ccb01bc7841ea0dbc7c07462646da3ca08c696c96f1ee1744c3cd285f"
-    },
-    {
-      "mode": "0644",
-      "path": "security/nss/lib/freebl/deprecated/seed.h",
-      "sha256": "32d13474a0559aba50ebabe1d6cd0a75a3e271285ac48aab26d0cdb270493a8b"
     },
     {
       "mode": "0644",
@@ -27309,12 +27219,12 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/freebl/freebl.gyp",
-      "sha256": "c45c5ba6584c480c0e4d3ed5e408fd1c6ffb063f26813448793cf705740cf7df"
+      "sha256": "89eeba38ae2defc1745cbf7b2f5e67fda71d9126653666d9d8821dd6b9f7a5db"
     },
     {
       "mode": "0644",
       "path": "security/nss/lib/freebl/freebl_base.gypi",
-      "sha256": "b22bc6ee427ebfa969e8ccc0412d53963394fda8964bc8d7b779e4d83784d89b"
+      "sha256": "332a4bf3c32dd54bf787c4a0ae1eaa28568748fb37efe83d3e82a9f281cf34f7"
     },
     {
       "mode": "0644",
@@ -27378,11 +27288,6 @@
     },
     {
       "mode": "0644",
-      "path": "security/nss/lib/freebl/intel-aes-x64-masm.asm",
-      "sha256": "555921fb859955807207c14187524aceabd1f5e524aa0b7405799a1ea9c767b5"
-    },
-    {
-      "mode": "0644",
       "path": "security/nss/lib/freebl/intel-aes.S",
       "sha256": "9b9f219d94245031d7725ac71bb0f62811cd590ce6ae0b5cffd3ed29f4c8badc"
     },
@@ -27400,11 +27305,6 @@
       "mode": "0644",
       "path": "security/nss/lib/freebl/intel-gcm-wrap.gyp",
       "sha256": "2374b4c287b9a997062280ca1fd7086680c89f79655998ad70e8091249d084e3"
-    },
-    {
-      "mode": "0644",
-      "path": "security/nss/lib/freebl/intel-gcm-x64-masm.asm",
-      "sha256": "7afe7ed68eab492fab9a9a455a1f4f08bf48ae4098f8aa8d942ec19977762108"
     },
     {
       "mode": "0644",
@@ -27658,11 +27558,6 @@
     },
     {
       "mode": "0644",
-      "path": "security/nss/lib/freebl/mpi/mp_comba_amd64_masm.asm",
-      "sha256": "6ea97ed1a5df7a8144621906890ec2a0284d39d0edfddc9b54e72b471bf58b04"
-    },
-    {
-      "mode": "0644",
       "path": "security/nss/lib/freebl/mpi/mp_gf2m-priv.h",
       "sha256": "fee2a5fb6019fb7d6de3ca91e2dd8b6d8b900f128d38890c04acc4b36296dd01"
     },
@@ -27710,11 +27605,6 @@
       "mode": "0644",
       "path": "security/nss/lib/freebl/mpi/mpi_amd64_common.S",
       "sha256": "ea7e4228c831457a4512251aac58ec15690014b30402f0aa0d355792a316596f"
-    },
-    {
-      "mode": "0644",
-      "path": "security/nss/lib/freebl/mpi/mpi_amd64_masm.asm",
-      "sha256": "b55e47450bd74fb6ce6c94bfdc143821619ca336be88cc46ea6bff1c10903f14"
     },
     {
       "mode": "0644",
@@ -28364,7 +28254,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/nss/nss.h",
-      "sha256": "92b88ab73721d890fa1d65c30d54e9d018e00c6dc340a78112019e914c56595f"
+      "sha256": "6678a08579556c59ad536bf31f1e65df98e9b9f1a07396b68ce9747702d7265a"
     },
     {
       "mode": "0644",
@@ -28434,7 +28324,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/pk11wrap/pk11cxt.c",
-      "sha256": "436fdddfa57209eae561f0d9b80487bc539e2c3becac6c9c31cbb420bc301d3f"
+      "sha256": "ce38b1f1325066db9be32146a970aa470cdea297b2742edfcd0046bd7e9f0070"
     },
     {
       "mode": "0644",
@@ -28449,7 +28339,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/pk11wrap/pk11hpke.c",
-      "sha256": "d8e347693b721f45c5f3d1c966f937c5455fbee037554fb023d400657af55a31"
+      "sha256": "a144ce9edd18c544e5137567369fdae7743ded8200a9a170631b6df5b3f3e1c9"
     },
     {
       "mode": "0644",
@@ -28549,7 +28439,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/pk11wrap/pk11slot.c",
-      "sha256": "cb15d447f18b7b24503e16799a94586ab3bbe19636ced7377466070d123b258c"
+      "sha256": "ecb4087e38f01e98897c478776f43b331dc8feddcf0c538841af650f12644cbd"
     },
     {
       "mode": "0644",
@@ -28724,7 +28614,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/pki/certificate.c",
-      "sha256": "1d335d8e8218d0102dd41376c9208e08bbf689d0c436cf6e203de552e70b7492"
+      "sha256": "fe756f39663e319147b010d18cf685719cf88079cf101297212f17be29031870"
     },
     {
       "mode": "0644",
@@ -28759,7 +28649,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/pki/pki3hack.c",
-      "sha256": "6c7a1b236276434488169c40b4db9287eb2ab230c5004dd834431774d8a1afae"
+      "sha256": "865feffb40eefbbbc891c29e53cc4a26ace33fd9c6839930b21ceea3f4b8a63e"
     },
     {
       "mode": "0644",
@@ -28799,7 +28689,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/pki/tdcache.c",
-      "sha256": "f8d89c949dd26cb217ee706ced377ec8e8afb3a08ee42c63e48d71371561eeae"
+      "sha256": "13b09d7df99b0bfdf02d7e8d92a124e2f4889e95415eb92f94352c60b56ddc74"
     },
     {
       "mode": "0644",
@@ -28844,7 +28734,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/smime/cmsdecode.c",
-      "sha256": "6c7334c6e1326c30703e26148059cf3f99bcd5836df52458126fcc4ccc5d8a07"
+      "sha256": "671c3aea9f531c07885f6e3cdbe874c04d5c3825a0ed41711a2ade3120fe175b"
     },
     {
       "mode": "0644",
@@ -28854,7 +28744,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/smime/cmsdigest.c",
-      "sha256": "ea3478ca769cb1d7d917fefcb38d13bb889bacf86c598091984d5c5ee88c1a8b"
+      "sha256": "e22e9978cb19ff72645f624287d0a3d0c14e53f3526f7b3deaaf16b34850f3ca"
     },
     {
       "mode": "0644",
@@ -28909,7 +28799,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/smime/cmssiginfo.c",
-      "sha256": "0f6c6299834e0d274f32669de2e0f5b42222bc04bbe4dcfef9f8ae4fcf48ebf6"
+      "sha256": "face300d2a4e035ade2e4941225ef1e398907e10ed3e649208c4b1dc181868ae"
     },
     {
       "mode": "0644",
@@ -28974,7 +28864,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/softoken/fipstokn.c",
-      "sha256": "6fb2220dd4856aaae4946a51532396042a5a845c3b5db60eba078a1bf8d3ca1f"
+      "sha256": "5e6e36835e4000812724c80e58681fb294353531a4934410f3bc6fe7026596ce"
     },
     {
       "mode": "0644",
@@ -28989,7 +28879,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/softoken/kem.c",
-      "sha256": "b8a9512fe5f62678824dc8f72b5d01fa3021e877f1d45b4a4beebb9af70d4c20"
+      "sha256": "a4e25f109a064a35ad8783cd49bea57034afa074cdbe302a6e4a30e6812b8462"
     },
     {
       "mode": "0644",
@@ -29034,17 +28924,17 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/softoken/pkcs11.c",
-      "sha256": "aa07d5cc042c41a04a8cdfb99c587a9031cc26008ce5f414ca4336727a084e07"
+      "sha256": "745b17a3563aa32b393b0af0ab26c0ddacb618f25902863b7a7e70f99e8a1a72"
     },
     {
       "mode": "0644",
       "path": "security/nss/lib/softoken/pkcs11c.c",
-      "sha256": "07739723bd85681c3a1ab4bdeb928efea9e2c676aa928dd5dcf0640c4e176580"
+      "sha256": "de262815b9358a0ae02e26dbb5641ec342b159d2057e54d2004e551be3e03a1f"
     },
     {
       "mode": "0644",
       "path": "security/nss/lib/softoken/pkcs11i.h",
-      "sha256": "65079a1518267ad56a966dd20cf1e914aa413d29a679057d92590abb7fc90b50"
+      "sha256": "e7d6eceed6e20012eac1c99bbae548c3a80cff769be206d8c88fba54e7a3113a"
     },
     {
       "mode": "0644",
@@ -29054,7 +28944,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/softoken/pkcs11u.c",
-      "sha256": "184947e28cc32492946ee61d2d56def461a07ea70e1dc54945d7fa26248f2da1"
+      "sha256": "610dd464c56b362066a78968761cdb28cfe1269f32d737bb043c49d9f86434d6"
     },
     {
       "mode": "0644",
@@ -29104,7 +28994,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/softoken/sftkmessage.c",
-      "sha256": "2d458a98dcc2d1009dff2041d92a2ce13a557f8e7a305aa83a12da36bd073058"
+      "sha256": "19fd989c741a33c2e45d5bbf297a1c440ce1da235b2aa50fe34658f212d0c04c"
     },
     {
       "mode": "0644",
@@ -29124,7 +29014,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/softoken/softkver.h",
-      "sha256": "ee5d36a0b44b545e5cfc3ef0201345fa6c6664622c54dcfd647b4630e63f0e54"
+      "sha256": "4d863e6021fad5e8b8f1c1da15689fd0b9a3fb92d875f4cffdf0dd002b3dea22"
     },
     {
       "mode": "0644",
@@ -29149,7 +29039,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/softoken/tlsprf.c",
-      "sha256": "a6af5f66c75a1a5bc771394f7d137265598e5194dfd374ae353f2c5f60a2cd24"
+      "sha256": "fd7818ce8acf4c243e7619250ae338cde7af07a9d37d686b4ac7631cc5e90bc7"
     },
     {
       "mode": "0644",
@@ -29254,12 +29144,12 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/ssl3con.c",
-      "sha256": "7a97e01f2d2fd10e49e2c5686df994900a57b40630e9ea8eb2b49411a1e6c484"
+      "sha256": "3cdfb731af9b7e0c58e976cb34571ba06667b24eed707962cd938cc37ee19b94"
     },
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/ssl3ecc.c",
-      "sha256": "e2e69ed39819ecd12f48b37cff897001ebff3cb7c847d20d9375d6961b9f9cc0"
+      "sha256": "1d0a363c4fc1754dbc06da171a367ea6669942974cbd49b486f820a3642cbfb3"
     },
     {
       "mode": "0644",
@@ -29274,7 +29164,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/ssl3exthandle.c",
-      "sha256": "4eba5bf0e2cec1f317adb53b43bb3756f4134d735151956ec254d6db3a7d5136"
+      "sha256": "aca1b4033ae6d385838509340cf8452475c1314068e97fdd406a8037373e2a64"
     },
     {
       "mode": "0644",
@@ -29359,7 +29249,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/sslexp.h",
-      "sha256": "be31dfebde874abe3996ae56fa93ad256ec9b835487d65e1434156a2c02af4d0"
+      "sha256": "7f9f033a4569bbd3d1ee2219e21fe0705404382c9bc0d93f30b7ba43aad70bfc"
     },
     {
       "mode": "0644",
@@ -29369,12 +29259,12 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/sslimpl.h",
-      "sha256": "896fce79367d1954c8c10aeebedb6a6e0c5a568eb3c73e01d1986d1cdc8770cc"
+      "sha256": "4d3d093505976bd36f0cb9dac071586257cb776b7e452eb512b65e580097c644"
     },
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/sslinfo.c",
-      "sha256": "5732dcb19fcb96945aeaddeda8713e504a656ef19c9ddfcc9425ef770f770e30"
+      "sha256": "dfcb1570ce2a753903fac6c0408bc9efb223afcddd99d261397c0be0bca515ac"
     },
     {
       "mode": "0644",
@@ -29394,7 +29284,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/sslnonce.c",
-      "sha256": "b1a9a9bd217c3290907af2469ae582a1367b6b3ce56163f3b7d681f4b7815e3a"
+      "sha256": "26040551332b49a4831c58a853defbfc7521f7010f918da11a1328218f5b02cf"
     },
     {
       "mode": "0644",
@@ -29414,17 +29304,17 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/sslsecur.c",
-      "sha256": "868237506c3d653c7421fd1ed5e39d77dfd3441cfd8789968e205757d8621482"
+      "sha256": "6481abcd2be82543110d59fc21ef792210d580d9f182d77a9b42c5fb812fc873"
     },
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/sslsnce.c",
-      "sha256": "312892f1a1cad96b169420ca882a90178e662575009e5331e13e5656affc92a7"
+      "sha256": "f2edd35ecd18f846dfdd6774990ffd6d17a7ad41d0736e5867299cbf8aa790d2"
     },
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/sslsock.c",
-      "sha256": "5130fe92f39c360e394aa61840a5e01ca5c4cb6fe1f949a746dc9208000a532e"
+      "sha256": "8caf74a414ca0c4f942a83d8bb570fe5136b0e6aa30d4d52899494044b14480c"
     },
     {
       "mode": "0644",
@@ -29439,7 +29329,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/sslt.h",
-      "sha256": "cdc0c54d6b0eb05106c3e6eeff33c80cc711ac164f4e3459291d454cdfd98918"
+      "sha256": "42469b520fa002284c4aaaa01fb97ffefeaeae8db7a76dc22dd96e317747d2ee"
     },
     {
       "mode": "0644",
@@ -29454,7 +29344,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/tls13con.c",
-      "sha256": "057ae85052053ba3a897b19266da7795dcbf6dbc9508e92ac51f886b40af80c5"
+      "sha256": "52fa4a9253e1f49bbd1d0a3d45f83f9e3f35c4f0c215e82b0e744d024895a5ef"
     },
     {
       "mode": "0644",
@@ -29464,7 +29354,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/tls13ech.c",
-      "sha256": "f5360ae94517dd96c1f6bf1eb1c0da8a2a985667ed153f3f8d8b195a49c45fd0"
+      "sha256": "bb21999168efdd2e5ee536720558d9972f55c9ec9e15c0c14799e10520152661"
     },
     {
       "mode": "0644",
@@ -29484,7 +29374,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/tls13exthandle.c",
-      "sha256": "e2832dd224ff21dc4b0677f010cd67a2f19f9173a5191ea1915740cde4eb8263"
+      "sha256": "d4f6451d8f88d21167ffd21c4cb69f15aa79099b6516f1c2d241ffce259a9db1"
     },
     {
       "mode": "0644",
@@ -29534,7 +29424,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/ssl/tls13subcerts.c",
-      "sha256": "2ea00e1be25ab20a1307a6f17773289f3f275aebd48883052eabb2640e777bbe"
+      "sha256": "a82bd05a3c496006bf77283ba72e2ca779b85627fc359144cfcc2af65ee50ff2"
     },
     {
       "mode": "0644",
@@ -29694,7 +29584,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/util/nssutil.h",
-      "sha256": "5812a2b2260fb59ef321a21cb4686bc26a30b28b4f09acbb33223dc54975981e"
+      "sha256": "2e7af6fb12be248285671bf42778f0bceebd72d622bddf4554e38921f798c60a"
     },
     {
       "mode": "0644",
@@ -29849,7 +29739,7 @@
     {
       "mode": "0644",
       "path": "security/nss/lib/util/secoid.c",
-      "sha256": "4e860840bbc7e346fb59d0915d1bb9ca8b2a766bf44bc1cb8578d44eb31cde27"
+      "sha256": "5860866517d4c958651ad373f53b04bf2bb57968f9720bcc628546382c41d265"
     },
     {
       "mode": "0644",
@@ -29949,7 +29839,7 @@
     {
       "mode": "0644",
       "path": "security/sandbox/metrics.yaml",
-      "sha256": "4aa9e7c92f0d61ede6ca0955f6737822e9c40796902f50abfe67fab94adf37e5"
+      "sha256": "ee72cf5daad6e83c6588dfd1cd843771f9ad1b394d126eb4801d41086694ccc9"
     },
     {
       "mode": "0644",
@@ -30039,7 +29929,7 @@
     {
       "mode": "0644",
       "path": "servo/components/selectors/parser.rs",
-      "sha256": "317a73f1041dccccaf8de407b3131eefd5f670b5c00e555e87d57511e20f4e3a"
+      "sha256": "799f5e06888b5b0cd66bc0c93607e382325095fa5277d052730f358a1ff582e6"
     },
     {
       "mode": "0644",
@@ -30348,11 +30238,6 @@
     },
     {
       "mode": "0644",
-      "path": "storage/mozStorageAsyncStatementJSHelper.h",
-      "sha256": "c42f92b11c94b0e35c7bd1263dc8112498214dd4fdef47d1951dca74b518a243"
-    },
-    {
-      "mode": "0644",
       "path": "storage/mozStorageAsyncStatementParams.h",
       "sha256": "476477fbde6d52330ef572d213e3293814ed257bf41110b052bea4c6903113b6"
     },
@@ -30468,11 +30353,6 @@
     },
     {
       "mode": "0644",
-      "path": "storage/mozStorageStatementJSHelper.h",
-      "sha256": "5d1cbef535817e052f9c608137e87e239ae1438ab37acf68b3468b628942fba3"
-    },
-    {
-      "mode": "0644",
       "path": "storage/mozStorageStatementParams.h",
       "sha256": "54d4c1f905dcdecf40b3ef48cd447074e1d85093092b90558c0e1c12ed5b07b4"
     },
@@ -30534,17 +30414,17 @@
     {
       "mode": "0644",
       "path": "taskcluster/config.yml",
-      "sha256": "6d49a87968b8bc80da451df5c43cff0514ddda5ac7097d129d4404be9935c5dc"
+      "sha256": "c45350fce10a0ce240f24e4969cd826bf9f4c59c6f5bbcf0d602a24a912eb963"
     },
     {
       "mode": "0644",
       "path": "taskcluster/gecko_taskgraph/test/python.toml",
-      "sha256": "bbf168b23c0f2c42b375171670f1b2f29785d7bce81a8913a131db68124758f7"
+      "sha256": "7fc2e17af937cd70381bea3d449e3279d1a17a98052f3b3476055fdfd2f0b347"
     },
     {
       "mode": "0644",
       "path": "taskcluster/gecko_taskgraph/test/test_actions.py",
-      "sha256": "6568ede08d4826d4f817da484b948aa0120339fac12d381326587c403be1d806"
+      "sha256": "16e232489c103c290f07a9b8ef6246c79a77dbb0dc5f6d2ffbbb45b9b0e2677c"
     },
     {
       "mode": "0644",
@@ -30589,12 +30469,12 @@
     {
       "mode": "0644",
       "path": "taskcluster/gecko_taskgraph/test/test_optimize_strategies.py",
-      "sha256": "f617e3d1f5077d0c467d8bce8996373f65f270acbd946577ddfeea9eae5c230d"
+      "sha256": "50a651c72711411486428828b1861ef359bb0557db408236e278c602573bc3db"
     },
     {
       "mode": "0644",
       "path": "taskcluster/gecko_taskgraph/test/test_target_tasks.py",
-      "sha256": "e023c87f368718a5fc74ea35412fc43beb69fd4274b1db987b5145fe49d6fc56"
+      "sha256": "c7aec9ea4be1bfee0f04d0024704d5053f7a81c72859e2f76f20d172350118a3"
     },
     {
       "mode": "0644",
@@ -30608,13 +30488,18 @@
     },
     {
       "mode": "0644",
+      "path": "taskcluster/gecko_taskgraph/test/test_transforms_ab_tasks.py",
+      "sha256": "3258b334e9286cb959df5480fb6becdf221047330a7c9731556b1b8be4f2dbd1"
+    },
+    {
+      "mode": "0644",
       "path": "taskcluster/gecko_taskgraph/test/test_transforms_beetmover_apt.py",
       "sha256": "96aa120443158d1c81797d48cf76f0039ac37b0c0513a66081dbe26860c5b020"
     },
     {
       "mode": "0644",
       "path": "taskcluster/gecko_taskgraph/test/test_transforms_build.py",
-      "sha256": "a1abd5e49153f52785a67e44dfa85ece93340fe6f2b410ea6687b4e91543829a"
+      "sha256": "7c16ec0db2791c62550f8b822b8d1464b5e65357d5f7153a4bcfe2a16dcacdd3"
     },
     {
       "mode": "0644",
@@ -30688,13 +30573,18 @@
     },
     {
       "mode": "0644",
+      "path": "taskcluster/gecko_taskgraph/test/test_util_ab.py",
+      "sha256": "0ce95a54f15c194a1e5ea0f56d15fd4473f83edc17eabe2436f67a2d7eab07bf"
+    },
+    {
+      "mode": "0644",
       "path": "taskcluster/gecko_taskgraph/test/test_util_attributes.py",
       "sha256": "99343a40add1143b1ab9a2d6088498b1e7c01dbffb2aee3e884c6d9c93e4e327"
     },
     {
       "mode": "0644",
       "path": "taskcluster/gecko_taskgraph/test/test_util_backstop.py",
-      "sha256": "f60a4dc663e6af6f4e3d6e6897a576539ae9f12828b59efcb4fd11212a38fc03"
+      "sha256": "b2552333287a034003507238b454e735643278a2c4bf3bf8479ab361789bd0c1"
     },
     {
       "mode": "0644",
@@ -30704,7 +30594,7 @@
     {
       "mode": "0644",
       "path": "taskcluster/gecko_taskgraph/test/test_util_chunking.py",
-      "sha256": "e26f84921cd0f89f4021eda8ba94c3b161977d1a259ccfe0c2946d5f61a785f7"
+      "sha256": "c332ca67f5fb79731f1c6bb545138810818a9255460eeffea00cf92621532118"
     },
     {
       "mode": "0644",
@@ -30713,8 +30603,13 @@
     },
     {
       "mode": "0644",
+      "path": "taskcluster/gecko_taskgraph/test/test_util_partner_releases.py",
+      "sha256": "072e94e0e727b0540e123543f72e8929a6405c83d0813b32ad0111540afbf247"
+    },
+    {
+      "mode": "0644",
       "path": "taskcluster/gecko_taskgraph/test/test_util_partners.py",
-      "sha256": "c561df41d264a12b97f926a96d3743b979573ced710dae41246472d5390e391e"
+      "sha256": "dff9db35b668f8c1eec85a38c03b7b437333748c609afe4a5f45c18ad77728a7"
     },
     {
       "mode": "0644",
@@ -30739,7 +30634,7 @@
     {
       "mode": "0644",
       "path": "taskcluster/mach_commands.py",
-      "sha256": "4439b775703a775d797c948eefa1b04e5ee9f9e601b2926bf055fdb5c3f90114"
+      "sha256": "ce8e3a6528313ec453d54a7f71924b77de54dc279efe5f679095da4cd5c11b0a"
     },
     {
       "mode": "0644",
@@ -30749,12 +30644,12 @@
     {
       "mode": "0644",
       "path": "taskcluster/requirements.in",
-      "sha256": "2b2df41066dc90c225874de924142acc7848abc1e4c50d44944873e50db2bda0"
+      "sha256": "96997735b0b0a34c8f8d7386fa54321136adf1624acfcbb7f8870d3b6a6889dd"
     },
     {
       "mode": "0644",
       "path": "taskcluster/requirements.txt",
-      "sha256": "409f6c59142916e6dfc2cd60640cd5db879bb5abd6f2aafabfb1f6171a214864"
+      "sha256": "c67bd4cdb60c0f69d596f33272f74579d01e668228f05659a555fa0beb7fd76e"
     },
     {
       "mode": "0644",
@@ -30884,7 +30779,7 @@
     {
       "mode": "0644",
       "path": "testing/manifest/test/test_skipfails.py",
-      "sha256": "53e16bf12363a733bdffb5068bb28c5b08c65b01ae8a2e18b267f6d1493115d2"
+      "sha256": "4b1ca9ec01cb37ddb40affcf22f4cf4ebf1c7a8a211efbc6b9fcdc0a811f7ea9"
     },
     {
       "mode": "0644",
@@ -30934,7 +30829,7 @@
     {
       "mode": "0644",
       "path": "testing/mozbase/manifestparser/manifestparser/toml.py",
-      "sha256": "c4095805e8a081828e13ee57f9ecc15f91eb9ad10260365bb594be1a82e50535"
+      "sha256": "5131c7836649a7d3d07d751592eb880326a6a47383d07238712d7ed901d59781"
     },
     {
       "mode": "0644",
@@ -30944,7 +30839,7 @@
     {
       "mode": "0644",
       "path": "testing/mozbase/manifestparser/setup.py",
-      "sha256": "fa86fd2b4beb6a7cd7aedc48d79159e192be1be40444aead0fe3c161f533ee5d"
+      "sha256": "17d02c4d6fb54f748d206e90df80088989b5d87d63ac40f5e0737f03442adfb7"
     },
     {
       "mode": "0644",
@@ -31474,7 +31369,7 @@
     {
       "mode": "0644",
       "path": "testing/mozbase/mozdevice/mozdevice/adb.py",
-      "sha256": "5df25819b1783ecda27caf30151780285d79206984a7edf7a24ce4703b217ae4"
+      "sha256": "6a7b504b1c0553d4273f0353e348de97d4c0ad84ae84c027aa7ccde9938a70a9"
     },
     {
       "mode": "0644",
@@ -31554,12 +31449,12 @@
     {
       "mode": "0644",
       "path": "testing/mozbase/mozfile/mozfile/json.py",
-      "sha256": "65d1c8806f83a6ae16480b1742eb8bd5e123a05bff41af50fd7b23b37ba79420"
+      "sha256": "8edf52bd2a2c77d090b8c1f1ae838566c79400a311c7f19a98d851e787b5b6f7"
     },
     {
       "mode": "0644",
       "path": "testing/mozbase/mozfile/mozfile/mozfile.py",
-      "sha256": "9f1868e8d553e2e961e45aff4483b3eb0af116f6411bece91af42a4e7d06225c"
+      "sha256": "a3f23afef2eee0b7e5a59159578d081bc105876372b34193948116373127424e"
     },
     {
       "mode": "0644",
@@ -31689,12 +31584,12 @@
     {
       "mode": "0644",
       "path": "testing/mozbase/mozgeckoprofiler/mozgeckoprofiler/profiling.py",
-      "sha256": "6723180c3115d71a466b523d11ce3685c386b6c9924c34d951c448143204e5ac"
+      "sha256": "2e5fdb0a4e0c81ea4f6a7b4f69436b9d2fbb3168e6b68212fda804de3b7078cd"
     },
     {
       "mode": "0644",
       "path": "testing/mozbase/mozgeckoprofiler/mozgeckoprofiler/symbolication.py",
-      "sha256": "00af43e5adfd8ec27b0ee0fc9577f842dced6dd83fa6d27616d314db543657f8"
+      "sha256": "c5f1567912477f2d22e0d5c437314f6312fc68b5690f434103366fa2701b3805"
     },
     {
       "mode": "0644",
@@ -31704,7 +31599,7 @@
     {
       "mode": "0644",
       "path": "testing/mozbase/mozgeckoprofiler/setup.py",
-      "sha256": "a2c1bd3643283399c70d08952ae9065b8650908d90051af2bbe337d510ed7917"
+      "sha256": "d7545995ccd36eed93d4d69f78827b9bb164f6ca8cb97fc27a2cf6df178246d8"
     },
     {
       "mode": "0644",
@@ -31789,7 +31684,7 @@
     {
       "mode": "0755",
       "path": "testing/mozbase/mozinfo/mozinfo/mozinfo.py",
-      "sha256": "9cd7e5248fdc2a336d4c40d13b6c28ad4f3c8b586deb1e3a0eeb804248c39c72"
+      "sha256": "0cf47f2f5991082cbc6a38577231d907e11131e032acc4915cda75fa6c01ab7d"
     },
     {
       "mode": "0644",
@@ -32014,7 +31909,7 @@
     {
       "mode": "0644",
       "path": "testing/mozbase/mozlog/mozlog/formatters/testsummary.py",
-      "sha256": "8a57f347386f0f840be73a49c4d23bbaf6225841b40f0b64790422e5438f7ad2"
+      "sha256": "85122cc0bf596e4c04c000323afb5bab39bbd1fd5ee0ead1214ddd31f91f7860"
     },
     {
       "mode": "0644",
@@ -32049,7 +31944,7 @@
     {
       "mode": "0644",
       "path": "testing/mozbase/mozlog/mozlog/handlers/resourcehandler.py",
-      "sha256": "bf7fbb35c8e4ed2c017c351c4f162c38688ea4199da3c81188d79bf22d39d199"
+      "sha256": "84566b4ffbc515f9c94446e47ef2f1eb8c81abc12b4eeac7085d0cdae0ed104b"
     },
     {
       "mode": "0644",
@@ -32204,7 +32099,7 @@
     {
       "mode": "0644",
       "path": "testing/mozbase/mozlog/tests/test_testsummary.py",
-      "sha256": "fd75b6ea5db1a3b68db460626a4da084728a6bbcb844a821c0059c7d7cc3cf38"
+      "sha256": "59b8a1a112dc81b476eb52765aa4ee8840b410f48d5f6f38d2aa0ede60b8f515"
     },
     {
       "mode": "0644",
@@ -32334,12 +32229,12 @@
     {
       "mode": "0644",
       "path": "testing/mozbase/mozprocess/mozprocess/mozprocess.py",
-      "sha256": "b947bcd6d2728f6541d90caf2f880fd27b1b7224641b71ac00d66dff15706301"
+      "sha256": "c2af26becab3e55ff8b1e8d08b3e45b5f01f40c9f9b3fd62d7d68e3a2df6fea2"
     },
     {
       "mode": "0644",
       "path": "testing/mozbase/mozprocess/mozprocess/processhandler.py",
-      "sha256": "b2dae785e1c6b5e02ee7acbb8978d1dae35826e3d5bf2115e8fc9bd987cbce79"
+      "sha256": "8bac80bee7f84dcb51643ae16dc2c421eb860de73ef537a54464e243d27a0361"
     },
     {
       "mode": "0644",
@@ -33134,7 +33029,7 @@
     {
       "mode": "0755",
       "path": "testing/mozbase/mozrunner/mozrunner/utils.py",
-      "sha256": "a73523a3420ad32d679d5e941979fa91a41542802481d53a474de338f8f26680"
+      "sha256": "0514f8cb22525cc1aba47ed15744da817fdaeba5065fda20d3cdbef932c753e0"
     },
     {
       "mode": "0644",
@@ -33264,12 +33159,12 @@
     {
       "mode": "0644",
       "path": "testing/mozbase/mozsystemmonitor/mozsystemmonitor/basemonitor.py",
-      "sha256": "ae1c4455126cee195acfe2345434e73b314d5db561edb5f1a147325253ec105d"
+      "sha256": "d1fced460c2822847d28a5e7b452f19b0cebbf2e4f98ad00903bea5d67041556"
     },
     {
       "mode": "0644",
       "path": "testing/mozbase/mozsystemmonitor/mozsystemmonitor/resourcemonitor.py",
-      "sha256": "29bf23af97fddb96c45bc648ce582af1185082e9520ac10a8f57a57d4e87f9b0"
+      "sha256": "3d3df1d0d1b6a4b7c5da07b42cbb69711335bf98a3fc44734db408473222dea1"
     },
     {
       "mode": "0644",
@@ -33289,12 +33184,12 @@
     {
       "mode": "0644",
       "path": "testing/mozbase/mozsystemmonitor/tests/test_basemonitor.py",
-      "sha256": "2952532f2183f74f538b13ed87a3c8926b7521a5d443f470cc54e8739a56f20f"
+      "sha256": "d7698560b734139bc3cc0a3c43f6affcf6df1d212ca5e9bce4fbeb7b2918ed56"
     },
     {
       "mode": "0644",
       "path": "testing/mozbase/mozsystemmonitor/tests/test_resource_monitor.py",
-      "sha256": "c32a3353713777792ee59b03a967270cb5b150a73a538394d2a22fdc72d29efe"
+      "sha256": "c3c25b0730a2292558a9053c2bdca8d2d8f880fbfb4ddecfd313662e5a1db401"
     },
     {
       "mode": "0644",
@@ -33699,7 +33594,7 @@
     {
       "mode": "0644",
       "path": "testing/mozharness/test/test_mozilla_raptor_multi_build.py",
-      "sha256": "c5a31dc0bffc9de78515099078bd6767085c8e06cd114e2051fb2cdc726e0c18"
+      "sha256": "c4dfc3f6a89d98e224e248b8303ef96ec7e85bcd808464e614a259f23835460b"
     },
     {
       "mode": "0644",
@@ -33719,7 +33614,7 @@
     {
       "mode": "0644",
       "path": "testing/mozharness/test/test_raptor_ab.py",
-      "sha256": "a615fc72c9955a32dd737f529636579120f46072fa7a58dae8f7483fbe235e30"
+      "sha256": "7b4d5e839ab46a4e2805c7f8e57b178eea967a2b6f185a8678a89988cc8cf4a1"
     },
     {
       "mode": "0644",
@@ -33734,7 +33629,7 @@
     {
       "mode": "0644",
       "path": "testing/performance/mozperfcommon/tests/test_detect.py",
-      "sha256": "22e8d94da81b80c0fce363bb1c52141fabedc994cfed7dd0735a47b2cea9c428"
+      "sha256": "2add739f8cd5c58c4528814b94b080b926560f6b88434b8c9aa8297a5371843f"
     },
     {
       "mode": "0644",
@@ -33809,7 +33704,7 @@
     {
       "mode": "0644",
       "path": "testing/testsuite-targets.mk",
-      "sha256": "58fd7f4074c535b56258798658afcbeba16393267b2d648986ecb974ac7066cb"
+      "sha256": "cfe99c7d140ebff7b5cbb36fb106dbedcf1eb4dd8211989a302eb8cdc8a1a028"
     },
     {
       "mode": "0644",
@@ -38300,26 +38195,6 @@
       "mode": "0644",
       "path": "third_party/python/pathspec/pathspec/util.py",
       "sha256": "1bedbab59070f29f790fd144ae66f96a5a50e209738c29a96e767570148a2fd9"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/python/platformdirs/platformdirs/__init__.py",
-      "sha256": "88e451cbafe567db572ef3b45ba7c93e7f1057b179df68af97e7f658699a6c17"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/python/platformdirs/platformdirs/api.py",
-      "sha256": "53d133237118c5c5d6502b48191965aab70df7d8b62d26359aadbe1adb14c044"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/python/platformdirs/platformdirs/unix.py",
-      "sha256": "5999a4500fbe2f724d4469b3df6b37e587e80f789c6bac4a20f74257f1e12dcb"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/python/platformdirs/platformdirs/version.py",
-      "sha256": "75d37711c50f7deafb09baa6c85366834dd1deefaa0e7df64ff7cbb31db9f829"
     },
     {
       "mode": "0644",
@@ -47074,7 +46949,7 @@
     {
       "mode": "0644",
       "path": "third_party/rust/breakpad-symbols/.cargo-checksum.json",
-      "sha256": "81f1f9a443db7785d2126c1b6b8c361568d14d4c5f9b84db5cf3112242bc5ec2"
+      "sha256": "5960d4c104ca1308f8bc6d4e12f0f8a0e7cbdc051cbe4d39f54d061251373651"
     },
     {
       "mode": "0644",
@@ -50188,16 +50063,6 @@
     },
     {
       "mode": "0644",
-      "path": "third_party/rust/deranged/src/lib.rs",
-      "sha256": "e3b3073e6e4b7a0c1fcb08e4b0872cf39d3951b89d29e283237f3a765da7edbe"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/deranged/src/unsafe_wrapper.rs",
-      "sha256": "76e67ff03b31f0b97849f0e6c3131f1cb213fc25a11ed259664f48a6901c623e"
-    },
-    {
-      "mode": "0644",
       "path": "third_party/rust/derive_arbitrary/.cargo-checksum.json",
       "sha256": "dad89539d80e2734ff8bad6f40cd073189bf66ae5b327d60187b5ea95d1f0981"
     },
@@ -52528,11 +52393,6 @@
     },
     {
       "mode": "0644",
-      "path": "third_party/rust/either/src/lib.rs",
-      "sha256": "bc950126c901ea5c12ce4d02a7e58e3b1e2b428caca68bd510bad1f2488e2ced"
-    },
-    {
-      "mode": "0644",
       "path": "third_party/rust/embed-manifest/.cargo-checksum.json",
       "sha256": "bd3a3a68e2199f9bb8e4e5242231aaf1cb92095c67a28e5b9f43c28351ccfe09"
     },
@@ -54253,8 +54113,13 @@
     },
     {
       "mode": "0644",
+      "path": "third_party/rust/framehop-in-process/.cargo-checksum.json",
+      "sha256": "2df6ad5cacc8947fb86aa2cb31e3ba5e203b4afeafcfe4c4aa67457185d2771f"
+    },
+    {
+      "mode": "0644",
       "path": "third_party/rust/framehop/.cargo-checksum.json",
-      "sha256": "261d00977bb0b28f232bd9c4c8ac811c66c947d4b2e3471051e146c9698feb1b"
+      "sha256": "428269e7ff24aa23f59c809c8233d30a454ee17382add6ef183be6d6dad3c2f0"
     },
     {
       "mode": "0644",
@@ -60485,176 +60350,6 @@
       "mode": "0644",
       "path": "third_party/rust/itertools/.cargo-checksum.json",
       "sha256": "ec00760220471d2d02b39fd9d20f0bbedf01612acb044fb896c7dd5b3ec5fdf9"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/adaptors/coalesce.rs",
-      "sha256": "b9ddc210df82073e70dd41436eb84b207c1ef1c82cdefffb14be73299b3f6b17"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/adaptors/map.rs",
-      "sha256": "4952ee770cb54e98b2f649efd9c98f18951689358eb9b6bee10f139d056353ae"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/adaptors/mod.rs",
-      "sha256": "1a031acb216c34489475e841622181c6c54521a76a3f9280312cceac897dbbf0"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/adaptors/multi_product.rs",
-      "sha256": "ad501e8ae4e5089b9d2f2be1f9a4713da6a2103b14daa759e09918409f88e321"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/all_equal_value_err.rs",
-      "sha256": "0cc6f2215012087e15b07edc390b7939daaaaa06fe26e84614e6ebe3beb1274c"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/array_impl.rs",
-      "sha256": "4eb99b5385e3f3b68f134c5d6073485b8d6558544ab2067a19b2789de3939d3c"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/concat_impl.rs",
-      "sha256": "d61c00d43eca1193f135e25d3b6afd840c02ef1c573c29b264c47ee3429a45e8"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/cons_tuples_impl.rs",
-      "sha256": "7f46da33168107860b2b15d05d8edfe618e41bbc66ff0e16baf82d7373c4356d"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/diff.rs",
-      "sha256": "6e5ba3705a3a076d4fc360594014c90f1dfc597e61e8a629f96efa050e2433f5"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/either_or_both.rs",
-      "sha256": "8b3c54326d748106ec91a6a882da2750e3049ab759646914475ffa44ed4e9301"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/exactly_one_err.rs",
-      "sha256": "2ade8409f31c47d583894f69fc0556c13a1b3b0f4dc01fcd74a4c3de11476daf"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/flatten_ok.rs",
-      "sha256": "62c18e5221a27949a00de49414306d6dfd601515817c1c8ae6189e3275756dd3"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/format.rs",
-      "sha256": "3ae6414043e0040f7358028c560437ea49afdbb2416df138a2410169e2619589"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/free.rs",
-      "sha256": "1c7f7b08681b71694c2f82c66bb0d388795628f90b618c57e29d63ef7a70f0af"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/impl_macros.rs",
-      "sha256": "97fc5f39574805e0c220aa462cf1ae7dcac5c1082d6ee5500e7d71c120db5f88"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/intersperse.rs",
-      "sha256": "55031819e985c3184275e254c9600ecbe01e9fb49f198039c5da82a87ea5b90e"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/iter_index.rs",
-      "sha256": "1b0ff8376a4ad855d44db8c662450c777db84e0f4997b53ca575c65b107bb83b"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/lib.rs",
-      "sha256": "cac2e34f5b83156078fbbb0137e173c1b4aa63528259f82100e16d7501692ee8"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/merge_join.rs",
-      "sha256": "f2f257e63c84ed772b235229cc787ebe9ae009d7c80ed2087002a6b62c5e2133"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/minmax.rs",
-      "sha256": "57a8b9463f0c059f9d2b95229373fe9b9791193458c07955977ea9868b2c1bb0"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/next_array.rs",
-      "sha256": "295924058891c08f9fe6313a1d9dd0042dcf60f0a514c6a6e009a1396d804fc9"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/pad_tail.rs",
-      "sha256": "ff1e0fd1355367df079b3dabb0fc7b6df4db3c515bcb42225697f527ba1762f9"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/peeking_take_while.rs",
-      "sha256": "9c2db32f04c2b25db3a1d5f1977f6a10531bcadc0a8a974d3a25ee83e087d824"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/process_results_impl.rs",
-      "sha256": "6b5d82447eef4e87fef7b2a8e56b906ac7b000886a468ce421252f34ec86e371"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/repeatn.rs",
-      "sha256": "dd9a5bf5a63ef9cc6ec5c8a6137c7ffba80f13568b6d001e189daaa29ffbaf39"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/size_hint.rs",
-      "sha256": "bfc6da72b88d62138649b0b1377d59f6c66d4d78b1c321be37219fa13821a33b"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/sources.rs",
-      "sha256": "ef942af209ca1effcd28a95abedad8c45b659ae2a15b66c2158cb604f6e325f8"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/take_while_inclusive.rs",
-      "sha256": "1973a9f5322b3dae3b5ccded5912a08a8e2e975b9a5eac666192b118b230d305"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/tuple_impl.rs",
-      "sha256": "310e24bbbefe21492ab0de9e1a38b587c1b07977bd78c12ef8871f607723f343"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/unziptuple.rs",
-      "sha256": "f3f6a2ee2658fa07db7592f2c344c2e3b1263a21fc75e1325f2be32c9dc1e750"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/with_position.rs",
-      "sha256": "8af0bfe147ebda1eedaf2afcef4ba5d80e845853031dad36844ffc683fdb3629"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/zip_eq_impl.rs",
-      "sha256": "3282b177e7dece5d3fbdc9b03563f209589a399ea45e70abf23ccca3b5512ac7"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/zip_longest.rs",
-      "sha256": "5572699564dd5717cc074b7733333ed238c2e9f3e6819d45e33e3a2dbda74478"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/itertools/src/ziptuple.rs",
-      "sha256": "94cedabf2fe48e0c90615338240029749faa3c9f48c02cf3bac9d0ebc4bf6f5b"
     },
     {
       "mode": "0644",
@@ -67234,22 +66929,22 @@
     {
       "mode": "0644",
       "path": "third_party/rust/minidump-common/.cargo-checksum.json",
-      "sha256": "bacb3f2236c20cbfa9da16497c41871a3be43d0248a85989c6bec03cca6b0424"
+      "sha256": "e36bf8fb5dbdbfce7b26f5a07555d0e191f34f57c01e6baf21716e8750b78acd"
     },
     {
       "mode": "0644",
       "path": "third_party/rust/minidump-unwind/.cargo-checksum.json",
-      "sha256": "bbb45c5af03453778681ddad067e8a66716321e4708d6411dc06ea70fc88a2af"
+      "sha256": "c453d08e3308b98391c100fc0b91ae981c475cbc6a8854078b791d51996a7752"
     },
     {
       "mode": "0644",
       "path": "third_party/rust/minidump-writer/.cargo-checksum.json",
-      "sha256": "c1c54a51a775f8d96530d743c0ecee06a243f1cff7c946de5e5b7c01a35c23b4"
+      "sha256": "acceb7e86de39b49a612be72357bb3e235d2a3433b183bd2913fb31e335e69af"
     },
     {
       "mode": "0644",
       "path": "third_party/rust/minidump/.cargo-checksum.json",
-      "sha256": "6879a1498e46fb0b0b2527a7a276265cdf4779b2ac4b8d390d9d4cc5c10f4e3f"
+      "sha256": "9dd6a14c10bdfca96e4a919d2b8c14c155e31791c75bff70a9798ce16be2dd82"
     },
     {
       "mode": "0644",
@@ -67778,48 +67473,13 @@
     },
     {
       "mode": "0644",
-      "path": "third_party/rust/multiversion-macros/src/cfg.rs",
-      "sha256": "63964d9cdf97c18e3e36d20fef28169ef6b2e9cb501ea572c9f846aff70ccde8"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/multiversion-macros/src/dispatcher.rs",
-      "sha256": "4c126f117bc88c70c7f4237dc3b368ad31d8a24c77888a577ac8871c09dfdee1"
-    },
-    {
-      "mode": "0644",
       "path": "third_party/rust/multiversion-macros/src/lib.rs",
       "sha256": "68590adfb8ae85de2646ce3b7e22b5ba5a36a6c2b513f26bcb51598714d8b661"
     },
     {
       "mode": "0644",
-      "path": "third_party/rust/multiversion-macros/src/match_target.rs",
-      "sha256": "b7d03296f3409cb7face189d5bcf3533ef1d41fb921799ee241312c3ca916a7d"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/multiversion-macros/src/multiversion.rs",
-      "sha256": "e302851a6dcf65de12ed7c3c6ba06600e296c2e2c34c300bb26fe47de0788124"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/multiversion-macros/src/target.rs",
-      "sha256": "676ad2fb5cc10b253649416571bdb09bee0f78e9395fdc3f79272426db716804"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/multiversion-macros/src/util.rs",
-      "sha256": "1e52126daa041e9aa9da8b021b5491d24b99a9309ef32f9a21c9e10ec4ca2c70"
-    },
-    {
-      "mode": "0644",
       "path": "third_party/rust/multiversion/.cargo-checksum.json",
       "sha256": "7bac92ff6927d8b3e7b43b70e77b2dc410e750d9d93fef8e8bcb8320d0c19589"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/multiversion/src/lib.rs",
-      "sha256": "ddfb03ce45766c224a89ebcb60945f33cff3f88b75b4022121b427d5702998e1"
     },
     {
       "mode": "0644",
@@ -69588,11 +69248,6 @@
     },
     {
       "mode": "0644",
-      "path": "third_party/rust/num-conv/src/lib.rs",
-      "sha256": "bc88e632fce187e0a5209c6dad98c187adf93ee6e1ccac986440df45aa95c42a"
-    },
-    {
-      "mode": "0644",
       "path": "third_party/rust/num-derive/.cargo-checksum.json",
       "sha256": "6ade4e86f5a499216a1bd63ed1b4cfea4ec78bd0b71a909075228658723df63e"
     },
@@ -71330,31 +70985,6 @@
       "mode": "0644",
       "path": "third_party/rust/powerfmt/.cargo-checksum.json",
       "sha256": "387a1b284d76102177675f3ff0b88575713cca90d3077cf4e1f40d8a36999e16"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/powerfmt/src/buf.rs",
-      "sha256": "b76bcb3daff67ed24e3e5fd958d98565c753107d368c3204ae0d70f9ca7394d4"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/powerfmt/src/ext.rs",
-      "sha256": "e6e5063f0006bfe92b59712032d4c6dfe1e1d302d8c92596f3eb7b42f747b9b4"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/powerfmt/src/lib.rs",
-      "sha256": "b7a6d061f8d79ed7d78088edefb5946d8eb911b1b523ef849f5f989533955b03"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/powerfmt/src/smart_display.rs",
-      "sha256": "44d89db6dbefc1b90e2e3e42279d9ae58f77baeab27a30cafebdb84bfdfaf03c"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/powerfmt/src/smart_display_impls.rs",
-      "sha256": "833c5dcb851f7979b222f4736e704ab50bba4d42ef264253dc57237381ef0e5b"
     },
     {
       "mode": "0644",
@@ -79723,36 +79353,6 @@
     },
     {
       "mode": "0644",
-      "path": "third_party/rust/target-features/build.rs",
-      "sha256": "9650482fd3452168e0b0ade2ea8d2719e0d81e42767fa71ce4d95acbbbf7c126"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/target-features/rustc-version.txt",
-      "sha256": "1df30fc94f887ab963a25b3211e1fdbed634f8cb43eadbe135bdfb59dffc4077"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/target-features/src/lib.rs",
-      "sha256": "2f0d08c8b0cfe036b424aebe6594f5c0d646c5eb268401cbdcf9504733642061"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/target-features/src/simd.rs",
-      "sha256": "1c9d19a32061f06dec490c54ae70487a03b71399495a9fc66fb636efd7b21024"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/target-features/target-cpus.txt",
-      "sha256": "a7cddd37c09713ea38ee5ad7395405d5098888792a5f9d422cd786d7f32b7d4d"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/target-features/target-features.txt",
-      "sha256": "2f272546c5a1a35babdd4bc5abe248875292a503058a821b41828e8526fcc041"
-    },
-    {
-      "mode": "0644",
       "path": "third_party/rust/tempfile/.cargo-checksum.json",
       "sha256": "6eb8b87a90a68c4380614a25dcbbb6e713e8f78391ba211103eca695dd7fb70b"
     },
@@ -80878,26 +80478,6 @@
     },
     {
       "mode": "0644",
-      "path": "third_party/rust/time-core/src/convert.rs",
-      "sha256": "be8ba4d8da4220daabf3bad647f8c745cc496883bed38fea821b7dc0b08c8a94"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time-core/src/hint.rs",
-      "sha256": "3ab785980313b8c7593a6f06f0a09e0c32863e602b56faeba35b198042f21619"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time-core/src/lib.rs",
-      "sha256": "3c727b5ea68b6992751cad27282921055cec1dfa700bb0f885d25a25c118247e"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time-core/src/util.rs",
-      "sha256": "d8aea82023758a2d81c01ed28c08274cc56b3444ff95510af5d67b0cba54c171"
-    },
-    {
-      "mode": "0644",
       "path": "third_party/rust/time-macros/.cargo-checksum.json",
       "sha256": "191fa36806327827c70ead06de1f1434eabc89fddcc1b8d3a0eb7484168448c6"
     },
@@ -80905,156 +80485,6 @@
       "mode": "0644",
       "path": "third_party/rust/time/.cargo-checksum.json",
       "sha256": "982cf02c3045f51c5ebd3098e00efc142518ae310d0e23f2dcc335e1aa4b46bb"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/date.rs",
-      "sha256": "25a6cca22f56ef02fdf15270aa42cfb89b0bbc29f5cdf65578637f0c90103b0f"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/duration.rs",
-      "sha256": "c83f78c3034283d95cefd3e93620651e941d1b9df9a81b22f8fedd7f20753e8a"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/error/component_range.rs",
-      "sha256": "8a5f8bd2335e0827b1ccd9937b0fc3b12cbbc6d9577387e918f73af3d7e48063"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/error/conversion_range.rs",
-      "sha256": "b5f436fda3c3fc238f2e94fbbb4c27ff583f74a650b600845b7be2dc78cd3d88"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/error/different_variant.rs",
-      "sha256": "f790e3e7a81dee90ea5142b18562af3ea0d0541737fa477d6170dc3d2dfbeeb3"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/error/invalid_variant.rs",
-      "sha256": "4e471e88ff7db4319d49a00fd3c7078b366bb2eef40bcdfa75e6fd8d145d449b"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/error/mod.rs",
-      "sha256": "d56970e05086af93156b4daf262c2ace04e773c8ba037e5cab1d4e894e5ca817"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/ext/digit_count.rs",
-      "sha256": "0c6a8f1bdf1594698e393ad840c08291c82911ee28e24fc6e09cb9eeacc0dc6c"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/ext/instant.rs",
-      "sha256": "33eba05f3750eacb612f1df4446db5aac4dd3d659f70387817f5712ed3cc2066"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/ext/mod.rs",
-      "sha256": "75035e71d192eaf7a19238d55eca8b4344bb81183f5b9dae0b5abd777941e28f"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/ext/numerical_duration.rs",
-      "sha256": "7a8f0f567859dd4ce977bda919fb9202c58347492cc07b639a8247fe0e64e9c5"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/ext/numerical_std_duration.rs",
-      "sha256": "9a86091d174d86dafa70263ef62a470d453eee15bbf11aca81931782a75b6535"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/ext/systemtime.rs",
-      "sha256": "c761e51bfac1c52e3054357669f9416e0161be2d0bb85073f8368df2f240810e"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/hint.rs",
-      "sha256": "ca02b549ec40bed70b147ebd9e2f3d777726bebe5e5d6463481ffd0f51ee4c2e"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/instant.rs",
-      "sha256": "e5943c7564fa3f0fc18a70f7ebfcb130925e9d19e9b2665a6228572ba0bdd661"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/internal_macros.rs",
-      "sha256": "d67eaae99a55d9954389ec2f5510867ddead9066ca3769d9f0d2d22b991360c1"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/interop/mod.rs",
-      "sha256": "d8c0905e9fea22e4dddab981a020f79a637f849e17f53e5102416dbce1f6dbea"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/interop/offsetdatetime_systemtime.rs",
-      "sha256": "37733a7697daffb29c53d24736886d7668720d0d5e457700ea1f910bffc81bdd"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/interop/offsetdatetime_utcdatetime.rs",
-      "sha256": "7d92bd57f274ffb8393e6414222180d61cc17e7a817c8a260f8e5a34e0e7fd99"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/interop/utcdatetime_systemtime.rs",
-      "sha256": "ac99a0bd1bf5c01703c4d15660ef3b9daa4e96db1f327dc4abd80c619bfe9343"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/lib.rs",
-      "sha256": "862ce2dd3a93182098983c8862531993b09259cb8003290e3c802d9f6ac3236f"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/month.rs",
-      "sha256": "9857453f3418273cf2ad90ddc3601e685808f1f887fc6ff41d55abb45f0f574a"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/offset_date_time.rs",
-      "sha256": "dc97745175b1fd2ca496cbe8fe608c74a3eadee0a8c783bfbf04c524497068d4"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/primitive_date_time.rs",
-      "sha256": "0fc52e11af025fdfbce60c161936529c86239d2650508320b03559298dbcae2f"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/sys/mod.rs",
-      "sha256": "5e5649775aff43afa68d3ba0ca193273fd412e2de50e532828d7de65a1327f44"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/time.rs",
-      "sha256": "32ead8b440613d87e8dd5b5616d197b4b0d38eba1cf84359349e80016fab7fc3"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/utc_date_time.rs",
-      "sha256": "5dff8dedf7d2c2f1fb437b12e897bd731513456471380bb21dfb11d8b64acbfb"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/utc_offset.rs",
-      "sha256": "ea2782381549988e323c49bfca905165229e056f2ce2d16a2a84a1505f0840ec"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/util.rs",
-      "sha256": "c1e09bd0aedc6f6829a2d9931d885939ce1a5944e3003210a09be34b7fcd3d91"
-    },
-    {
-      "mode": "0644",
-      "path": "third_party/rust/time/src/weekday.rs",
-      "sha256": "d623a292e8fc03f4c2d006aa5b427f1bc931933c6f8c8344f1fb8a457aee310b"
     },
     {
       "mode": "0644",
@@ -107004,7 +106434,7 @@
     {
       "mode": "0644",
       "path": "toolkit/components/antitracking/metrics.yaml",
-      "sha256": "25465e7b83a309b8aa96e282e397fe50d45594fdc3680edada729155cfeb331b"
+      "sha256": "6d7b75fb898c9e4053787cf140a191de1e325a3519fa94c57923bdcb92f034a3"
     },
     {
       "mode": "0644",
@@ -107164,7 +106594,7 @@
     {
       "mode": "0644",
       "path": "toolkit/components/glean/build_scripts/glean_parser_ext/templates/rust.jinja2",
-      "sha256": "e17adff3e53067be82ce0ecf91f9749463f764a641eeed8464375eddbeab7fec"
+      "sha256": "c4bf81ea03168a7260f6108b16dd852b68f67ddc472d399ae6d947a3bff68e5e"
     },
     {
       "mode": "0644",
@@ -107649,7 +107079,7 @@
     {
       "mode": "0644",
       "path": "toolkit/library/rust/gkrust-features.mozbuild",
-      "sha256": "7331133e1f4bb91b32ece3706bc4a990de245856a2e3a567e64227b9f94eaa1e"
+      "sha256": "0c50f41590c42ef2174ce38e18f87a12047a95dccfe7e67e2a1284ef4af2bc39"
     },
     {
       "mode": "0644",
@@ -107659,7 +107089,7 @@
     {
       "mode": "0644",
       "path": "toolkit/library/rust/moz.build",
-      "sha256": "015cc88f9b21516838d5a861d4b6ce2e6ee7fd7f4261a3795fefc2dad33f7498"
+      "sha256": "9b16eb5bddde7ed80dd39ec8b59a6d69cc947f9fe453ae3af7fe45739a5163d2"
     },
     {
       "mode": "0644",
@@ -107674,12 +107104,12 @@
     {
       "mode": "0644",
       "path": "toolkit/library/rust/shared/Cargo.toml",
-      "sha256": "d0ac51a79215bad75882db357e78e11d4fa71f9efdd58e9ceab59bd93db2e6b9"
+      "sha256": "7f05fb33a57aa263003e6b1b37832407e412d73974a486e0151124a80347f31a"
     },
     {
       "mode": "0644",
       "path": "toolkit/library/rust/shared/lib.rs",
-      "sha256": "88133abc68d1374ec57a834686f1ed0b1b06ec4b18a16fd7355fc15df07e847e"
+      "sha256": "d0d00bd8a66e24be37f87f4755b7688f977562f267fd6f5d7745bc9858ac3bcc"
     },
     {
       "mode": "0644",
@@ -107694,7 +107124,7 @@
     {
       "mode": "0644",
       "path": "toolkit/moz.configure",
-      "sha256": "e310d254af8d5cfbd149a6eb28fb0b5622bdd43266fe3ca1854eaf25af6aac0a"
+      "sha256": "406af270b4b46f61348dfbb24845dfb4db0dd3b2cd913f313a7dc6891f508a6e"
     },
     {
       "mode": "0644",
@@ -107704,7 +107134,7 @@
     {
       "mode": "0644",
       "path": "toolkit/mozapps/installer/upload-files.mk",
-      "sha256": "b62fb183b39ac7cdbc96b7c44cbb8d98d99ed3f52e87cabe87e3842aa3ec8625"
+      "sha256": "88ff8d211e619f8a05284ffd50d0f3d029ebef12e41d11eedf2f72b38e7ce421"
     },
     {
       "mode": "0644",
@@ -107754,7 +107184,7 @@
     {
       "mode": "0644",
       "path": "toolkit/xre/dllservices/mozglue/interceptor/Arm64.h",
-      "sha256": "63eaa3e04abc99cfbf2e59562ab63dc552794d3e0948d902fcfa5cd015310fe4"
+      "sha256": "6446a12fef476026ca5c73fc5ba3dee1c3ce3a064b79b362f844a2cfd82f4945"
     },
     {
       "mode": "0644",
@@ -107764,12 +107194,12 @@
     {
       "mode": "0644",
       "path": "toolkit/xre/dllservices/mozglue/interceptor/PatcherBase.h",
-      "sha256": "b8f74f39febd642efdce7251b78b2debb2e200699ecbb850749022aa340e7479"
+      "sha256": "008e6d7b0a3c997c67813a0e5f54ca5aeae0b94294b3546ab85e9f5cc4869947"
     },
     {
       "mode": "0644",
       "path": "toolkit/xre/dllservices/mozglue/interceptor/PatcherDetour.h",
-      "sha256": "68c7e76bbd72a5019db8800adf677d74c1dd1f4c7073cf395c6d182fed92aeda"
+      "sha256": "aa3a5ff99f6e1b6474c4d9631bbfb492372d9e921a13f1b719dded01c4dd93f4"
     },
     {
       "mode": "0644",
@@ -107789,7 +107219,7 @@
     {
       "mode": "0644",
       "path": "toolkit/xre/dllservices/mozglue/interceptor/Trampoline.h",
-      "sha256": "7a821af3351f1f529ce80e068a9c369d8b8e9614ad39f9963bf28e8bd3982945"
+      "sha256": "fe4214f019765f77e735dab5a182c5f6579ed8083e3003cfa7beb6bc1df17bbb"
     },
     {
       "mode": "0644",
@@ -107824,17 +107254,17 @@
     {
       "mode": "0644",
       "path": "tools/crashreporter/injector/app.mozbuild",
-      "sha256": "1cb656629a809b1f125ebd5ddb515fac6121fa58a2a825c4601254d7001b8fc5"
+      "sha256": "d1971a1e6a6199502bfe7978de3fbec2a0d3601bf455be306040cdeee2aa3442"
     },
     {
       "mode": "0644",
       "path": "tools/crashreporter/injector/injector.cc",
-      "sha256": "e11de6e89f0ffab0175ca738875789fbfb98ac4e8504d1efeb0cd247062ac360"
+      "sha256": "abab4aa6192b361063ad14a8c71fcaf4dcc8e2121745456d5df112f680f959d6"
     },
     {
       "mode": "0644",
       "path": "tools/crashreporter/injector/moz.build",
-      "sha256": "c6dc25c176df0e5dab468bf2c3611cc097078e2185ef640905bbb09ee184c6ad"
+      "sha256": "cad1c22cf01b73c08cb0052ab6266035ef705c7de1a1a1b6a9ccfaa68c5c32b5"
     },
     {
       "mode": "0644",
@@ -107924,7 +107354,7 @@
     {
       "mode": "0644",
       "path": "tools/lint/eslint/setup_helper.py",
-      "sha256": "07738635fe0bf3b595af51fbca03df0992c94d7d5ac1d0e9dd4ec1d111866a0e"
+      "sha256": "287b2df0f401713478466eb2c29767a70341dfdde06f69052e0f12a7a4cababa"
     },
     {
       "mode": "0644",
@@ -107984,12 +107414,12 @@
     {
       "mode": "0644",
       "path": "tools/lint/stylelint/stylelint-plugin-mozilla/package-lock.json",
-      "sha256": "ad3df229d40b8728829a51f46c218a8460d6e2d8c065c032827530d938ac938c"
+      "sha256": "06b8fc0ceb1ba33d69b365a6b005461eb1224fd5685114acf02fe2c83df9135e"
     },
     {
       "mode": "0644",
       "path": "tools/lint/stylelint/stylelint-plugin-mozilla/package.json",
-      "sha256": "cfeaa5cfd43971c7250c7e0dcda94af2e86eab341c614523e7bc53fd66dd9864"
+      "sha256": "e447461e4029735638f8f3d4560ed2f59db5009ffb6c9b44a479e7e78427f421"
     },
     {
       "mode": "0644",
@@ -108034,7 +107464,7 @@
     {
       "mode": "0644",
       "path": "tools/profiler/public/GeckoProfiler.h",
-      "sha256": "830aa7af1505a0d499c96a678ed131538a0d2269e7848f296016abdb0b5aa1d5"
+      "sha256": "756cf413f84aad0296b68b5e385da2222aad964e844488c9d63555ad352089ac"
     },
     {
       "mode": "0644",
@@ -108074,7 +107504,7 @@
     {
       "mode": "0644",
       "path": "tools/profiler/public/ProfilerChild.h",
-      "sha256": "613d9faf5d9cad5495b2dd732eea5ac6e109ee6ea4d8e75e078161e4010b52d7"
+      "sha256": "117dd06d7eac39eb5d5bb9bf3a2e872a93d307c2931ef8d10c4c714360d5fbb4"
     },
     {
       "mode": "0644",
@@ -108218,6 +107648,16 @@
     },
     {
       "mode": "0644",
+      "path": "tools/rewriting/Generated.txt",
+      "sha256": "7c84c73ff2a51ea947e11c6deca11c4557ee5b5700bfe323621cdc14074b7ef1"
+    },
+    {
+      "mode": "0644",
+      "path": "tools/rewriting/ThirdPartyPaths.txt",
+      "sha256": "b43ea4669983f6623c4f36adcce348da2e15f3405f87787321e09565fcc1378e"
+    },
+    {
+      "mode": "0644",
       "path": "tools/terser/package-lock.json",
       "sha256": "f4299f39384abbe43d53377c5033e63ef1ae7d7e5b88acf8d49021f33b0515f0"
     },
@@ -108254,7 +107694,7 @@
     {
       "mode": "0644",
       "path": "tools/update-packaging/make_incremental_zucchini.py",
-      "sha256": "6e871345f0cee191c548f779d7bcce319c0760a977cbdcc57cd108752647dcd8"
+      "sha256": "88827f26dc3240f008bea940736332b17a7bb5cb450016d0624262c5ba1127f3"
     },
     {
       "mode": "0644",
@@ -109249,7 +108689,7 @@
     {
       "mode": "0644",
       "path": "xpcom/base/MemoryTelemetry.h",
-      "sha256": "3c92bb8ac761cdaea880eae4659ce6aa366c087256645c459cb17ab4046a23fb"
+      "sha256": "4ab6ec869b57076833be9024fac9db6728dc2e466afce4f6b25b71d56258d82f"
     },
     {
       "mode": "0644",
@@ -110154,7 +109594,7 @@
     {
       "mode": "0644",
       "path": "xpcom/ds/StaticAtoms.py",
-      "sha256": "f4e46fefd7b627c47882105b32ba05cf8696d140b855bff5a366966ce0c7fc61"
+      "sha256": "c79531c785604a5e0fb76c2f2494dd8f263dc01d304d09a46b0102d407e423a3"
     },
     {
       "mode": "0644",
@@ -110375,11 +109815,6 @@
       "mode": "0644",
       "path": "xpcom/ds/nsIObserverService.idl",
       "sha256": "757632748dbe1c39a9c1c0649333b30ca44f6d80ffddbd1170438e3525fb552d"
-    },
-    {
-      "mode": "0644",
-      "path": "xpcom/ds/nsIPersistentProperties.h",
-      "sha256": "7a3d5f6cfb1a464c242fa8b275f46ea9c5e3e787ad16500900e6c6809811bfdc"
     },
     {
       "mode": "0644",
@@ -110699,7 +110134,7 @@
     {
       "mode": "0644",
       "path": "xpcom/idl-parser/xpidl/header.py",
-      "sha256": "25fcd606b9235b3d30cfe41d3812518bc029e9b309914ea32fbf6bc4ae4a4719"
+      "sha256": "20a27c399762f7aa0675f56710123a45746e611900c3af37b659cc6b9dcae706"
     },
     {
       "mode": "0644",
@@ -111204,7 +110639,7 @@
     {
       "mode": "0644",
       "path": "xpcom/io/nsLocalFileWin.cpp",
-      "sha256": "792b9d62818751c8b1c0deb9339d2c9612c878941b89f4147a499bfc98df2ad2"
+      "sha256": "7db70c297bf1f38af693cd7405cf2479a04449d5e93d04c033b036638afd8a10"
     },
     {
       "mode": "0644",
@@ -111348,11 +110783,6 @@
     },
     {
       "mode": "0644",
-      "path": "xpcom/reflect/xptcall/md/unix/xptc_gcc_x86_unix.h",
-      "sha256": "bea1e755c873df67415bcccdeb25a3cc45e27025277e0a6f64a06d2c03fe5759"
-    },
-    {
-      "mode": "0644",
       "path": "xpcom/reflect/xptcall/md/unix/xptcinvoke_aarch64.cpp",
       "sha256": "1d4cee311fad2467679c1b0dd40baf49dfb52b04a0daf4c142061db98dab232a"
     },
@@ -111454,7 +110884,7 @@
     {
       "mode": "0644",
       "path": "xpcom/reflect/xptinfo/xptcodegen.py",
-      "sha256": "1d46f389612ae27702bccbfce340b54e9ba4b88f95625e6d17843b9b2b1ff60b"
+      "sha256": "97e751ef31b4f2fe11a3d0e0ae2f5310e6910e2f93f539166512cacf9a8904f6"
     },
     {
       "mode": "0644",
@@ -111599,7 +111029,7 @@
     {
       "mode": "0644",
       "path": "xpcom/rust/xpcom/src/base.rs",
-      "sha256": "15214902abf0381d16b498a2006c2cf0beb95793f2a0badde517461b1b9db2e2"
+      "sha256": "dd4235e42798ad2ca57b2a1f0c38390307890e956292a0597e717086463a10b9"
     },
     {
       "mode": "0644",
@@ -111644,7 +111074,7 @@
     {
       "mode": "0644",
       "path": "xpcom/rust/xpcom/src/refptr.rs",
-      "sha256": "09c77e77533e43b348c8b1c4125f80bff6e04b8072a01da7125d23b045952ad4"
+      "sha256": "f06c6f5ce9490ea26c98bf556b15ba64dfdd1ce9f195d2a229646b5de406e38f"
     },
     {
       "mode": "0644",
@@ -111739,7 +111169,7 @@
     {
       "mode": "0644",
       "path": "xpcom/string/nsReadableUtils.cpp",
-      "sha256": "e1f7da33256efd1f6848c9d5bab1f485e8d61404a8c3da7229604d46f213c4dd"
+      "sha256": "d8e1313fbbf6aaa66790e7f562418c5a6f0dd990fb87f8db1811fb1ddfa6ab58"
     },
     {
       "mode": "0644",
@@ -112492,9 +111922,9 @@
       "sha256": "34657792b90d5feb161f9b86750fd689e53efdf4ee0def09978c5b4715629b9c"
     }
   ],
-  "firefox_base_commit": "d0564d94532b5b915a046e685fb4114405fb72d6",
-  "manifest_sha256": "b58fa6f8bfe871beb85bd76c73d9450229ad30dd7c61b0e56a39262dfc1454f8",
+  "firefox_base_commit": "2300983ce3db17171ce897da69650fd11543a51a",
+  "manifest_sha256": "42f8d246946c1a6af0b75c466989d68734d924c4c128ecf3c48eb6dde9411869",
   "manifest_version": 2,
-  "minimal_export_commit": "6160ad7090b8de8d421fb9c26090e1e8f803a829",
-  "naivefox_reference_commit": "6127305a79bce586071e57e85f5193ca0d1b8c2c"
+  "minimal_export_commit": "4dbc983a1e4b714538b52dc8658626acdb1020f1",
+  "naivefox_reference_commit": "c84901af088e381cebc38980fe0c02fed97dc2fc"
 }

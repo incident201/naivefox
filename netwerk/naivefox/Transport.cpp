@@ -24,6 +24,7 @@
 #include "TransportWebSocket.h"
 #include "mozilla/Base64.h"
 #include "mozilla/RefPtr.h"
+#include "mozilla/ScopeExit.h"
 #include "nsIChannel.h"
 #include "nsIHttpChannel.h"
 #include "nsIInputStream.h"
@@ -447,7 +448,7 @@ class TransportCarrier final {
   bool Open(const nsACString& aPath, const Bytes* aUpload, size_t aSize,
             uint32_t aStatus, bool aCell, Callback&& aDone,
             CarrierBody aBodyKind = CarrierBody::Fixed);
-  bool Upload(size_t aCapacity, Bytes& aBody);
+  bool Upload(size_t aCapacity, Bytes& aBody, bool aExactPrefixed = false);
   bool Receive(CarrierRequest* aRequest);
   bool ReceiveCell(const Bytes& aBody, bool aRealtime);
   void ConfirmUpload(uint32_t aSequence);
@@ -461,7 +462,7 @@ class TransportCarrier final {
   void StartWebSocket();
   void StartHttp3();
   void StartPacket();
-  uint32_t HeartbeatDelay() const { return mPacket ? 5000 : 25000; }
+  uint32_t HeartbeatDelay() const { return 25000; }
   bool UploadBlocked() const {
     if (mPacket) return mPacket->Blocked();
     if (mConfig.mProtocol != ProxyProtocol::H3) {
@@ -521,6 +522,7 @@ class TransportCarrier final {
   uint32_t mScheduledDelay = 0;
   bool mRealtimeReady = false;
   bool mHeartbeatScheduled = false;
+  bool mSending = false;
 };
 
 NS_IMPL_ISUPPORTS(TransportStream, nsIInputStreamCallback,
@@ -914,13 +916,16 @@ void TransportCarrier::LoadAssets() {
   }
 }
 
-bool TransportCarrier::Upload(size_t aCapacity, Bytes& aBody) {
+bool TransportCarrier::Upload(size_t aCapacity, Bytes& aBody,
+                              bool aExactPrefixed) {
   if (mUp == UINT32_MAX) {
     Fail(NS_ERROR_FILE_TOO_BIG);
     return false;
   }
   std::vector<Frame> frames;
   size_t budget = aCapacity - wire::kCellHeader;
+  const size_t maxDataChunk =
+      aExactPrefixed ? wire::kPacketMaxData : size_t(16384);
   if (!mAuthed) {
     Frame auth;
     auth.kind = Kind::Auth;
@@ -985,13 +990,13 @@ bool TransportCarrier::Upload(size_t aCapacity, Bytes& aBody) {
       have = s.state->TakeCredit(frame);
     } else if (!s.openPending && !s.upload.Empty() &&
                budget > wire::kFrameHeader && s.state->SendCredit()) {
-      const size_t length = std::min({s.upload.Size(), size_t(16384),
+      const size_t length = std::min({s.upload.Size(), maxDataChunk,
                                       size_t(s.state->SendCredit()),
                                       budget - wire::kFrameHeader});
       if (length <= s.upload.ContiguousSize()) {
         have = s.state->MakeData(s.upload.Data(), length, frame);
       } else {
-        std::array<uint8_t, 16384> chunk;
+        Bytes chunk(length);
         MOZ_ALWAYS_TRUE(s.upload.CopyTo(chunk.data(), length));
         have = s.state->MakeData(chunk.data(), length, frame);
       }
@@ -1013,6 +1018,15 @@ bool TransportCarrier::Upload(size_t aCapacity, Bytes& aBody) {
     } else {
       ++misses;
     }
+  }
+  if (aExactPrefixed) {
+    const size_t used = aCapacity - budget;
+    const size_t padded = wire::PacketPaddedCapacity(used);
+    if (!wire::EncodePrefixed(mUp++, padded, frames, aBody)) {
+      Fail(NS_ERROR_FAILURE);
+      return false;
+    }
+    return true;
   }
   if (!wire::Encode(mUp++, aCapacity, frames, aBody)) {
     Fail(NS_ERROR_FAILURE);
@@ -1147,11 +1161,11 @@ void TransportCarrier::RetireStreams() {
 
 size_t TransportCarrier::Pressure(bool& aControl) const {
   size_t bytes = 0;
-  aControl = !mResets.empty();
+  aControl = !mResets.empty() || (mPacket && mPacket->NeedsCursorAck());
   for (const auto& stream : mStreams) {
     const auto& s = *stream->mImpl;
     bytes += std::min(s.upload.Size(), size_t(s.state->SendCredit()));
-    aControl |= s.openPending || s.state->PendingCredit() ||
+    aControl |= s.openPending || s.state->NeedsCreditWake() ||
                 (s.eof && s.upload.Empty() && !s.state->SentFin());
   }
   return bytes;
@@ -1415,13 +1429,30 @@ size_t TransportCarrier::UploadCapacity(size_t aBytes) const {
 }
 
 uint32_t TransportCarrier::CoalescingDelay(size_t aBytes) const {
+  if (mPacket) {
+    if (HasPendingOpen() || mPacket->Idle() || !aBytes ||
+        aBytes + wire::kCellHeader + wire::kFrameHeader >=
+            wire::kPacketMaxCell) {
+      return 0;
+    }
+    return 2;
+  }
   const size_t capacity = UploadCapacity(aBytes);
-  const size_t framed = aBytes + (mPacket ? wire::kCellHeader + wire::kFrameHeader : 0);
-  return framed >= capacity || (!aBytes && !HasPendingOpen()) ? 0 : 2;
+  return aBytes >= capacity || (!aBytes && !HasPendingOpen()) ? 0 : 2;
 }
 
 void TransportCarrier::ScheduleSend(uint32_t aDelay, bool aHeartbeat) {
   if (mClosed || !mRealtimeReady || UploadBlocked()) {
+    return;
+  }
+  if (mPacket && aDelay == 0 && !aHeartbeat && !mSending) {
+    if (mSendTimer) {
+      mSendTimer->Cancel();
+      mSendTimer = nullptr;
+    }
+    mHeartbeatScheduled = false;
+    mScheduledDelay = 0;
+    SendTick(false);
     return;
   }
   if (mSendTimer) {
@@ -1448,7 +1479,50 @@ void TransportCarrier::ScheduleSend(uint32_t aDelay, bool aHeartbeat) {
 }
 
 void TransportCarrier::SendTick(bool aHeartbeat) {
+  RefPtr self = this;
   if (mClosed || !mRealtimeReady || UploadBlocked()) {
+    return;
+  }
+  if (mPacket) {
+    if (mSending) {
+      return;
+    }
+    mSending = true;
+    auto clearSending = MakeScopeExit([this]() { mSending = false; });
+    for (size_t sent = 0;
+         sent < 16 && !mClosed && mRealtimeReady && !UploadBlocked(); ++sent) {
+      bool control = false;
+      const size_t bytes = Pressure(control);
+      const bool heartbeat = sent == 0 && aHeartbeat;
+      if (!bytes && !control && !heartbeat) {
+        break;
+      }
+      if (sent > 0 && CoalescingDelay(bytes) != 0) {
+        break;
+      }
+      Bytes prefixed;
+      if (!Upload(wire::kPacketMaxCell, prefixed, true)) {
+        return;
+      }
+      if (!mPacket->SendPrefixed(prefixed)) {
+        Fail(NS_ERROR_FAILURE);
+        return;
+      }
+    }
+    if (!mClosed && mRealtimeReady) {
+      bool control = false;
+      const size_t bytes = Pressure(control);
+      if ((bytes || control) && !UploadBlocked()) {
+        const uint32_t delay = CoalescingDelay(bytes);
+        if (delay == 0) {
+          Wake();
+        } else {
+          ScheduleSend(delay, false);
+        }
+      } else {
+        ScheduleSend(HeartbeatDelay(), true);
+      }
+    }
     return;
   }
   bool control = false;
@@ -1460,15 +1534,6 @@ void TransportCarrier::SendTick(bool aHeartbeat) {
   const size_t capacity = UploadCapacity(bytes);
   Bytes body;
   if (!Upload(capacity, body)) {
-    return;
-  }
-  if (mPacket) {
-    if (!mPacket->Send(body)) {
-      Fail(NS_ERROR_FAILURE);
-      return;
-    }
-    Wake();
-    ScheduleSend(HeartbeatDelay(), true);
     return;
   }
   if (mConfig.mProtocol == ProxyProtocol::H3) {

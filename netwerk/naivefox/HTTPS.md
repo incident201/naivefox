@@ -76,8 +76,10 @@ advances, but their bodies are not retransmitted. Missing or unverified receipts
 still require retries. The server restores ordering and does not deliver a
 duplicate block to TLS or the mux.
 
-Each streamed GET item has a 64-bit sequence, 32-bit length, 32-byte MAC and at
-most 64 KiB of TLS bytes. HTTP chunk boundaries have no semantic meaning.
+Each streamed GET item has a 64-bit sequence, 32-bit length, 16-byte MAC and at
+most 64 KiB of TLS bytes. Upload POSTs route by the NaiveFox-Session header and
+carry a 24-byte binary prefix (cursor and 16-byte MAC) before the ciphertext.
+HTTP chunk boundaries have no semantic meaning.
 Verify the complete item before feeding NSS. On EOF inside an item, discard
 that incomplete item and reconnect from the next unconsumed sequence using the
 same TLS/mux state. A monotonically increasing authenticated download generation
@@ -115,17 +117,18 @@ may remove Content-Length or reframe the finite origin request as HTTP/1.1
 chunked. The origin still reads a bounded body to successful EOF before
 accepting it; size and read deadlines reject unfinished or oversized uploads.
 
-Packet upload cell selection accounts for framing and includes an 8-KiB
-capacity, so a 4-KiB application write does not need a second POST merely for
-its headers. The packet downlink batches ready ACK, CREDIT and payload in one
-window of at most 2 ms, opened when the drained queue gets new work; a full
-cell bypasses that wait. Once the window closes, full cells of a backlog that
-is not limited by stream credit are sent without waiting again; a partial tail
-or a small credit grant opens a new window. This prevents small control writes
-from consuming the idle TCP congestion window before the reply. OPENED is sent
-without waiting, because the client sends no target data before it arrives. The
-cell length and body are written to inner TLS together. Direct carrier
-scheduling remains unchanged.
+Sustained packet cells are exact-fit up to 65,344 bytes so a full cell encrypts
+into four TLS 1.3 records and one 64-KiB block without splitting or stub POSTs.
+Cells smaller than 8 KiB add bounded cryptographic random padding (32..416
+bytes below 512 bytes; 64..576 bytes from 512 to 8191 bytes), while bulk cells
+remain unpadded. Standalone CREDIT wakes are thresholded at 25% of the receive
+window (1 MiB client, 256 KiB server), piggybacked on other frames immediately,
+and suppressed after FIN; cursor updates still drain the server replay queue.
+Client uploads send OPEN and idle bursts immediately (Minshall-Nagle) with a
+25-second idle heartbeat; the server downlink emits Kind::Ack only for FIN
+cells, skips an initial empty cell, writes each framed download block in one
+HTTP write, and batches ready partial work in one window of at most 2 ms.
+Direct carrier scheduling remains unchanged.
 
 The configured max_sessions is shared across direct and packet admission.
 The public unauthenticated visitor slot is transferred to packet setup when

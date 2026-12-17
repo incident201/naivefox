@@ -79,14 +79,15 @@ bool nsScriptSecurityManager::IsHttpOrHttpsAndCrossOrigin(nsIURI* aUriA,
          !SecurityCompareURIs(aUriA, aUriB);
 }
 
-nsresult nsScriptSecurityManager::ReportError(const char*, nsIURI*, nsIURI*,
-                                               bool, uint64_t) {
+nsresult nsScriptSecurityManager::ReportError(const nsACString&, nsIURI*,
+                                              nsIURI*, bool, uint64_t) {
   return NS_OK;
 }
 
-nsresult nsScriptSecurityManager::ReportError(const char*, const nsACString&,
-                                               const nsACString&, bool,
-                                               uint64_t) {
+nsresult nsScriptSecurityManager::ReportError(const nsACString&,
+                                              const nsACString&,
+                                              const nsACString&, bool,
+                                              uint64_t) {
   return NS_OK;
 }
 

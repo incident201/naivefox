@@ -200,10 +200,6 @@ class Sandbox(dict):
         old_sandbox = self._context._sandbox
         self._context._sandbox = weakref.ref(self)
 
-        # We don't have to worry about bytecode generation here because we are
-        # too low-level for that. However, we could add bytecode generation via
-        # the marshall module if parsing performance were ever an issue.
-
         old_source = self._current_source
         self._current_source = None
         try:

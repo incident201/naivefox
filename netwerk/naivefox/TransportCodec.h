@@ -15,6 +15,10 @@ namespace mozilla::naivefox::wire {
 inline constexpr size_t kCellHeader = 16;
 inline constexpr size_t kFrameHeader = 16;
 inline constexpr size_t kMaxCell = 256 * 1024;
+inline constexpr size_t kPacketMaxCell = 65344;
+inline constexpr size_t kPacketMaxData =
+    kPacketMaxCell - kCellHeader - kFrameHeader;
+inline constexpr size_t kPacketPadThreshold = 8192;
 inline constexpr size_t kMaxFrames = 4096;
 inline constexpr size_t kMaxStreams = 32;
 inline constexpr uint32_t kReceiveWindow = 512 * 1024;
@@ -23,6 +27,7 @@ inline constexpr uint32_t kHttp3ReceiveWindow = 1024 * 1024;
 // upload buffer.
 inline constexpr uint32_t kPacketReceiveWindow = 4 * 1024 * 1024;
 inline constexpr uint32_t kPacketSendWindow = kHttp3ReceiveWindow;
+inline constexpr uint32_t kPacketCreditThreshold = kPacketReceiveWindow / 4;
 
 enum class Kind : uint8_t {
   Open = 1,
@@ -55,11 +60,13 @@ inline constexpr bool ValidRealtimeDownCapacity(size_t aCapacity) {
 
 class CellStreamDecoder final {
  public:
+  explicit CellStreamDecoder(bool aPacket = false) : mPacket(aPacket) {}
   bool Feed(const uint8_t* aData, size_t aLength,
             const std::function<bool(const std::vector<uint8_t>&)>& aCell);
   bool Empty() const { return mPrefixBytes == 0 && mBody.empty(); }
 
  private:
+  const bool mPacket;
   uint32_t mLength = 0;
   size_t mPrefixBytes = 0;
   std::vector<uint8_t> mBody;
@@ -97,6 +104,10 @@ struct Frame {
 // HTTP body or WebSocket message, including filler, with its granted capacity.
 bool Encode(uint32_t aSequence, size_t aCapacity,
             const std::vector<Frame>& aFrames, std::vector<uint8_t>& aOutput);
+bool EncodePrefixed(uint32_t aSequence, size_t aCapacity,
+                    const std::vector<Frame>& aFrames,
+                    std::vector<uint8_t>& aOutput);
+size_t PacketPaddedCapacity(size_t aUsed);
 bool Decode(uint32_t aExpectedSequence, size_t aExpectedCapacity,
             const std::vector<uint8_t>& aInput, std::vector<Frame>& aFrames);
 
@@ -107,6 +118,7 @@ class StreamState final {
  public:
   explicit StreamState(uint32_t aId, bool aHttp3 = false, bool aPacket = false)
       : mId(aId),
+        mPacket(aPacket),
         mWindow(aPacket  ? kPacketReceiveWindow
                 : aHttp3 ? kHttp3ReceiveWindow
                          : kReceiveWindow),
@@ -130,6 +142,10 @@ class StreamState final {
   uint32_t SendCredit() const { return mSendCredit; }
   uint32_t ReceiveCredit() const { return mReceiveCredit; }
   uint32_t PendingCredit() const { return mPendingCredit; }
+  bool NeedsCreditWake() const {
+    return mPacket ? mPendingCredit >= kPacketCreditThreshold
+                   : mPendingCredit > 0;
+  }
   uint32_t SendSequence() const { return mNextSend; }
   uint32_t ReceiveSequence() const { return mNextReceive; }
   uint32_t BufferedBytes() const { return mBufferedBytes; }
@@ -139,6 +155,7 @@ class StreamState final {
   bool Fail();
 
   const uint32_t mId;
+  const bool mPacket;
   const uint32_t mWindow;
   const uint32_t mSendWindow;
   uint32_t mSendCredit;
