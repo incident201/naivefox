@@ -1,10 +1,10 @@
 {
   "counts": {
     "executable_files": 134,
-    "files": 22383
+    "files": 22427
   },
-  "evidence_commit": "4dbc983a1e4b714538b52dc8658626acdb1020f1",
-  "evidence_source_commit": "c84901af088e381cebc38980fe0c02fed97dc2fc",
+  "evidence_commit": "738d5c5f5de5e5563c3fdc02d754e15be3ecb4ed",
+  "evidence_source_commit": "52360954b1e9d88471fc5c059d4542a7bcc464f4",
   "files": [
     {
       "mode": "0644",
@@ -2008,6 +2008,11 @@
     },
     {
       "mode": "0644",
+      "path": "build/test/python/test_android_gradle_build.py",
+      "sha256": "efc468c52d56bbd5e25916cb10f785c532b114138d56266b32fae3214ac62aa3"
+    },
+    {
+      "mode": "0644",
       "path": "build/test/python/test_gradle_jvmargs.py",
       "sha256": "52f2c7d2a5723d3b85f2a2aa4a2bf340a7ffc393d6e7b1fb67078c31af6d8d81"
     },
@@ -2128,8 +2133,23 @@
     },
     {
       "mode": "0644",
+      "path": "caps/ContentPrincipalJSONHandler.h",
+      "sha256": "41943ca609aad27df005af29230cd5b27c12eea125dd6b81f1db03cf184d0f72"
+    },
+    {
+      "mode": "0644",
+      "path": "caps/DomainPolicy.h",
+      "sha256": "a8ea3f02fe03e5f9793b8ab4db72bea8898b24bcba018a13b286a12ae80db62c"
+    },
+    {
+      "mode": "0644",
       "path": "caps/ExpandedPrincipal.h",
       "sha256": "e3b47b7893594ec6e099ba749ef2fedda6530316346dfab3ae36f2f67f631aa1"
+    },
+    {
+      "mode": "0644",
+      "path": "caps/ExpandedPrincipalJSONHandler.h",
+      "sha256": "9166ad505ce5cdc19e984a05608f8da184cbe1f30b8504c19a36d532ad97d8a4"
     },
     {
       "mode": "0644",
@@ -2145,6 +2165,11 @@
       "mode": "0644",
       "path": "caps/NullPrincipal.h",
       "sha256": "d27e9732b977dab8a810393aabba4666602d89709c102de076684bd5d65e7102"
+    },
+    {
+      "mode": "0644",
+      "path": "caps/NullPrincipalJSONHandler.h",
+      "sha256": "201b1f85c438de1a855e344f2883d854ff7e588ef24f8b38b58eddd5dbf50c0e"
     },
     {
       "mode": "0644",
@@ -2165,6 +2190,21 @@
       "mode": "0644",
       "path": "caps/PrincipalHashKey.h",
       "sha256": "d576e3a3643872f62f8894879c6e1e5a7d3c839079c898523c762f5853426435"
+    },
+    {
+      "mode": "0644",
+      "path": "caps/PrincipalJSONHandler.h",
+      "sha256": "a5873ebb889943235df577eaa7bfb1b0b912dbb48b394ce77614420a23ed3c12"
+    },
+    {
+      "mode": "0644",
+      "path": "caps/SharedJSONHandler.h",
+      "sha256": "2a33b8e6b975c6b132c79efe5942841837076c44eca430249153dc44d556cdff"
+    },
+    {
+      "mode": "0644",
+      "path": "caps/SubsumedPrincipalJSONHandler.h",
+      "sha256": "9bbeea7ed26f67c7fcfc40ae696206d0701cdf775a1ca889c15097133c7b4cfa"
     },
     {
       "mode": "0644",
@@ -2490,6 +2530,11 @@
       "mode": "0644",
       "path": "config/external/nspr/_pl_bld.h",
       "sha256": "992d3e3194b979a1d3652ec94546ce26d3d2e298443eaa447bd9d8fde83d663f"
+    },
+    {
+      "mode": "0644",
+      "path": "config/external/nspr/_pr_bld.h",
+      "sha256": "4fd6d80d85e417965f1361e28650699de30a8ea4758ce1668aaea411594331bd"
     },
     {
       "mode": "0644",
@@ -9318,6 +9363,11 @@
     },
     {
       "mode": "0644",
+      "path": "intl/lwbrk/nsLWBrkCIID.h",
+      "sha256": "fe8d3afb0e2162439dafc31db3b279b6cc3f5a073ef88a3b912470b7f6a00ac9"
+    },
+    {
+      "mode": "0644",
       "path": "intl/moz.build",
       "sha256": "b348ce91297a46fbfdffc59bc5ac43f4039c3303fe743b26bdfdb791a30bb8d3"
     },
@@ -10313,8 +10363,18 @@
     },
     {
       "mode": "0644",
+      "path": "ipc/glue/BackgroundChildImpl.h",
+      "sha256": "5451a10a943280306370f0cd875b2ace45fc37d5eaf0d9e0b09e448a0169ca0c"
+    },
+    {
+      "mode": "0644",
       "path": "ipc/glue/BackgroundParent.h",
       "sha256": "26eaa8cb051ef2f9d64569924d4a233eb3e584d60f599fe4a74b133873934556"
+    },
+    {
+      "mode": "0644",
+      "path": "ipc/glue/BackgroundParentImpl.h",
+      "sha256": "8d9b6ce07b88a98114da53aebd342b41cf191a9b381efabfbafbd78a299efeb9"
     },
     {
       "mode": "0644",
@@ -14428,6 +14488,11 @@
     },
     {
       "mode": "0644",
+      "path": "modules/libjar/nsJARChannel.h",
+      "sha256": "addf5f2cda23d1ab93203953a8466e57bb1aaf24562adb8818759a51066cd52a"
+    },
+    {
+      "mode": "0644",
       "path": "modules/libjar/nsJARInputStream.cpp",
       "sha256": "89859ece416df21d744e866fa85314edd1a8dc048c1c514b055705dce9143fcf"
     },
@@ -16483,6 +16548,11 @@
     },
     {
       "mode": "0644",
+      "path": "netwerk/base/LNAPermissionRequest.h",
+      "sha256": "bd71d271af2b7292dc59b6d0c95ff685e53db6dc33ff858cf3fc02546b7f27d0"
+    },
+    {
+      "mode": "0644",
       "path": "netwerk/base/LoadContextInfo.cpp",
       "sha256": "669bcd8936957c21de7dd45338ce2ae2cab3f78a8086a170934c33c5e1f4d838"
     },
@@ -16518,6 +16588,16 @@
     },
     {
       "mode": "0644",
+      "path": "netwerk/base/MockNetworkLayer.h",
+      "sha256": "30c68f914166a80807c0b1ffa9e0739631b398d0579726a7198d8f97f287a860"
+    },
+    {
+      "mode": "0644",
+      "path": "netwerk/base/MockNetworkLayerController.h",
+      "sha256": "ae596aca53cbefb6f997557bc8fa3272cdba6e13184f80043be12882685b362c"
+    },
+    {
+      "mode": "0644",
       "path": "netwerk/base/NetUtil.sys.mjs",
       "sha256": "ce90b33f75247f4ac7a69811b65386d662a989f6ead294584b12667f7406ac90"
     },
@@ -16535,6 +16615,11 @@
       "mode": "0644",
       "path": "netwerk/base/NetworkDataCountLayer.h",
       "sha256": "9a817d2fd83a177a4a794dbfdd26f284101670fe919cc509afa5375143769655"
+    },
+    {
+      "mode": "0644",
+      "path": "netwerk/base/NetworkInfoServiceImpl.h",
+      "sha256": "ff88bdd5cf016c188d56e986cc6c4dccf67d7bef53ca343efcde537a15d5b679"
     },
     {
       "mode": "0644",
@@ -16575,6 +16660,11 @@
       "mode": "0644",
       "path": "netwerk/base/ProxyAutoConfig.h",
       "sha256": "0db8814424d028207c7cb7820d253df4de6817f1dc9f4c9c415af778f3cf706e"
+    },
+    {
+      "mode": "0644",
+      "path": "netwerk/base/ProxyConfig.h",
+      "sha256": "e206991aa00c95ea9f79dd2f8d01fb7b5cd04d8db492c6f3255b5750f8f0ac5d"
     },
     {
       "mode": "0644",
@@ -18223,6 +18313,16 @@
     },
     {
       "mode": "0644",
+      "path": "netwerk/cookie/CookieDBWriteQueue.h",
+      "sha256": "9d53d1e71f453f084570caddceaa7e7f88d61dfe35cf5647ba8d894fea6785ce"
+    },
+    {
+      "mode": "0644",
+      "path": "netwerk/cookie/CookieDummyStorage.h",
+      "sha256": "0a0c7bf4759f9a738f990a8c1ec3d2833228aea977b945a97bd264d70d942de3"
+    },
+    {
+      "mode": "0644",
       "path": "netwerk/cookie/CookieJarSettings.cpp",
       "sha256": "7b282c303e29ea3075fb13d184f08b493a5afa9a494e2cd445257efeff165238"
     },
@@ -18235,6 +18335,11 @@
       "mode": "0644",
       "path": "netwerk/cookie/CookieKey.h",
       "sha256": "3cc9737a7c7f96c0d17e7d745e1995f25c48687fded315c0a62ebbdefd36965f"
+    },
+    {
+      "mode": "0644",
+      "path": "netwerk/cookie/CookieLogging.h",
+      "sha256": "f42b65dc5c9dbbe00af9d279cd91b6689eba17d641e9c88eb3b5d949d444d52b"
     },
     {
       "mode": "0644",
@@ -20318,6 +20423,11 @@
     },
     {
       "mode": "0644",
+      "path": "netwerk/protocol/http/EarlyHintPreconnect.h",
+      "sha256": "68ce7e7e3e1ea9edb58ee4a55c7a6420f67d013070538ac3c76dad52550c559b"
+    },
+    {
+      "mode": "0644",
       "path": "netwerk/protocol/http/EarlyHintPreloader.h",
       "sha256": "e696226487d90c566b79ff071ef3abcfdbc087c6ef2215bfa0b88e6038d45214"
     },
@@ -20653,6 +20763,11 @@
     },
     {
       "mode": "0644",
+      "path": "netwerk/protocol/http/InterceptedHttpChannel.h",
+      "sha256": "27764104ba1cf08e9951f13792e87ae1c86212b8d0cce260573f5b18ae1769ad"
+    },
+    {
+      "mode": "0644",
       "path": "netwerk/protocol/http/MockHttpAuth.cpp",
       "sha256": "96087706d328c52ea39b850a33dfbc737a0a8e5b6a8b116563ca67dd601f893d"
     },
@@ -20720,6 +20835,11 @@
       "mode": "0644",
       "path": "netwerk/protocol/http/ObliviousHttpChannel.h",
       "sha256": "07e524e52bd34fd27b4c874d7a4ea7a764dc5c34b103636b315b557e77ce6e52"
+    },
+    {
+      "mode": "0644",
+      "path": "netwerk/protocol/http/ObliviousHttpService.h",
+      "sha256": "f0866a1f233e06a3125eceb63d317ee9f21c1d32eafaddb4d5b6b0d99ace3f97"
     },
     {
       "mode": "0644",
@@ -21448,6 +21568,11 @@
     },
     {
       "mode": "0644",
+      "path": "netwerk/protocol/websocket/WebSocketProtocolHandler.h",
+      "sha256": "6eed0470063b97aa4d53cb63d6ebc89532b14eb63ed17f60a6f4281b957f31ef"
+    },
+    {
+      "mode": "0644",
       "path": "netwerk/protocol/websocket/metrics.yaml",
       "sha256": "887f9d204c50cbeb3855f91cd23e174f1c592a4da5c1c1807e6e5124b2520727"
     },
@@ -21750,6 +21875,11 @@
       "mode": "0644",
       "path": "netwerk/system/NetworkLinkServiceDefines.h",
       "sha256": "454cf2f62eeba2224ec93392df1596299e808779b75029877703da676594cb04"
+    },
+    {
+      "mode": "0644",
+      "path": "netwerk/system/android/AndroidLocalNetworkPermission.h",
+      "sha256": "7a0679418a7dc87a57438338560d9c4d79123b99132cece73f22dae103f7d4ed"
     },
     {
       "mode": "0644",
@@ -22733,6 +22863,11 @@
     },
     {
       "mode": "0644",
+      "path": "parser/html/nsHtml5AutoPauseUpdate.h",
+      "sha256": "c7c654260d843e8da24ef6016037f7099b7f6e99de000152e5a4565e12a37650"
+    },
+    {
+      "mode": "0644",
       "path": "parser/html/nsHtml5ByteReadable.h",
       "sha256": "e203e4aa2707f8777a65bf4ddb7da6c3690ddd99fbcc164d3c87b93005cfdeeb"
     },
@@ -22775,6 +22910,11 @@
       "mode": "0644",
       "path": "parser/html/nsHtml5FragmentFastPath.h",
       "sha256": "7d90f5ea21adbbe352495f22b06972abea033a0989b7622104d44c8160455b4d"
+    },
+    {
+      "mode": "0644",
+      "path": "parser/html/nsHtml5Highlighter.h",
+      "sha256": "7f9c3350861829f8e2ec24eb6d140e8f1a104686af33014438434e6f74da3aa7"
     },
     {
       "mode": "0644",
@@ -23030,6 +23170,11 @@
       "mode": "0644",
       "path": "parser/html/nsHtml5TreeBuilder.h",
       "sha256": "de2d5cac9190b1420d49995975a43da161a622e0befae8a8c9175c4c7f9f3c7a"
+    },
+    {
+      "mode": "0644",
+      "path": "parser/html/nsHtml5TreeBuilderCppSupplement.h",
+      "sha256": "8f63fea8e985f18a6290a7858eb3f841e6fb81aa90ed2fd0539db86e9801014c"
     },
     {
       "mode": "0644",
@@ -23804,7 +23949,7 @@
     {
       "mode": "0644",
       "path": "python/mozbuild/mozbuild/frontend/emitter.py",
-      "sha256": "971e708f7a292079da77e10f0af973bae97b0d202bec6d255aaecbc1025937cb"
+      "sha256": "c39f0115f715d6828e49d28d52f21dd609dcab138a58e07042d9e6cb50bf83d8"
     },
     {
       "mode": "0644",
@@ -25198,6 +25343,11 @@
     },
     {
       "mode": "0644",
+      "path": "security/manager/ssl/AppSignatureVerification.h",
+      "sha256": "24b9c5b15df6682cadfad5d6752b4a708de3bed87d509d3f84366b12bee190ee"
+    },
+    {
+      "mode": "0644",
       "path": "security/manager/ssl/AppTrustDomain.cpp",
       "sha256": "d75424be60620be2d28c1aa6f3c8afea8e3319a05b6c2c30b47a0606053e4b00"
     },
@@ -25225,6 +25375,11 @@
       "mode": "0644",
       "path": "security/manager/ssl/CommonSocketControl.h",
       "sha256": "4a4353d01d8f1d61b625bc6d99d2e17c633d440e707ea0b423c58cc421d273f8"
+    },
+    {
+      "mode": "0644",
+      "path": "security/manager/ssl/ContentSignatureVerifier.h",
+      "sha256": "f1e3c90709d1bf4e667af45936a4a56e408d982c9f0c7880a7b6ba5950644f37"
     },
     {
       "mode": "0644",
@@ -25298,6 +25453,11 @@
     },
     {
       "mode": "0644",
+      "path": "security/manager/ssl/NSSKeyStore.h",
+      "sha256": "0fba9032e913065def9eb653a8c04c2dc9e064c269c17f8f61ad80f0c1c9152b"
+    },
+    {
+      "mode": "0644",
       "path": "security/manager/ssl/NSSSocketControl.cpp",
       "sha256": "dd973c6ccd675a6bc622494bb48b59f8ee806ab8ede0b0973f22b2797b68e933"
     },
@@ -25310,6 +25470,11 @@
       "mode": "0644",
       "path": "security/manager/ssl/OSKeyStore.h",
       "sha256": "e39030fdfea4d389c480ce8d2580c204b75862506ead5499ac7d761f03a78752"
+    },
+    {
+      "mode": "0644",
+      "path": "security/manager/ssl/OSReauthenticator.h",
+      "sha256": "5ead6ce19a7d34c40656b7f404bdffb30242e4b7d47ac56cbd89e77b290641b6"
     },
     {
       "mode": "0644",
@@ -25435,6 +25600,11 @@
       "mode": "0644",
       "path": "security/manager/ssl/ScopedNSSTypes.h",
       "sha256": "0187bca1d8493146bfbb818dd8148d12c28eee44c5fd09967574201906cce4a8"
+    },
+    {
+      "mode": "0644",
+      "path": "security/manager/ssl/SecretDecoderRing.h",
+      "sha256": "1de4a410d059a949a520e5a3c003d3a6971d286fc608040105eebc4b4979dd6b"
     },
     {
       "mode": "0644",
@@ -25645,6 +25815,16 @@
       "mode": "0644",
       "path": "security/manager/ssl/moz.build",
       "sha256": "ad08ddb942bbf7245b901463575149b178419b53491069523bbdfec73d0932b3"
+    },
+    {
+      "mode": "0644",
+      "path": "security/manager/ssl/nsCertOverrideService.h",
+      "sha256": "788ddeca60c41853dba1d8a8fc906fb6631b109043c1fc414fbab225c086980c"
+    },
+    {
+      "mode": "0644",
+      "path": "security/manager/ssl/nsCertTree.h",
+      "sha256": "d2e8da593369c73f859c15bfa0f2b9944f33cc2bd4c8fb089ff97aee43e643bf"
     },
     {
       "mode": "0644",
@@ -27288,6 +27468,11 @@
     },
     {
       "mode": "0644",
+      "path": "security/nss/lib/freebl/intel-aes-x64-masm.asm",
+      "sha256": "555921fb859955807207c14187524aceabd1f5e524aa0b7405799a1ea9c767b5"
+    },
+    {
+      "mode": "0644",
       "path": "security/nss/lib/freebl/intel-aes.S",
       "sha256": "9b9f219d94245031d7725ac71bb0f62811cd590ce6ae0b5cffd3ed29f4c8badc"
     },
@@ -27305,6 +27490,11 @@
       "mode": "0644",
       "path": "security/nss/lib/freebl/intel-gcm-wrap.gyp",
       "sha256": "2374b4c287b9a997062280ca1fd7086680c89f79655998ad70e8091249d084e3"
+    },
+    {
+      "mode": "0644",
+      "path": "security/nss/lib/freebl/intel-gcm-x64-masm.asm",
+      "sha256": "7afe7ed68eab492fab9a9a455a1f4f08bf48ae4098f8aa8d942ec19977762108"
     },
     {
       "mode": "0644",
@@ -27558,6 +27748,11 @@
     },
     {
       "mode": "0644",
+      "path": "security/nss/lib/freebl/mpi/mp_comba_amd64_masm.asm",
+      "sha256": "6ea97ed1a5df7a8144621906890ec2a0284d39d0edfddc9b54e72b471bf58b04"
+    },
+    {
+      "mode": "0644",
       "path": "security/nss/lib/freebl/mpi/mp_gf2m-priv.h",
       "sha256": "fee2a5fb6019fb7d6de3ca91e2dd8b6d8b900f128d38890c04acc4b36296dd01"
     },
@@ -27605,6 +27800,11 @@
       "mode": "0644",
       "path": "security/nss/lib/freebl/mpi/mpi_amd64_common.S",
       "sha256": "ea7e4228c831457a4512251aac58ec15690014b30402f0aa0d355792a316596f"
+    },
+    {
+      "mode": "0644",
+      "path": "security/nss/lib/freebl/mpi/mpi_amd64_masm.asm",
+      "sha256": "b55e47450bd74fb6ce6c94bfdc143821619ca336be88cc46ea6bff1c10903f14"
     },
     {
       "mode": "0644",
@@ -30238,6 +30438,11 @@
     },
     {
       "mode": "0644",
+      "path": "storage/mozStorageAsyncStatementJSHelper.h",
+      "sha256": "c42f92b11c94b0e35c7bd1263dc8112498214dd4fdef47d1951dca74b518a243"
+    },
+    {
+      "mode": "0644",
       "path": "storage/mozStorageAsyncStatementParams.h",
       "sha256": "476477fbde6d52330ef572d213e3293814ed257bf41110b052bea4c6903113b6"
     },
@@ -30350,6 +30555,11 @@
       "mode": "0644",
       "path": "storage/mozStorageStatementData.h",
       "sha256": "a38c25a1f267af1ecf83d966446d61cfa7277a27f18f21f514ac8fcef4a62fe3"
+    },
+    {
+      "mode": "0644",
+      "path": "storage/mozStorageStatementJSHelper.h",
+      "sha256": "5d1cbef535817e052f9c608137e87e239ae1438ab37acf68b3468b628942fba3"
     },
     {
       "mode": "0644",
@@ -109818,6 +110028,11 @@
     },
     {
       "mode": "0644",
+      "path": "xpcom/ds/nsIPersistentProperties.h",
+      "sha256": "7a3d5f6cfb1a464c242fa8b275f46ea9c5e3e787ad16500900e6c6809811bfdc"
+    },
+    {
+      "mode": "0644",
       "path": "xpcom/ds/nsIPersistentProperties2.idl",
       "sha256": "92ead10bd013f0a6989690d4ca5415b4c9064849501063cffce704c9b2349646"
     },
@@ -110780,6 +110995,11 @@
       "mode": "0644",
       "path": "xpcom/reflect/xptcall/md/unix/moz.build",
       "sha256": "97e56b4ae777779168ff37bb69a05ba5a4d2dfcd9c71d288ab582c3b8c50d509"
+    },
+    {
+      "mode": "0644",
+      "path": "xpcom/reflect/xptcall/md/unix/xptc_gcc_x86_unix.h",
+      "sha256": "bea1e755c873df67415bcccdeb25a3cc45e27025277e0a6f64a06d2c03fe5759"
     },
     {
       "mode": "0644",
@@ -111923,8 +112143,8 @@
     }
   ],
   "firefox_base_commit": "2300983ce3db17171ce897da69650fd11543a51a",
-  "manifest_sha256": "42f8d246946c1a6af0b75c466989d68734d924c4c128ecf3c48eb6dde9411869",
+  "manifest_sha256": "783e31ae5d9eda89d7e09f000a27e7cc95f2c3fdec5d392604f29d46d02ad17d",
   "manifest_version": 2,
-  "minimal_export_commit": "4dbc983a1e4b714538b52dc8658626acdb1020f1",
-  "naivefox_reference_commit": "c84901af088e381cebc38980fe0c02fed97dc2fc"
+  "minimal_export_commit": "738d5c5f5de5e5563c3fdc02d754e15be3ecb4ed",
+  "naivefox_reference_commit": "52360954b1e9d88471fc5c059d4542a7bcc464f4"
 }
