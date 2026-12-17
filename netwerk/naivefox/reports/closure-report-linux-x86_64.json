@@ -1,10 +1,10 @@
 {
   "report_provenance": {
     "provenance_version": 2,
-    "source_commit_sha": "c84901af088e381cebc38980fe0c02fed97dc2fc",
+    "source_commit_sha": "52360954b1e9d88471fc5c059d4542a7bcc464f4",
     "source_worktree_clean": true,
     "firefox_base_sha": "2300983ce3db17171ce897da69650fd11543a51a",
-    "naivefox_reference_sha": "c84901af088e381cebc38980fe0c02fed97dc2fc",
+    "naivefox_reference_sha": "52360954b1e9d88471fc5c059d4542a7bcc464f4",
     "analyzer_sha256": "ea4dfecf21065ed75d9a2fa2b9696360bc1bcd976e57b8e743e44788df432912",
     "provenance_sha256": "642a32e90aaf870224f1831b2e932e08fb3153ed75765607f2112852f668e3fb",
     "evidence_collector_sha256": "9008a1958274d02004fafbe29866ce8f8f168755b52c5042e6f73b988ad40f3b",
@@ -7052,12 +7052,12 @@
       {
         "path": "runtime-manifest.json",
         "size_bytes": 3082,
-        "sha256": "a8150c2bb253b190f0e65839d83710c4a04359f082051e5f8696cab30a9682fc"
+        "sha256": "47b19e0d9abb971e2b167d9ee53045dc80776025ce3cc1dd8f75de13557e5503"
       },
       {
         "path": "runtime/application.ini",
         "size_bytes": 354,
-        "sha256": "6de3b5a21ce44b09deb7a12f7b043fb2d9229594e97e03e50ed0288c0416753b"
+        "sha256": "1474ac5554d8132a9a61e7ab10b991c77e6e5a79643681151b253a182d6a7337"
       },
       {
         "path": "runtime/chrome.manifest",

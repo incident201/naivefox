@@ -1,10 +1,10 @@
 {
   "report_provenance": {
     "provenance_version": 2,
-    "source_commit_sha": "c84901af088e381cebc38980fe0c02fed97dc2fc",
+    "source_commit_sha": "52360954b1e9d88471fc5c059d4542a7bcc464f4",
     "source_worktree_clean": true,
     "firefox_base_sha": "2300983ce3db17171ce897da69650fd11543a51a",
-    "naivefox_reference_sha": "c84901af088e381cebc38980fe0c02fed97dc2fc",
+    "naivefox_reference_sha": "52360954b1e9d88471fc5c059d4542a7bcc464f4",
     "analyzer_sha256": "ea4dfecf21065ed75d9a2fa2b9696360bc1bcd976e57b8e743e44788df432912",
     "provenance_sha256": "642a32e90aaf870224f1831b2e932e08fb3153ed75765607f2112852f668e3fb",
     "evidence_collector_sha256": "9008a1958274d02004fafbe29866ce8f8f168755b52c5042e6f73b988ad40f3b",
