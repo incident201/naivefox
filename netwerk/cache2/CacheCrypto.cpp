@@ -16,7 +16,9 @@
 #include "mozilla/StaticMutex.h"
 #include "mozilla/StaticPrefs_browser.h"
 #include "mozilla/StaticPtr.h"
-#include "mozilla/security/lockstore/ProfileKek.h"
+#ifndef MOZ_NAIVEFOX
+#  include "mozilla/security/lockstore/ProfileKek.h"
+#endif
 #include "nsTArray.h"
 #include "nsThreadUtils.h"
 #include "pk11pub.h"

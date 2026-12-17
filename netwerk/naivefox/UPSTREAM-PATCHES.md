@@ -411,7 +411,7 @@ Files:
 - netwerk/base/nsNetUtil.cpp
 - netwerk/cache2/CacheFile.cpp
 - netwerk/cookie/CookieCommons.h and moz.build
-- security/manager/ssl/components.conf and nsNSSCertificateDB.cpp
+- security/manager/ssl/components.conf, nsNSSCertHelper.cpp and nsNSSCertificateDB.cpp
 - storage/mozStorageAsyncStatement.cpp and mozStorageStatement.cpp
 - xpcom/ds/nsObserverService.cpp
 - xpcom/threads/nsThread.h

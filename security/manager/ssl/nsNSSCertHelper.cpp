@@ -7,11 +7,13 @@
 #include "ScopedNSSTypes.h"
 #include "mozilla/Assertions.h"
 #include "mozilla/ClearOnShutdown.h"
-#include "mozilla/ErrorResult.h"
+#ifndef MOZ_NAIVEFOX
+#  include "mozilla/ErrorResult.h"
+#  include "mozilla/intl/Localization.h"
+#endif
 #include "mozilla/Sprintf.h"
 #include "mozilla/StaticPtr.h"
 #include "mozilla/Utf8.h"
-#include "mozilla/intl/Localization.h"
 #include "mozilla/net/DNS.h"
 #include "nsNSSCertificate.h"
 #include "nsReadableUtils.h"
@@ -22,11 +24,17 @@
 
 using namespace mozilla;
 
+#ifndef MOZ_NAIVEFOX
 static StaticRefPtr<intl::Localization> sPIPNSSLocalization;
+#endif
 
 nsresult GetPIPNSSString(const nsACString& aId,
                          const nsTArray<intl::FluentArg>& aArgs,
                          nsACString& aResult) {
+#ifdef MOZ_NAIVEFOX
+  aResult.Truncate();
+  return NS_ERROR_NOT_AVAILABLE;
+#else
   MOZ_ASSERT(NS_IsMainThread());
   if (!NS_IsMainThread()) {
     return NS_ERROR_NOT_SAME_THREAD;
@@ -50,6 +58,7 @@ nsresult GetPIPNSSString(const nsACString& aId,
     return NS_ERROR_FAILURE;
   }
   return NS_OK;
+#endif
 }
 
 nsresult GetPIPNSSString(const nsACString& aId,
